@@ -101,7 +101,7 @@ func pressureHistory(rows []Reading, periodDays int) PressureHistory {
 	}
 	var total pressureTotals
 	sessions := make(map[pressureKey]int)
-	var totals []pressureTotals
+	totals := []pressureTotals{}
 	for i, pair := range h.Readings {
 		if pair.DeviceAverage {
 			continue
@@ -116,7 +116,7 @@ func pressureHistory(rows []Reading, periodDays int) PressureHistory {
 		k := pressureKey{pair.SourceID, pair.Profile, pair.SessionID}
 		idx, ok := sessions[k]
 		if !ok {
-			idx = len(h.Sessions)
+			idx = len(totals)
 			sessions[k] = idx
 			h.Sessions = append(h.Sessions, PressureSession{Source: pair.Source, SessionID: pair.SessionID})
 			totals = append(totals, pressureTotals{})
