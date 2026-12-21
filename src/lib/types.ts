@@ -72,6 +72,10 @@ export interface Examination {
 }
 
 export interface ExaminationResult {
+	source_document_id?: number;
+	source_sha256?: string;
+	source_reference?: string;
+	source_page?: number;
 	id: number;
 	examination_id: number;
 	definition_id: number | null;

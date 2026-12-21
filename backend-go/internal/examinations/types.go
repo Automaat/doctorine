@@ -17,22 +17,26 @@ type Examination struct {
 }
 
 type Result struct {
-	ID            int               `json:"id"`
-	ExaminationID int               `json:"examination_id"`
-	DefinitionID  *int              `json:"definition_id"`
-	Definition    *ResultDefinition `json:"definition"`
-	TestKey       string            `json:"test_key"`
-	Name          string            `json:"name"`
-	ValueText     *string           `json:"value_text"`
-	ValueNumeric  *float64          `json:"value_numeric"`
-	ValuePrefix   *string           `json:"value_prefix"`
-	Unit          *string           `json:"unit"`
-	ReferenceMin  *float64          `json:"reference_min"`
-	ReferenceMax  *float64          `json:"reference_max"`
-	Flag          *string           `json:"flag"`
-	DisplayOrder  int               `json:"display_order"`
-	CreatedAt     string            `json:"created_at"`
-	UpdatedAt     string            `json:"updated_at"`
+	SourceDocumentID *int              `json:"source_document_id,omitempty"`
+	SourcePage       *int              `json:"source_page,omitempty"`
+	SourceSHA256     *string           `json:"source_sha256,omitempty"`
+	SourceReference  *string           `json:"source_reference,omitempty"`
+	ID               int               `json:"id"`
+	ExaminationID    int               `json:"examination_id"`
+	DefinitionID     *int              `json:"definition_id"`
+	Definition       *ResultDefinition `json:"definition"`
+	TestKey          string            `json:"test_key"`
+	Name             string            `json:"name"`
+	ValueText        *string           `json:"value_text"`
+	ValueNumeric     *float64          `json:"value_numeric"`
+	ValuePrefix      *string           `json:"value_prefix"`
+	Unit             *string           `json:"unit"`
+	ReferenceMin     *float64          `json:"reference_min"`
+	ReferenceMax     *float64          `json:"reference_max"`
+	Flag             *string           `json:"flag"`
+	DisplayOrder     int               `json:"display_order"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
 }
 
 type ResultDefinition struct {
@@ -59,15 +63,19 @@ type CreateParams struct {
 }
 
 type ResultParams struct {
-	DefinitionID *int
-	TestKey      string
-	Name         string
-	ValueText    *string
-	ValueNumeric *float64
-	ValuePrefix  *string
-	Unit         *string
-	ReferenceMin *float64
-	ReferenceMax *float64
-	Flag         *string
-	DisplayOrder int
+	SourceDocumentID *int
+	SourcePage       *int
+	SourceSHA256     *string
+	SourceReference  *string
+	DefinitionID     *int
+	TestKey          string
+	Name             string
+	ValueText        *string
+	ValueNumeric     *float64
+	ValuePrefix      *string
+	Unit             *string
+	ReferenceMin     *float64
+	ReferenceMax     *float64
+	Flag             *string
+	DisplayOrder     int
 }
