@@ -45,10 +45,32 @@ development database without duplicating rows.
 - Illnesses: diagnosis/status notes
 - Examinations: result records and review status
 - Supplements: current supplements, value, and frequency
+- Treatment history: personal start, change and stop events with versioned corrections
 - Documents: uploaded PDFs/scans/images, stored outside the web root
 - Overview: counts and recent documents
 
 Uploads are stored under `DOCTORINE_UPLOAD_DIR`; metadata lives in Postgres.
+
+### Treatment history
+
+Open **Treatment history** from the dashboard or Supplements. Each signed-in
+user sees their own events. Record instructions as written. The timeline
+does not calculate doses or change supplement records.
+
+- `POST /api/treatment-events` accepts `name`, `kind` (`start`, `change` or
+  `stop`), `instructions`, a required `effective_on` (YYYY-MM-DD or null for unknown)
+  and an optional `document_id`. Deleting a document clears its links and
+  keeps the events.
+- `GET /api/treatment-events` returns the latest version of each event with
+  its stable `id`, `revision` and `recorded_at`. Events sort by effective date
+  then ID, with unknown dates last. Repeat `id` to select events. Inclusive
+  `from` and `to` bounds exclude unknown dates.
+- `POST /api/treatment-events/{id}/corrections` takes the full event fields
+  and current `revision`. Include both `effective_on` and `document_id` in every
+  correction. Send null to clear either field. Omitting either returns 422.
+  A correction appends a version or returns 409 if that version
+  is stale or unavailable. `GET /api/treatment-events/{id}/revisions` returns
+  all versions, oldest first.
 
 ## Single Sign-On (OIDC)
 
