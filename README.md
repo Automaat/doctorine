@@ -320,6 +320,11 @@ anchors the next due date, clamped to the last day of the target month.
 Deleting evidence reopens the affected cycle and retires its pending successor.
 A later independent completion or explicit cancellation is preserved.
 
+## Withings blood pressure
+
+Follow the [Withings setup and removal guide](docs/withings.md) to enable
+optional, on-demand imports in Settings. Each user authorizes their own account.
+
 ## Private Telegram reminders
 
 Delivery is off by default. Only the sole administrator of a private

@@ -37,7 +37,8 @@ const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) =
 		'content-disposition',
 		'content-length',
 		'location',
-		'cache-control'
+		'cache-control',
+		'referrer-policy'
 	]) {
 		const value = upstream.headers.get(name);
 		if (value) responseHeaders.set(name, value);
