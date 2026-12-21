@@ -1,0 +1,86 @@
+# Garmin Connect Personal API
+
+This optional worker supports one person's own noncommercial account per
+installation. It is off by default. The API server never starts the worker
+or accepts Garmin credentials over HTTP. See Garmin's [Personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/),
+[OpenAPI schema](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/)
+and [token client](https://github.com/garmin/connect-personal-api-python/blob/main/src/garmin_personal_api/auth.py).
+
+## Local verification
+
+From `backend-go`, run `go test -race -count=1 ./internal/garmin`. Tests use
+synthetic records and route all provider requests to a loopback fake server.
+No key, Garmin account or running Doctorine service is needed. To include
+transaction and concurrency tests, set `DOCTORINE_TEST_DATABASE_URL` to an
+empty disposable local PostgreSQL database and run
+`go test -race -count=1 ./internal/garmin ./internal/measurements ./internal/db`.
+These tests apply migrations, insert synthetic users and exercise duplicate
+imports, throttling, revocation and deletion during a blocked request.
+
+## Operator configuration
+
+Use the backend image's `api` binary in a separate worker process. Apply
+the normal backend migrations first. Supply these variables only to the
+worker using your private environment or secret manager.
+
+| Variable                          | Value                                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `DOCTORINE_MODE`                  | Exactly `personal`. Commercial and unset modes disable all remote operations.                         |
+| `DOCTORINE_GARMIN_OWNER_ID`       | Existing Doctorine user ID. Check it against the intended account before connecting.                  |
+| `DOCTORINE_GARMIN_PROFILE_ID`     | Positive Garmin profile ID, such as the `userProfileId` of your daily summary.                        |
+| `DOCTORINE_GARMIN_DISPLAY_NAME`   | Exact `displayName` returned by your Garmin profile settings.                                         |
+| `DOCTORINE_GARMIN_TIMEZONE`       | Matching IANA `timeZone`, e.g. `Europe/Warsaw`.                                                       |
+| `DOCTORINE_GARMIN_SCOPES`         | Comma-separated subset of `daily,sleep,activities,hrv,weight`. Only these data endpoints are queried. |
+| `DOCTORINE_GARMIN_API_KEY`        | Personal API key from Garmin Connect Web. Keep it out of arguments, logs and source control.          |
+| `DOCTORINE_GARMIN_KEY_EXPIRES_AT` | Key expiry as an RFC 3339 instant with offset.                                                        |
+| `DATABASE_URL`                    | Doctorine PostgreSQL database. Preview works without it.                                              |
+
+1. `api garmin preview` verifies the profile and prints 30-day counts, skipped
+   rows, metric states and a key expiry warning. It contacts Garmin without
+   writing to the database. Verify the owner and coverage before connecting.
+2. `api garmin connect` enables the connection and requests the initial 30
+   local dates including today. A second connect on an enabled connection
+   honors the existing schedule.
+3. Keep `api garmin run` running. Every 12 hours it repairs the latest seven
+   dates. Alternatively, a scheduler can invoke `api garmin sync` regularly
+   to process a single due run. Both use the same persistent due time.
+   Failed requests keep the pending window. A 429 defers work according to
+   `Retry-After` or 15 minutes by default. Other transient failures retry
+   after 15 minutes. No partial fetch is committed on these failures.
+4. The worker warns on standard output during the last week of key validity.
+   Tokens stay in memory, renew after 23 hours and retry once on a 401.
+   Expired keys, revoked access and profile check failures disable syncing.
+   Stop the worker, replace the key and expiry, preview, reconnect and restart.
+   Repeat this procedure after disconnecting to backfill newly enabled scopes.
+5. `api garmin disconnect` stops imports and retains history. Stop the worker
+   process and revoke the key in Garmin Connect Web to remove external access.
+   `api garmin delete` stops imports and removes this profile's local readings,
+   revisions, health and connection state. Both local operations need only the
+   database, owner ID and profile ID. They wait for any active sync, invalidate
+   pending retries and leave other sources alone.
+
+## Data semantics
+
+- The worker verifies the display name and time zone every run and checks
+  provider profile IDs where available. It rejects guest flags and conflicting
+  identities. The documented weight response has no profile ID or guest flag.
+  It relies on Garmin returning only the verified account's assigned entries.
+  Disable the weight scope if the account contains other people's measurements.
+- The daily endpoint accepts one date. Steps, resting heart rate, average stress
+  and Body Battery at wake use that local date. HRV uses Garmin's overnight
+  average in milliseconds. Date-only summaries are anchored to local midnight.
+  Missing fields stay missing. A measured zero step count remains zero.
+- Sleep uses the confirmed GMT interval, grouped by local wake date, with
+  measured minutes excluding naps. The range limit is 31 days. Activity search
+  uses 50-row pages. Training minutes are top-level session duration in seconds
+  divided by 60. No route, FIT file, free text or raw payload is stored.
+- The all-weights endpoint accepts up to 364 days. Weight is in kilograms.
+  [Index composition](https://www8.garmin.com/manuals/webhelp/indexscale/EN-GB/GUID-CB348359-1E39-491B-86B5-79CB12FB6A8C.html)
+  includes BMI and body fat and water percentages when present. Bone and
+  muscle mass units are unspecified in the API schema and are omitted.
+  Weigh-ins receive random local IDs. A unique matching instant preserves
+  the ID across value corrections. Duplicate instants and ambiguous same-day
+  replacements are skipped. Absence never deletes a prior measurement.
+- Use the authenticated [measurement reads](../measurements/README.md)
+  to inspect samples and per-metric coverage. Source `garmin-personal` has
+  priority 10. Manual weight has priority zero.
