@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import {
 		Activity,
+		FlaskConical,
 		FileText,
 		HeartPulse,
 		LogOut,
@@ -23,6 +24,7 @@
 		{ href: '/supplements', label: 'Supplements', icon: Pill },
 		{ href: '/weights', label: 'Weight', icon: Weight },
 		{ href: '/illnesses', label: 'Illnesses', icon: HeartPulse },
+		{ href: '/experiments', label: 'Habits', icon: FlaskConical },
 		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
 
@@ -95,7 +97,7 @@
 			</main>
 
 			<nav
-				class="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-7 border-t border-surface-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+				class="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-8 border-t border-surface-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
 				aria-label="Mobile navigation"
 			>
 				{#each nav as item}
