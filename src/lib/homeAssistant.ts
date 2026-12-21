@@ -39,8 +39,8 @@ export function weekStart(to: string) {
 }
 
 export const historyState = {
-	ok: 'Recent readings in all rooms',
-	missing: 'Some rooms have missing or stale readings',
+	ok: 'Recent history in all rooms at last sync',
+	missing: 'Some rooms had missing or stale history at last sync',
 	denied: 'Access denied',
 	failed: 'Unable to read history'
 };

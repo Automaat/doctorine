@@ -114,7 +114,8 @@ func TestLifecycle(t *testing.T) {
 	last := now.Add(-5 * time.Minute)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		items := []state{point("east", start, "650")}
-		attempt := calls.Add(1)
+		attempt := (calls.Add(1)-1)/8 + 1
+		items = append(items, items[0])
 		if attempt > 1 {
 			items = append(items, point("east", last, "750"))
 		}
@@ -176,7 +177,7 @@ func TestLifecycle(t *testing.T) {
 	}
 	f.check(t, "POST", "/disconnect", "", 204)
 	f.check(t, "POST", "/sync", "", 409)
-	if calls.Load() != 4 {
+	if calls.Load() != 4*8 {
 		t.Fatal("sync ran after disconnect")
 	}
 	if body := f.check(t, "GET", path, "", 200); !strings.Contains(body, `"average_ppm":850`) {
@@ -217,6 +218,12 @@ func TestDrainBeforeDelete(t *testing.T) {
 		t.Fatal("sync not started")
 	}
 	f.check(t, "POST", "/sync", "", 409)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if rec := f.request(readCtx, "GET", "/nights?from=2026-03-28&to=2026-03-29", ""); rec.Code != http.StatusOK {
+		unblock()
+		t.Fatalf("nightly snapshot blocked by HA fetch: %d", rec.Code)
+	}
 	go func() { removed <- f.request(ctx, "DELETE", "", "").Code }()
 	select {
 	case code := <-removed:

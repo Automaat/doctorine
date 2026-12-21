@@ -129,11 +129,13 @@ Set all five backend variables together. Leave them empty to disable access.
 
 Sign in with a browser session to manage the connection. Select the initial
 sleeping room and choose **Connect**, then **Sync history**.
-Each sync reads the preceding eight local days. Room changes apply from the
+Each sync reads the preceding eight local days in daily requests with a
+32 MiB limit per response. A failed request cancels the import. Room changes apply from the
 selected wake date until the next change. **Disconnect** keeps saved readings.
 **Remove imported data** also clears saved selections and sync health. Restore
 the original configuration or remove its data before changing the mapping,
-origin or zone. Token rotation leaves the mapping intact.
+origin or zone. This keeps readings from different configurations separate.
+Token rotation leaves the mapping intact.
 
 `GET /api/home-assistant/nights?from=2026-03-24&to=2026-03-30` returns up to
 31 days inclusive. It uses sleep by wake date, preferring the highest-priority
@@ -141,7 +143,9 @@ source and then the longest interval. Missing sleep uses the labeled local
 22:00–07:00 window. Durations use elapsed seconds across clock changes.
 Each valid ppm reading covers time until the next valid, consecutive reading
 at most 15 minutes later. Unknown states, unavailable sensors, other units
-and longer gaps break coverage. The mean weights each covered interval by its
+and longer gaps break coverage. Freshness describes recorded history at sync
+time. A steady value without a new history entry and a silent sensor both
+leave a gap. The mean weights each covered interval by its
 duration within the window and is null without coverage. Peak also includes
 isolated valid points and is null without observations. Individual readings remain in the
 [measurement history](backend-go/internal/measurements/README.md).

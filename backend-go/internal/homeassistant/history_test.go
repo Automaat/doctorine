@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,8 +79,10 @@ func TestScopedHistory(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.Method != http.MethodGet || r.URL.Path != "/api/history/period/2026-03-21T02:10:00Z" ||
-			q.Get("filter_entity_id") != "sensor.east,sensor.west" || q.Get("end_time") != "2026-03-29T01:10:00Z" ||
+		start, e1 := time.Parse(time.RFC3339, strings.TrimPrefix(r.URL.Path, "/api/history/period/"))
+		end, e2 := time.Parse(time.RFC3339, q.Get("end_time"))
+		if r.Method != http.MethodGet || e1 != nil || e2 != nil || end.After(now) ||
+			end.Sub(start) > 24*time.Hour+time.Second || q.Get("filter_entity_id") != "sensor.east,sensor.west" ||
 			q.Get("skip_initial_state") != "1" || q.Get("significant_changes_only") != "0" ||
 			r.Header.Get("Authorization") != "Bearer synthetic-only" {
 			t.Error("unexpected request")
@@ -102,6 +105,47 @@ func TestScopedHistory(t *testing.T) {
 				t.Fatal(s)
 			}
 		}
+	}
+}
+
+func TestDailyHistoryBoundaries(t *testing.T) {
+	now := time.Date(2026, 10, 25, 8, 0, 0, 0, time.UTC)
+	boundary := now.Add(-25 * time.Hour)
+	before := boundary.Add(-time.Minute)
+	var requests atomic.Int32
+	// Eight full responses together exceed the single-response limit.
+	padding := strings.Repeat(" ", maxHistoryBytes/8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, err := time.Parse(time.RFC3339, strings.TrimPrefix(r.URL.Path, "/api/history/period/"))
+		end, endErr := time.Parse(time.RFC3339, r.URL.Query().Get("end_time"))
+		if err != nil || endErr != nil || end.Sub(start) > 25*time.Hour+time.Second {
+			t.Error("expected a bounded history query")
+		}
+		if requests.Add(1) == 16 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		var series []state
+		for _, at := range []time.Time{before, boundary, boundary.Add(time.Minute)} {
+			if at.After(start) && at.Before(end) {
+				series = append(series, point("east", at, "710"))
+			}
+		}
+		if requests.Load() <= 8 {
+			fmt.Fprint(w, padding)
+		}
+		json.NewEncoder(w).Encode([][]state{series})
+	}))
+	defer server.Close()
+	c := syntheticConfig(t, server.URL, 1)
+	got, status := c.history(t.Context(), now)
+	if len(got) != 3 || status != "missing" || got[0].EndedAt == nil || !got[0].EndedAt.Equal(boundary) ||
+		got[1].EndedAt == nil || !got[1].EndedAt.Equal(boundary.Add(time.Minute)) {
+		t.Fatalf("lost or duplicated a boundary reading: %s %+v", status, got)
+	}
+	got, status = c.history(t.Context(), now)
+	if got != nil || status != "failed" {
+		t.Fatal("late failure must discard partial history")
 	}
 }
 

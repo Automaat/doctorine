@@ -34,8 +34,49 @@ type state struct {
 }
 
 func (c *Config) history(ctx context.Context, now time.Time) ([]measurements.Sample, string) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	now = now.UTC().Truncate(time.Second)
 	from := now.In(c.zone).AddDate(0, 0, -8).UTC()
+	selected := make(map[string][]state, len(c.rooms))
+	for _, entity := range c.rooms {
+		selected[entity] = nil
+	}
+	for day := range 8 {
+		start := from.AddDate(0, 0, day)
+		end := start.AddDate(0, 0, 1)
+		if day == 7 {
+			end = now
+		}
+		// Recorder may exclude both endpoints. Overlap the requests, then
+		// assign each observation to a single range before joining intervals.
+		chunk, status := c.historyRange(ctx, start.Add(-time.Second), end)
+		if status != "ok" {
+			return nil, status
+		}
+		for _, series := range chunk {
+			for _, s := range series {
+				if _, ok := selected[s.Entity]; !ok {
+					continue
+				}
+				if s.Updated.IsZero() {
+					s.Updated = s.Changed
+				}
+				if s.Updated.IsZero() {
+					return nil, "failed"
+				}
+				if s.Updated.Before(start) || !s.Updated.Before(end) {
+					continue
+				}
+				s.Updated = s.Updated.UTC().Truncate(time.Microsecond)
+				selected[s.Entity] = append(selected[s.Entity], s)
+			}
+		}
+	}
+	return c.samples(selected, now)
+}
+
+func (c *Config) historyRange(ctx context.Context, from, now time.Time) ([][]state, string) {
 	query := url.Values{
 		"filter_entity_id":         {strings.Join(slices.Sorted(maps.Values(c.rooms)), ",")},
 		"end_time":                 {now.Format(time.RFC3339)},
@@ -64,32 +105,10 @@ func (c *Config) history(ctx context.Context, now time.Time) ([]measurements.Sam
 	if err != nil || len(body) > maxHistoryBytes || json.Unmarshal(body, &history) != nil || history == nil {
 		return nil, "failed"
 	}
-	return c.samples(history, from, now)
+	return history, "ok"
 }
 
-func (c *Config) samples(history [][]state, from, now time.Time) ([]measurements.Sample, string) {
-	selected := make(map[string][]state, len(c.rooms))
-	for _, entity := range c.rooms {
-		selected[entity] = nil
-	}
-	for _, series := range history {
-		for _, s := range series {
-			if _, ok := selected[s.Entity]; !ok {
-				continue
-			}
-			if s.Updated.IsZero() {
-				s.Updated = s.Changed
-			}
-			if s.Updated.IsZero() {
-				return nil, "failed"
-			}
-			if s.Updated.Before(from) || s.Updated.After(now) {
-				continue
-			}
-			s.Updated = s.Updated.UTC().Truncate(time.Microsecond)
-			selected[s.Entity] = append(selected[s.Entity], s)
-		}
-	}
+func (c *Config) samples(selected map[string][]state, now time.Time) ([]measurements.Sample, string) {
 	var samples []measurements.Sample
 	status := "ok"
 	for room, entity := range c.rooms {
@@ -98,7 +117,10 @@ func (c *Config) samples(history [][]state, from, now time.Time) ([]measurements
 			status = "missing"
 			continue
 		}
-		slices.SortFunc(points, func(a, b state) int { return a.Updated.Compare(b.Updated) })
+		slices.SortStableFunc(points, func(a, b state) int { return a.Updated.Compare(b.Updated) })
+		points = slices.CompactFunc(points, func(a, b state) bool {
+			return a.Updated.Equal(b.Updated) && a.State == b.State && a.Attributes == b.Attributes
+		})
 		readings := convert(room, c.zone.String(), points)
 		samples = append(samples, readings...)
 		last := points[len(points)-1]

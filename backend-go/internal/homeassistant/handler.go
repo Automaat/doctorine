@@ -64,7 +64,11 @@ func (h handler) serve(fn action) http.HandlerFunc {
 			return
 		}
 		var result any
-		err := pgx.BeginFunc(r.Context(), h.pool, func(tx pgx.Tx) error {
+		opts := pgx.TxOptions{}
+		if r.Method == http.MethodGet {
+			opts = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+		}
+		err := pgx.BeginTxFunc(r.Context(), h.pool, opts, func(tx pgx.Tx) error {
 			var err error
 			result, err = fn(r, tx, user.ID)
 			return err
@@ -225,7 +229,7 @@ func (h handler) nights(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 		return nil, errSelection
 	}
 	var tz, room string
-	err := tx.QueryRow(ctx, "SELECT timezone,initial_room FROM home_assistant WHERE owner_id=$1 FOR SHARE", owner).Scan(&tz, &room)
+	err := tx.QueryRow(ctx, "SELECT timezone,initial_room FROM home_assistant WHERE owner_id=$1", owner).Scan(&tz, &room)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []Night{}, nil
 	}
