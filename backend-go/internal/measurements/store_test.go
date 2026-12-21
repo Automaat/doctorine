@@ -21,6 +21,23 @@ func instant(value string) *time.Time {
 	return &at
 }
 
+func TestIntervalStoragePrecision(t *testing.T) {
+	for _, metric := range []string{"sleep", "session"} {
+		s := weighIn("interval")
+		s.Metric, s.Definition, s.Unit = metric, "duration", "seconds"
+		start := time.Date(2026, 3, 24, 6, 0, 0, 100, time.UTC)
+		end := start.Add(300 * time.Nanosecond)
+		s.ObservedAt, s.EndedAt = &start, &end
+		if _, err := s.localDay(); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s within one microsecond: %v", metric, err)
+		}
+		end = start.Add(900 * time.Nanosecond)
+		if _, err := s.localDay(); err != nil {
+			t.Fatalf("%s across microsecond boundary: %v", metric, err)
+		}
+	}
+}
+
 func TestLocalDay(t *testing.T) {
 	s := Sample{
 		SampleID: "night", Revision: 1, Metric: "sleep", Definition: "total", Unit: "min", Value: 120,

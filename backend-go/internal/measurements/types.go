@@ -68,7 +68,7 @@ func (s Sample) localDay() (string, error) {
 		return "", ErrInvalid
 	}
 	loc, err := time.LoadLocation(s.Timezone)
-	if err != nil || (s.EndedAt != nil && !s.EndedAt.After(*s.ObservedAt)) {
+	if err != nil || (s.EndedAt != nil && s.EndedAt.UnixMicro() <= s.ObservedAt.UnixMicro()) {
 		return "", ErrInvalid
 	}
 	at := s.ObservedAt

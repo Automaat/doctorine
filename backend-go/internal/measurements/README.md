@@ -18,7 +18,8 @@ provider payloads or personal names as IDs or quality labels.
 - Supply absolute instants, an IANA timezone, the metric definition, unit and
   quality label. PostgreSQL stores instants at microsecond precision.
   The local day uses the start for sessions and the wake time for sleep.
-  Both require an end after the start. Use a room ID for room observations
+  Both require an end after the start at microsecond precision.
+  Use a room ID for room observations
   and leave it empty for the person. CO₂ requires a room and `ppm`.
 - Send steps as `steps / daily_total / count` and weights as
   `weight / body_mass / kg`. Distinguish HRV definitions such as
