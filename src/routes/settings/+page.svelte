@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import ReminderSettings from '$lib/ReminderSettings.svelte';
 	import WithingsSettings from '$lib/WithingsSettings.svelte';
+	import HealthExportSettings from '$lib/HealthExportSettings.svelte';
 	import {
 		buildCreatePayload,
 		createToken,
@@ -181,4 +182,5 @@
 	<ReminderSettings />
 	<HomeAssistant />
 	<WithingsSettings />
+	<HealthExportSettings />
 </section>

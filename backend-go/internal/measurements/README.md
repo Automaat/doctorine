@@ -91,6 +91,13 @@ Use the sleep interval for room alignment and its measured value for
 duration. Awake time can make these differ. Keep the Garmin HRV average
 separate from SDNN and RMSSD. Missing data has no sample.
 
+[Health Auto Export](../healthexport/README.md) uses priority 20. Weight,
+daily steps and total sleep share the series above. Its sleep day follows
+the local wake time. Apple Exercise Time (`activity / exercise / min`) and
+active energy (`active_energy / daily_total / kcal`) are daily totals.
+Garmin training sessions remain separate. Phone HRV is unsupported. Phone pressure readings
+use the complete individual pairs below.
+
 ## Blood pressure
 
 Import each individual reading under its own stable `group_id`. Use a separate

@@ -2,7 +2,44 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_PROXY_TARGET: 'http://backend.test' } }));
 
-import { GET } from './+server';
+import { GET, POST } from './+server';
+
+it('requires HTTPS for phone exports and preserves grouping and no-store', async () => {
+	const send = async (protocol: string) => {
+		const url = new URL(protocol + '://frontend.test/api/health-export/daily');
+		const request = new Request(url, {
+			method: 'POST',
+			headers: {
+				authorization: 'Bearer dhae_synthetic',
+				'automation-aggregation': 'days',
+				'content-type': 'application/json'
+			},
+			body: '{}'
+		});
+		const fetch = vi
+			.fn()
+			.mockResolvedValue(
+				new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
+			);
+		const res = await POST({
+			request,
+			url,
+			params: { path: 'health-export/daily' },
+			cookies: { get: () => undefined },
+			fetch
+		} as unknown as Parameters<typeof POST>[0]);
+		return { res, fetch };
+	};
+	const insecure = await send('http');
+	expect(insecure.res.status).toBe(403);
+	expect(insecure.fetch).not.toHaveBeenCalled();
+	const secure = await send('https');
+	expect(secure.res.headers.get('cache-control')).toBe('no-store');
+	expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
+	expect(new Headers(secure.fetch.mock.calls[0][1].headers).get('automation-aggregation')).toBe(
+		'days'
+	);
+});
 
 function event(opts: { cookie?: string; authHeader?: string }) {
 	const headers = new Headers();
