@@ -78,6 +78,28 @@ does not calculate doses or change supplement records.
   is stale or unavailable. `GET /api/treatment-events/{id}/revisions` returns
   all versions, oldest first.
 
+### Visit summary
+
+Open **Visit summary**, choose inclusive dates and load the records. Select
+sections or individual rows, enter up to three questions and preview the Polish
+A4 page. Print from the PDF viewer or download the same file. If it does not
+fit, shorten the period, edit questions or deselect rows. The browser creates
+the PDF in memory with a bundled font. Questions and PDF bytes stay local.
+Close the preview to release it. Downloaded copies remain on your device.
+
+`GET /api/visit-summary?from=2026-03-01&to=2026-03-31&pressure=true` requires
+an interactive session on a single-account installation with an administrator.
+Legacy examinations and orders lack per-account ownership. The browser
+rechecks access and records before creating the preview.
+
+- Results use confirmed values and ranges saved with each examination.
+  Changes compare the oldest and newest selected unqualified numeric values
+  for the same marker and unit on different dates.
+- Treatment events use the latest revision and a known effective date within
+  the period. Open follow-ups include all due dates, including unscheduled ones.
+- Pressure is optional and limited to 31 days. The report uses the same
+  complete pairs and day coverage as **Pressure**.
+
 ## Habit experiments
 
 Open **Habits** to compare a usual routine (A) with a preset habit (B).

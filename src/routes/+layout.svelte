@@ -4,6 +4,7 @@
 	import {
 		Activity,
 		CalendarDays,
+		ClipboardList,
 		FlaskConical,
 		FileText,
 		Gauge,
@@ -24,6 +25,7 @@
 		{ href: '/weekly', label: 'Weekly', icon: CalendarDays },
 		{ href: '/documents', label: 'Documents', icon: FileText },
 		{ href: '/examinations', label: 'Exams', icon: Stethoscope },
+		{ href: '/visit', label: 'Visit summary', icon: ClipboardList },
 		{ href: '/supplements', label: 'Supplements', icon: Pill },
 		{ href: '/weights', label: 'Weight', icon: Weight },
 		{ href: '/blood-pressure', label: 'Pressure', icon: Gauge },

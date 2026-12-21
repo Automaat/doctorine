@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
@@ -32,11 +31,16 @@ type Filter struct {
 	To   *string
 }
 
-type Store struct {
-	pool *pgxpool.Pool
+type database interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func NewStore(pool *pgxpool.Pool) *Store {
+type Store struct {
+	pool database
+}
+
+func NewStore(pool database) *Store {
 	return &Store{pool: pool}
 }
 
