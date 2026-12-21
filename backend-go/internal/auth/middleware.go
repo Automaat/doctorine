@@ -14,6 +14,17 @@ const CookieName = "doctorine_token"
 
 type userKey struct{}
 
+// RequireSession excludes personal tokens from interactive account settings.
+func RequireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(tokenFromRequest(r), PersonalTokenPrefix) {
+			httputil.WriteDetailError(w, http.StatusForbidden, "Sign in to manage reminders")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Authenticator resolves presented tokens to their owning user. Session tokens
 // and long-lived personal access tokens are looked up through separate stores.
 type Authenticator interface {

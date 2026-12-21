@@ -20,6 +20,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
 	"github.com/Automaat/doctorine/backend-go/internal/overview"
+	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/results"
 	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 	"github.com/Automaat/doctorine/backend-go/internal/testorders"
@@ -35,6 +36,7 @@ type Config struct {
 	CookieSecure bool
 	UploadDir    string
 	WebhookURL   string
+	Telegram     *reminders.Telegram
 	OIDC         *auth.OIDCConfig
 }
 
@@ -126,6 +128,10 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
 		r.Get("/api/auth/me", authHandler.Me)
+		settings := auth.RequireSession(reminders.Handler{Pool: pool, Bot: cfg.Telegram})
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+			r.Method(method, "/api/reminders", settings)
+		}
 		r.Get("/api/tokens", authHandler.ListTokens)
 		r.Post("/api/tokens", authHandler.CreateToken)
 		r.Delete("/api/tokens/{id}", authHandler.RevokeToken)

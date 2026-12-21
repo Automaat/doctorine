@@ -18,6 +18,18 @@ func okHandler(captured **User) http.Handler {
 	})
 }
 
+func TestRequireSessionRejectsFullPersonalToken(t *testing.T) {
+	store := &fakeSessions{patUser: &User{ID: 1}, patScope: ScopeFull}
+	h := Authenticate(store)(RequireSession(okHandler(nil)))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/reminders", http.NoBody)
+	req.Header.Set("Authorization", "Bearer "+PersonalTokenPrefix+"synthetic")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
 func TestAuthenticateRejectsMissingToken(t *testing.T) {
 	h := Authenticate(&fakeSessions{})(okHandler(nil))
 	rec := httptest.NewRecorder()
