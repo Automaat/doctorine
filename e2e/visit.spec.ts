@@ -83,7 +83,14 @@ test('previews and downloads the same local A4 page and invalidates it on edits'
 			}
 		});
 	});
-	await page.goto('/visit');
+	expect((await page.goto('/visit'))?.status()).toBe(200);
+	const license = await page
+		.getByRole('link', { name: 'DejaVu font license' })
+		.getAttribute('href');
+	expect(license).toBeTruthy();
+	const notice = await page.request.get(license!);
+	expect(notice.status()).toBe(200);
+	expect(await notice.text()).toContain('Bitstream Vera Fonts Copyright');
 	await page.getByLabel('From', { exact: true }).fill('2026-03-01');
 	await page.getByLabel('To', { exact: true }).fill('2026-03-31');
 	await page.getByLabel(/Include blood pressure/).check();
@@ -121,7 +128,7 @@ test('refuses to render stale records after access is lost', async ({ page }) =>
 				: { status: 403, json: { detail: 'Access denied' } }
 		)
 	);
-	await page.goto('/visit');
+	expect((await page.goto('/visit'))?.status()).toBe(200);
 	await page.getByText('Load records').click();
 	await expect(page.getByText(/Żelazo/)).toBeVisible();
 	allowed = false;

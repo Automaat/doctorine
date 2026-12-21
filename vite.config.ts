@@ -24,6 +24,8 @@ function svelteKitCookieV2Compat() {
 
 export default defineConfig({
 	plugins: [svelteKitCookieV2Compat(), tailwindcss(), sveltekit()],
+	// Resolve the extensionless font license as a URL during SSR, before Node loads it.
+	ssr: { noExternal: ['dejavu-fonts-ttf'] },
 	resolve: {
 		conditions: ['browser']
 	},
