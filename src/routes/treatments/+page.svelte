@@ -93,7 +93,10 @@
 		</div>
 		<ol class="space-y-3">
 			{#each visible as event (event.id)}
-				<li class="space-y-3 rounded-md border border-surface-200 bg-white p-4">
+				<li
+					id={`event-${event.id}`}
+					class="scroll-mt-16 space-y-3 rounded-md border border-surface-200 bg-white p-4"
+				>
 					<div class="flex items-start gap-3">
 						{#if !selectedOnly}
 							<input

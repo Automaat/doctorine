@@ -1,0 +1,192 @@
+import { parseDate, type CalendarDate } from '@internationalized/date';
+import type { Night } from '$lib/homeAssistant';
+
+export interface Reading {
+	day: string;
+	source_id: string;
+	profile: string;
+	priority: number;
+	sample_id: string;
+	revision: number;
+	metric: string;
+	definition: string;
+	unit: string;
+	value: number;
+	quality: string;
+	observed_at: string | null;
+	ended_at?: string;
+	timezone?: string;
+	room_id?: string;
+}
+
+export interface Sync {
+	source_id: string;
+	profile: string;
+	metric: string;
+	state: string;
+	last_success: string | null;
+	lag_seconds: number | null;
+}
+
+export function reviewDays(end: string | null, today: CalendarDate) {
+	let last = today;
+	if (end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= '0001-01-14' && end <= today.toString()) {
+		try {
+			last = parseDate(end);
+		} catch {
+			// Ignore impossible calendar dates in bookmarks.
+		}
+	}
+	return Array.from({ length: 14 }, (_, i) => last.subtract({ days: 13 - i }).toString());
+}
+
+const metrics = [
+	['Weight', 'weight', 'body_mass', 'kg'],
+	['Sleep', 'sleep', 'total', 'min'],
+	['Steps', 'steps', 'daily_total', 'count'],
+	['Training', 'session', 'training_duration', 'min'],
+	['Resting heart rate', 'resting_heart_rate', 'daily_resting', 'bpm'],
+	['Stress', 'stress', 'garmin_daily_average', 'score'],
+	['Body Battery at wake', 'body_battery', 'garmin_at_wake', 'score'],
+	['HRV · Garmin overnight', 'hrv', 'garmin_overnight_average', 'ms'],
+	['HRV · RMSSD', 'hrv', 'rmssd', 'ms'],
+	['HRV · SDNN', 'hrv', 'sdnn', 'ms']
+] as const;
+
+export const dailyMetrics = [...new Set(metrics.map(([, metric]) => metric))].join(',');
+
+export function identity(row: Reading) {
+	return JSON.stringify([row.source_id, row.profile, row.sample_id]);
+}
+
+export function source(row: Pick<Reading, 'source_id' | 'profile'>) {
+	return [row.source_id, row.profile].filter(Boolean).join(' / ');
+}
+
+export function delayed(sync: Sync) {
+	return sync.lag_seconds !== null && sync.lag_seconds >= 86400;
+}
+
+export function localStamp(row: Reading) {
+	if (!row.observed_at) return 'Date only';
+	return new Date(row.observed_at).toLocaleTimeString('en-GB', {
+		timeZone: row.timezone,
+		timeZoneName: 'shortOffset'
+	});
+}
+
+function duration(row: Reading) {
+	return Date.parse(row.ended_at ?? '') - Date.parse(row.observed_at ?? '');
+}
+
+function compareSleep(a: Reading, b: Reading) {
+	const rank = a.priority - b.priority || duration(b) - duration(a);
+	if (rank) return rank;
+	for (const key of ['source_id', 'profile', 'sample_id'] as const) {
+		if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
+	}
+	return 0;
+}
+
+// Home Assistant selects the longest interval at the best priority.
+// Its source identity is authoritative even for equal-length intervals.
+function chooseSleep(rows: Reading[], night?: Night) {
+	const matched = rows.find((row) => aligned(row, night));
+	if (matched) return [matched];
+	return rows.sort(compareSleep).slice(0, 1);
+}
+
+export function aligned(row: Reading | undefined, night: Night | undefined) {
+	return (
+		!!row &&
+		!!night &&
+		!night.fallback &&
+		row.day === night.day &&
+		row.source_id === night.sleep_source_id &&
+		row.profile === night.sleep_profile &&
+		row.sample_id === night.sleep_sample_id &&
+		Date.parse(row.observed_at ?? '') === Date.parse(night.start) &&
+		Date.parse(row.ended_at ?? '') === Date.parse(night.end)
+	);
+}
+
+export function mean(values: (number | null)[]) {
+	const known = values.filter((v) => v !== null);
+	return {
+		count: known.length,
+		value: known.length ? known.reduce((a, b) => a + b, 0) / known.length : null
+	};
+}
+
+export function format(value: number | null, unit: string) {
+	if (value === null) return '—';
+	return (
+		value.toLocaleString('en-GB', { maximumFractionDigits: 2 }) +
+		(unit === 'count' ? '' : ' ' + unit)
+	);
+}
+
+export function reviewSeries(
+	days: string[],
+	daily: Reading[],
+	samples: Reading[],
+	nights: Night[],
+	choices: Record<string, string>,
+	today: string
+) {
+	return metrics
+		.map(([label, metric, definition, unit]) => {
+			const matches = (row: Reading) =>
+				!row.room_id && row.metric === metric && row.definition === definition && row.unit === unit;
+			const defaults = daily.filter(matches);
+			const alternatives = samples.filter(matches);
+			let previous: Reading | undefined;
+			const points = days.map((day) => {
+				let rows = defaults.filter((row) => row.day === day);
+				const options = alternatives.filter((row) => row.day === day);
+				if (metric === 'weight') {
+					const selected = choices[day] ?? (rows[0] && identity(rows[0]));
+					const chosen = options.find((row) => identity(row) === selected);
+					if (options.length) rows = [chosen ?? options[0]];
+				}
+				if (metric === 'sleep') {
+					rows = chooseSleep(
+						options.length ? options : rows,
+						nights.find((n) => n.day === day)
+					);
+				}
+				const first = rows[0];
+				const changed =
+					!!first &&
+					!!previous &&
+					(previous.source_id !== first.source_id || previous.profile !== first.profile);
+				if (first) previous = first;
+				const values = rows.map((r) => r.value);
+				const value =
+					metric === 'session' && values.length
+						? values.reduce((a, b) => a + b)
+						: mean(values).value;
+				return { day, rows, options, value, changed };
+			});
+			const values = points.map((p) => p.value);
+			const cumulative = metric === 'steps' || metric === 'session';
+			const periodDays = cumulative && days[13] === today ? 6 : 7;
+			const current = mean(values.slice(7, 7 + periodDays));
+			const prior = mean(values.slice(0, periodDays));
+			const change = mean(
+				points.slice(7).map(({ day, value }, i) => {
+					const before = values[i];
+					return day === today || value === null || before === null ? null : value - before;
+				})
+			);
+			return { label, metric, unit, points, periodDays, current, prior, change };
+		})
+		.filter(
+			(s) =>
+				['weight', 'sleep', 'steps', 'session'].includes(s.metric) ||
+				s.current.count ||
+				s.prior.count
+		);
+}
+
+export type Series = ReturnType<typeof reviewSeries>[number];

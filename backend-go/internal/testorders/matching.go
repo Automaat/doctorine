@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Candidate contains only the confirmed markers relevant to a single order.
@@ -18,7 +17,7 @@ type Candidate struct {
 
 const confirmedResult = `(r.value_numeric IS NOT NULL OR NULLIF(btrim(r.value_text),'') IS NOT NULL)`
 
-func attachCandidates(ctx context.Context, pool *pgxpool.Pool, orders []Order) error {
+func attachCandidates(ctx context.Context, pool orderReader, orders []Order) error {
 	pending := map[int]*Order{}
 	ids := []int{}
 	for i := range orders {

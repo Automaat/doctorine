@@ -11,7 +11,10 @@
 	let remaining = $derived(missing(order, selected));
 </script>
 
-<li class="grid min-w-0 gap-2 border-t border-surface-200 py-4 text-sm">
+<li
+	id={`order-${order.id}`}
+	class="grid min-w-0 scroll-mt-16 gap-2 border-t border-surface-200 py-4 text-sm"
+>
 	<div class="flex flex-wrap justify-between gap-2">
 		<h4 class="break-words font-semibold">
 			{order.reason || requirementLabel(order.requirements)}

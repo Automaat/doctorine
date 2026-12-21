@@ -130,7 +130,7 @@
 					</tr>
 				{:else}
 					{#each data.weights as entry}
-						<tr>
+						<tr id={`weight-${entry.id}`} class="scroll-mt-16">
 							<td data-label="Date">
 								<div class="font-semibold">{formatDate(entry.measured_on)}</div>
 							</td>

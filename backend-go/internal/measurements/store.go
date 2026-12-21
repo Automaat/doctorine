@@ -129,11 +129,16 @@ func (s *Store) Health(ctx context.Context, owner int) ([]Health, error) {
 // List returns current revisions by local day, inclusive. Apply the date
 // predicate only to candidates so a correction can move across midnight.
 func (s *Store) List(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
+	return s.list(ctx, owner, from, to, nil)
+}
+
+func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics []string) ([]Reading, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT source_id, profile, priority, sample_id, revision, metric, definition, unit, value,
 			observed_at, ended_at, timezone, quality, room_id, group_id, session_id, local_day
 		FROM measurement_samples m JOIN measurement_sources USING (owner_id, source_id, profile)
-		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND NOT EXISTS (
+		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3
+			AND ($4::text[] IS NULL OR metric = ANY($4)) AND NOT EXISTS (
 			SELECT FROM measurement_samples newer
 			WHERE (newer.owner_id, newer.source_id, newer.profile, newer.sample_id) =
 				(m.owner_id, m.source_id, m.profile, m.sample_id)
@@ -143,6 +148,7 @@ func (s *Store) List(ctx context.Context, owner int, from, to time.Time) ([]Read
 		SELECT 'manual', '', 0, id::text, 1, 'weight', 'body_mass', 'kg', weight_kg,
 			NULL::timestamptz AS observed_at, NULL::timestamptz AS ended_at, '', 'manual', '', '', '', measured_on
 		FROM weight_entries WHERE owner_id=$1 AND measured_on BETWEEN $2 AND $3
+			AND ($4 IS NULL OR 'weight' = ANY($4))
 		UNION ALL
 		SELECT 'manual', '', 0, 'bp:' || id || ':' || part.definition, 1, 'blood_pressure',
 			part.definition, part.unit, part.value, observed_at, NULL, timezone, 'manual', '', id::text, session_id, local_day
@@ -151,8 +157,9 @@ func (s *Store) List(ctx context.Context, owner int, from, to time.Time) ([]Read
 			('systolic', 'mmHg', systolic), ('diastolic', 'mmHg', diastolic), ('pulse', 'bpm', pulse)
 		) AS part(definition, unit, value)
 		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND part.value IS NOT NULL
+			AND ($4 IS NULL OR 'blood_pressure' = ANY($4))
 		ORDER BY local_day, metric, definition, unit, room_id, priority, source_id, profile,
-			observed_at DESC, sample_id`, owner, from, to)
+			observed_at DESC, sample_id`, owner, from, to, metrics)
 	if err != nil {
 		return nil, fmt.Errorf("list measurements: %w", err)
 	}

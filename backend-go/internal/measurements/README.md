@@ -47,6 +47,9 @@ The API uses the authenticated owner, including for read-only access tokens.
   in ascending order. Steps and weight use the latest selected sample,
   breaking timestamp ties by ascending sample ID. Other series retain all
   selected samples and original intervals. No gaps are filled.
+- Both reading endpoints accept an optional comma-separated metric filter,
+  e.g. `&metrics=weight,sleep`. This also filters manual entries. Omit it
+  for all metrics.
 - `GET /api/measurements/health` lists reported states by source, profile and
   metric. `lag_seconds` is the elapsed time since the last successful check.
   It and `last_success` are null until the first success.
