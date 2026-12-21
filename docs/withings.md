@@ -49,8 +49,11 @@ entries are excluded.
 
 The first sync starts at Unix time zero. Later requests overlap the previous
 first page's server time by one second. Repeated pages and retries use stable
-component identities. The cursor advances only after all pages commit.
-A sync stops after 100 pages or 35 seconds of provider requests.
+component identities. Replays retain the first timezone recorded for that
+revision. Doctorine saves progress after 100 pages or when the remaining
+request time is too short for another page. Select **Continue sync** to
+resume at the saved offset. The next incremental sync uses the original
+first page's timestamp only after all pages commit.
 
 ## Remove a source
 

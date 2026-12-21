@@ -9,6 +9,7 @@
 		incomplete: number;
 		retry_at: string | null;
 		last_update: number;
+		more: boolean;
 	};
 	const path = '/api/withings';
 	let settings = $state<Status>();
@@ -39,7 +40,6 @@
 			}
 			if (action === 'sync') {
 				await api.post(path + '/sync');
-				notice = 'Withings sync complete.';
 			} else {
 				const { revoked } = await api.del<{ revoked: boolean }>(path);
 				confirmRemoval = false;
@@ -54,6 +54,7 @@
 					: 'Cannot confirm the change. Check your connection.';
 		} finally {
 			await refresh().catch(() => (error = 'Reload to check the Withings connection.'));
+			if (action === 'sync' && !error && !settings?.more) notice = 'Withings sync complete.';
 			busy = false;
 		}
 	}
@@ -72,9 +73,13 @@
 				<p>Withings sync is disabled on this server.</p>
 			{:else}
 				<p class="text-sm text-surface-700">
-					{settings.last_update
-						? 'Last sync on ' + new Date(settings.last_update * 1000).toLocaleString()
-						: 'Connected. Sync to import your blood pressure history.'}
+					{#if settings.more}
+						Progress saved. Continue syncing to import the rest of your readings.
+					{:else if settings.last_update}
+						Last sync on {new Date(settings.last_update * 1000).toLocaleString()}
+					{:else}
+						Connected. Sync to import your blood pressure history.
+					{/if}
 				</p>
 				{#if settings.retry_at}
 					<p>Retry after {new Date(settings.retry_at).toLocaleString()}.</p>
@@ -94,7 +99,8 @@
 					<button
 						class="btn preset-filled-primary-500"
 						disabled={busy}
-						onclick={() => change('sync')}>Sync blood pressure</button
+						onclick={() => change('sync')}
+						>{settings.more ? 'Continue sync' : 'Sync blood pressure'}</button
 					>
 				{/if}
 				<button

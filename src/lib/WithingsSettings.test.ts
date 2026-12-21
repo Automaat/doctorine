@@ -29,6 +29,21 @@ it('syncs only on request, reports skipped groups and confirms deletion', async 
 	expect(api.del).toHaveBeenCalledWith('/api/withings');
 });
 
+it('offers to resume large imports without announcing completion early', async () => {
+	const connected = { available: true, connected: true };
+	vi.mocked(api.get)
+		.mockResolvedValueOnce(connected)
+		.mockResolvedValueOnce({ ...connected, more: true })
+		.mockResolvedValueOnce(connected);
+	render(WithingsSettings);
+	await fireEvent.click(await screen.findByText('Sync blood pressure'));
+	const resume = await screen.findByText('Continue sync');
+	expect(screen.queryByText('Withings sync complete.')).toBeNull();
+	await fireEvent.click(resume);
+	await screen.findByText('Withings sync complete.');
+	expect(api.post).toHaveBeenCalledTimes(2);
+});
+
 it('allows removal after disabled configuration and flags outstanding revocation', async () => {
 	vi.mocked(api.get)
 		.mockResolvedValueOnce({ available: false, connected: true })

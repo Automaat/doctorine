@@ -111,7 +111,7 @@ func TestPressureGroups(t *testing.T) {
 func TestProviderValidation(t *testing.T) {
 	for _, reply := range []string{pageOne, strings.Replace(pageTwo, "Europe/Warsaw", "Not/AZone", 1), `{"body":{}}`, `{"status":0,"body":{}}`} {
 		cfg := config(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, reply) })
-		if _, err := cfg.fetch(t.Context(), "fake", 0); !errors.Is(err, errRequest) {
+		if _, err := cfg.fetch(t.Context(), "fake", cursor{}); !errors.Is(err, errRequest) {
 			t.Fatal("accepted invalid page or stalled offset")
 		}
 	}
@@ -125,7 +125,7 @@ func TestProviderValidation(t *testing.T) {
 			w.WriteHeader(code)
 			fmt.Fprint(w, `{"status":601}`)
 		})
-		_, err := cfg.fetch(t.Context(), "fake", 0)
+		_, err := cfg.fetch(t.Context(), "fake", cursor{})
 		if limit, ok := errors.AsType[*rateLimitError](err); !ok || time.Until(limit.retry) < 119*time.Second {
 			t.Fatalf("rate limit %v", err)
 		}

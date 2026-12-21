@@ -63,7 +63,12 @@ func (g group) pressure(zone string) pair {
 		if *field != 0 || m.Unit == nil || *m.Unit < -6 || *m.Unit > 2 {
 			return p
 		}
-		value := float64(m.Value) * math.Pow10(*m.Unit)
+		value := float64(m.Value)
+		if *m.Unit < 0 {
+			value /= math.Pow10(-*m.Unit)
+		} else {
+			value *= math.Pow10(*m.Unit)
+		}
 		if value <= 0 || value >= 1000 {
 			return p
 		}
@@ -77,6 +82,7 @@ func (g group) pressure(zone string) pair {
 
 type batch struct {
 	updated int64
+	offset  int
 	groups  map[int64]pair
 }
 
@@ -98,8 +104,12 @@ func (b *batch) add(page page) error {
 		}
 		p := g.pressure(page.Zone)
 		old := b.groups[g.ID]
-		if p.revision == old.revision && p != old {
-			return errRequest
+		if p.revision == old.revision {
+			// The response timezone can change between pages of the same revision.
+			p.zone = old.zone
+			if p != old {
+				return errRequest
+			}
 		}
 		if p.revision > old.revision {
 			b.groups[g.ID] = p
@@ -131,27 +141,38 @@ func (b *batch) samples() ([]measurements.Sample, int) {
 	return samples, incomplete
 }
 
-func (c *Config) fetch(ctx context.Context, token string, last int64) (batch, error) {
+type cursor struct {
+	last, pending int64
+	offset        int
+}
+
+func (c *Config) fetch(ctx context.Context, token string, start cursor) (batch, error) {
 	// Overlap one second at the first page's server time for same-second updates.
-	form := url.Values{"action": {"getmeas"}, "category": {"1"}, "meastypes": {"10,9"}, "lastupdate": {strconv.FormatInt(max(0, last-1), 10)}}
-	b := batch{groups: make(map[int64]pair)}
-	offset := 0
+	form := url.Values{"action": {"getmeas"}, "category": {"1"}, "meastypes": {"10,9"}, "lastupdate": {strconv.FormatInt(max(0, start.last-1), 10)}}
+	b := batch{groups: make(map[int64]pair), updated: start.pending, offset: start.offset}
 	for range 100 {
+		if b.offset > 0 {
+			form.Set("offset", strconv.Itoa(b.offset))
+		}
 		var page page
 		if err := c.post(ctx, "/measure", token, form, &page); err != nil {
 			return batch{}, err
 		}
-		if err := b.add(page); err != nil || b.updated < last {
+		if err := b.add(page); err != nil || b.updated < start.last {
 			return batch{}, errRequest
 		}
 		if *page.More == 0 {
+			b.offset = 0
 			return b, nil
 		}
-		if page.Offset <= offset {
+		if page.Offset <= b.offset {
 			return batch{}, errRequest
 		}
-		offset = page.Offset
-		form.Set("offset", strconv.Itoa(offset))
+		b.offset = page.Offset
+		// Leave room for a full provider request or resume on the next sync.
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= c.http.Timeout+time.Second {
+			break
+		}
 	}
-	return batch{}, errRequest
+	return b, nil
 }

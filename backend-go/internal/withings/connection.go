@@ -28,13 +28,14 @@ type status struct {
 	Incomplete int        `json:"incomplete"`
 	RetryAt    *time.Time `json:"retry_at"`
 	LastUpdate int64      `json:"last_update"`
+	More       bool       `json:"more"`
 }
 
 func (h Handler) status(ctx context.Context, owner int) (status, error) {
 	s := status{Available: h.Config != nil}
 	err := h.Pool.QueryRow(ctx, `
-		SELECT profile IS NOT NULL, denied, incomplete, retry_at, last_update
-		FROM withings_connections WHERE owner_id=$1`, owner).Scan(&s.Connected, &s.Denied, &s.Incomplete, &s.RetryAt, &s.LastUpdate)
+		SELECT profile IS NOT NULL, denied, incomplete, retry_at, last_update, next_offset > 0
+		FROM withings_connections WHERE owner_id=$1`, owner).Scan(&s.Connected, &s.Denied, &s.Incomplete, &s.RetryAt, &s.LastUpdate, &s.More)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
@@ -123,8 +124,9 @@ func (h Handler) disconnect(ctx context.Context, owner int) (bool, error) {
 type connection struct {
 	owner  int
 	source measurements.Source
-	last   int64
-	token  credentials
+	cursor
+	incomplete int
+	token      credentials
 }
 
 func (c *Config) load(ctx context.Context, tx pgx.Tx, owner int) (connection, error) {
@@ -133,9 +135,9 @@ func (c *Config) load(ctx context.Context, tx pgx.Tx, owner int) (connection, er
 	var denied bool
 	var retry *time.Time
 	err := tx.QueryRow(ctx, `
-		SELECT profile, credentials, last_update, denied, retry_at
+		SELECT profile, credentials, last_update, denied, retry_at, pending_update, next_offset, incomplete
 		FROM withings_connections WHERE owner_id=$1 AND profile IS NOT NULL FOR UPDATE`, owner).
-		Scan(&conn.source.Profile, &encrypted, &conn.last, &denied, &retry)
+		Scan(&conn.source.Profile, &encrypted, &conn.last, &denied, &retry, &conn.pending, &conn.offset, &conn.incomplete)
 	if err != nil {
 		return connection{}, err
 	}
@@ -151,7 +153,7 @@ func (c *Config) load(ctx context.Context, tx pgx.Tx, owner int) (connection, er
 
 func (c *Config) download(ctx context.Context, tx pgx.Tx, conn connection) (batch, error) {
 	if conn.token.Expires.After(time.Now().Add(time.Minute)) {
-		b, err := c.fetch(ctx, conn.token.Access, conn.last)
+		b, err := c.fetch(ctx, conn.token.Access, conn.cursor)
 		if !errors.Is(err, errDenied) {
 			return b, err
 		}
@@ -167,13 +169,55 @@ func (c *Config) download(ctx context.Context, tx pgx.Tx, conn connection) (batc
 	if _, err := tx.Exec(ctx, "UPDATE withings_connections SET credentials=$2 WHERE owner_id=$1", conn.owner, encrypted); err != nil {
 		return batch{}, err
 	}
-	return c.fetch(ctx, token.Access, conn.last)
+	return c.fetch(ctx, token.Access, conn.cursor)
+}
+
+// Keep the first observed zone on replay. Import still rejects conflicting
+// values, timestamps and other content for the same sample revision.
+func (conn connection) preserveZones(ctx context.Context, tx pgx.Tx, samples []measurements.Sample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	ids := make([]string, len(samples))
+	revisions := make([]int64, len(samples))
+	for i, s := range samples {
+		ids[i], revisions[i] = s.SampleID, s.Revision
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT input.idx, m.timezone FROM unnest($4::text[], $5::bigint[])
+			WITH ORDINALITY AS input(sample_id, revision, idx)
+		JOIN measurement_samples m USING (sample_id, revision)
+		WHERE owner_id=$1 AND source_id=$2 AND profile=$3`,
+		conn.owner, conn.source.SourceID, conn.source.Profile, ids, revisions)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index int
+		var zone string
+		if err := rows.Scan(&index, &zone); err != nil {
+			return err
+		}
+		samples[index-1].Timezone = zone
+	}
+	return rows.Err()
 }
 
 func (conn connection) save(ctx context.Context, tx pgx.Tx, b batch) error {
 	samples, incomplete := b.samples()
+	if err := conn.preserveZones(ctx, tx, samples); err != nil {
+		return err
+	}
+	if conn.offset > 0 {
+		incomplete += conn.incomplete
+	}
+	last, pending := b.updated, int64(0)
+	if b.offset > 0 {
+		last, pending = conn.last, b.updated
+	}
 	state := "ok"
-	if incomplete > 0 || (len(samples) == 0 && conn.last == 0) {
+	if incomplete > 0 || b.offset > 0 || (len(samples) == 0 && conn.last == 0 && conn.offset == 0) {
 		state = "missing"
 	}
 	reports := []measurements.Report{{Metric: metric, State: state, CheckedAt: time.Now()}}
@@ -181,8 +225,9 @@ func (conn connection) save(ctx context.Context, tx pgx.Tx, b batch) error {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
-		UPDATE withings_connections SET last_update=$2, incomplete=$3, retry_at=NULL
-		WHERE owner_id=$1`, conn.owner, b.updated, incomplete)
+		UPDATE withings_connections SET last_update=$2, incomplete=$3, retry_at=NULL,
+			pending_update=$4, next_offset=$5
+		WHERE owner_id=$1`, conn.owner, last, incomplete, pending, b.offset)
 	return err
 }
 
