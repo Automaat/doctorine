@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -33,7 +34,12 @@ type createRequest struct {
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	items, err := h.store.List(r.Context())
+	user, ok := auth.UserFrom(r.Context())
+	if !ok || user == nil {
+		httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	items, err := h.store.List(r.Context(), user.ID)
 	if err != nil {
 		h.logger.Error("list weights", "err", err)
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
@@ -53,7 +59,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, detail)
 		return
 	}
-	item, err := h.store.Create(r.Context(), params)
+	user, ok := auth.UserFrom(r.Context())
+	if !ok || user == nil {
+		httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	item, err := h.store.Create(r.Context(), user.ID, params)
 	if err != nil {
 		h.logger.Error("create weight", "err", err)
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
@@ -67,7 +78,12 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.store.Delete(r.Context(), id); err != nil {
+	user, ok := auth.UserFrom(r.Context())
+	if !ok || user == nil {
+		httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	if err := h.store.Delete(r.Context(), user.ID, id); err != nil {
 		if errors.Is(err, ErrEntryNotFound) {
 			httputil.WriteDetailError(w, http.StatusNotFound, "Weight entry not found")
 			return

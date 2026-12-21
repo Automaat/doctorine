@@ -22,12 +22,13 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-func (s *Store) List(ctx context.Context) ([]Entry, error) {
+func (s *Store) List(ctx context.Context, owner int) ([]Entry, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, measured_on, weight_kg, notes, created_at, updated_at
 		FROM weight_entries
+		WHERE owner_id = $1
 		ORDER BY measured_on DESC
-	`)
+	`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -46,21 +47,21 @@ func (s *Store) List(ctx context.Context) ([]Entry, error) {
 
 // Create records a measurement, replacing an existing entry for the same day so
 // the time series keeps one point per date.
-func (s *Store) Create(ctx context.Context, params CreateParams) (Entry, error) {
+func (s *Store) Create(ctx context.Context, owner int, params CreateParams) (Entry, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO weight_entries (measured_on, weight_kg, notes)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (measured_on) DO UPDATE SET
+		INSERT INTO weight_entries (owner_id, measured_on, weight_kg, notes)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (owner_id, measured_on) DO UPDATE SET
 			weight_kg = EXCLUDED.weight_kg,
 			notes = EXCLUDED.notes,
 			updated_at = now() at time zone 'utc'
 		RETURNING id, measured_on, weight_kg, notes, created_at, updated_at
-	`, params.MeasuredOn, params.WeightKg, params.Notes)
+	`, owner, params.MeasuredOn, params.WeightKg, params.Notes)
 	return scanEntry(row)
 }
 
-func (s *Store) Delete(ctx context.Context, id int) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM weight_entries WHERE id = $1`, id)
+func (s *Store) Delete(ctx context.Context, owner, id int) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM weight_entries WHERE owner_id = $1 AND id = $2`, owner, id)
 	if err != nil {
 		return err
 	}
