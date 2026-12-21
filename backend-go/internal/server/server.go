@@ -16,6 +16,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/examinations"
 	"github.com/Automaat/doctorine/backend-go/internal/experiments"
+	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/illnesses"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
@@ -31,13 +32,14 @@ import (
 const requestTimeout = 60 * time.Second
 
 type Config struct {
-	Addr         string
-	CORSOrigins  string
-	CookieSecure bool
-	UploadDir    string
-	WebhookURL   string
-	Telegram     *reminders.Telegram
-	OIDC         *auth.OIDCConfig
+	Addr          string
+	CORSOrigins   string
+	CookieSecure  bool
+	UploadDir     string
+	WebhookURL    string
+	Telegram      *reminders.Telegram
+	OIDC          *auth.OIDCConfig
+	HomeAssistant *homeassistant.Config
 }
 
 type Deps struct {
@@ -149,6 +151,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 
 		r.Get("/api/overview", overviewHandler.Get)
 		experiments.Register(r, pool)
+		homeassistant.Register(r, pool, cfg.HomeAssistant)
 		r.Get("/api/illnesses", illnessHandler.List)
 		r.Post("/api/illnesses", illnessHandler.Create)
 		r.Get("/api/supplements", supplementHandler.List)

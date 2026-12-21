@@ -18,7 +18,7 @@ type userKey struct{}
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(tokenFromRequest(r), PersonalTokenPrefix) {
-			httputil.WriteDetailError(w, http.StatusForbidden, "Sign in to manage reminders")
+			httputil.WriteDetailError(w, http.StatusForbidden, "Sign in to manage account settings")
 			return
 		}
 		next.ServeHTTP(w, r)
