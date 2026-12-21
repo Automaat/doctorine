@@ -248,3 +248,57 @@ combined documents require explicit selection. The latest selected exam date
 anchors the next due date, clamped to the last day of the target month.
 Deleting evidence reopens the affected cycle and retires its pending successor.
 A later independent completion or explicit cancellation is preserved.
+
+## Private Telegram reminders
+
+Delivery is off by default. Only the sole administrator of a private
+single-user installation can opt in. Keep it off for demos. The sender
+uses the follow-up plan directly and has no access to the examination
+webhook payload. It accepts no inbound Telegram commands.
+
+1. Independently confirm the numeric ID of the intended owner's private
+   chat with the bot. Keep that ID and the bot token outside the repository.
+2. Set these backend environment variables through the deployment's secret
+   and configuration store. Leave the feature disabled until verified.
+
+| Variable                              | Value                                                         |
+| ------------------------------------- | ------------------------------------------------------------- |
+| `DOCTORINE_TELEGRAM_ENABLED`          | `true` to make enrollment available                           |
+| `DOCTORINE_TELEGRAM_BOT_TOKEN`        | Bot credential                                                |
+| `DOCTORINE_TELEGRAM_VERIFIED_CHAT_ID` | Independently verified positive numeric chat ID               |
+| `DOCTORINE_TELEGRAM_ORIGIN`           | HTTPS application origin without a path, query or credentials |
+| `DOCTORINE_TELEGRAM_TIMEZONE`         | IANA zone such as `Europe/Warsaw`                             |
+
+3. Sign in, open **Settings**, enter the matching ID and choose **Verify
+   and enable reminders**. Telegram must confirm the same private chat
+   during enrollment and before each send. Changing the configured ID
+   pauses delivery. Disable the existing registration before opting in
+   again. Personal tokens cannot manage this setting.
+
+The scheduler checks at startup and every minute. It compares plan date
+labels with the local calendar day, starting at 09:00 and stopping before
+21:00. Due dates and the days seven days before and after each due date
+qualify. Sunday's recap includes overdue cycles and the coming seven days.
+Each active cycle counts once. Mute either category or snooze both until
+the selected local date. Missed days are never replayed. A protected
+message contains only the count and a fixed `/login` link with previews off.
+
+### Ownership and recovery
+
+- `telegram_preferences.user_id` owns the private destination and consent.
+  `telegram_deliveries` is the outbox and log, unique by owner and local
+  day. Both reference `users(id)` with cascading deletion. Revocation
+  removes preferences and cancels pending work, retaining the daily key.
+- Legacy orders have no owner. A second account suspends delivery.
+  Before enabling multiple accounts, scope both scheduling reads to the
+  confirmed order owner, including the final locked recheck. Include
+  both tables in owner-scoped export, restore and erasure.
+- Pending work holds only cycle IDs and revisions. The worker refreshes
+  these against active orders and clears them when leaving pending state.
+  A changed or withdrawn plan cancels stale work. A crash or lost response
+  can leave an `uncertain` row even when no message arrived. Never retry
+  that day automatically. A confirmed response records `sent`.
+- Run `go test -race ./internal/reminders` in the Go backend with
+  `DOCTORINE_TEST_DATABASE_URL` pointing to an isolated local PostgreSQL
+  test server with database creation rights. Each test creates and drops
+  its own database. All Telegram traffic goes to local HTTP test servers.

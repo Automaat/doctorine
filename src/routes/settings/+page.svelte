@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import ReminderSettings from '$lib/ReminderSettings.svelte';
 	import {
 		buildCreatePayload,
 		createToken,
@@ -175,4 +176,5 @@
 			</tbody>
 		</table>
 	</div>
+	<ReminderSettings />
 </section>

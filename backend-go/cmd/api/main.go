@@ -17,6 +17,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/server"
 )
 
@@ -69,6 +70,14 @@ func run() int {
 		UploadDir:    envOr("DOCTORINE_UPLOAD_DIR", "./data/uploads"),
 		WebhookURL:   os.Getenv("DOCTORINE_WEBHOOK_URL"),
 	}
+	bot, remindersEnabled, err := reminders.Load(os.Getenv)
+	if err != nil {
+		logger.Error("invalid Telegram reminder configuration")
+		return 2
+	}
+	if remindersEnabled {
+		cfg.Telegram = &bot
+	}
 	oidcCfg, oidcEnabled, err := auth.LoadOIDCConfig(os.Getenv)
 	if err != nil {
 		logger.Error("load OIDC config", "err", err)
@@ -102,6 +111,14 @@ func run() int {
 		}
 		defer pool.Close()
 		deps.Pool = pool
+		if remindersEnabled {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				bot.Run(ctx, pool, logger)
+			}()
+			defer func() { stop(); <-done }()
+		}
 	} else {
 		logger.Warn("no DB config; DB-backed endpoints disabled")
 	}
