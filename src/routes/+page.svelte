@@ -188,10 +188,13 @@
 			<h1 class="page-title">Dashboard</h1>
 			<p class="text-sm text-surface-700">Lab trends, flagged results, and recent records.</p>
 		</div>
-		<a href="/examinations" class="btn preset-filled-primary-500 w-fit">
-			<Stethoscope size={18} />
-			<span>Add exam</span>
-		</a>
+		<div class="flex flex-wrap gap-2">
+			<a href="/treatments" class="btn preset-tonal-primary-500">Treatment history</a>
+			<a href="/examinations" class="btn preset-filled-primary-500 w-fit">
+				<Stethoscope size={18} />
+				<span>Add exam</span>
+			</a>
+		</div>
 	</div>
 
 	<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
