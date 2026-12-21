@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { formatBytes, formatDate } from '$lib/format';
-	import { dueLabel, testKeysLabel } from '$lib/testOrders';
+	import FollowUps from '$lib/FollowUps.svelte';
 	import type { ExaminationResult } from '$lib/types';
 	import {
 		buildFlaggedByTest,
-		buildReminders,
 		buildResultRows,
 		buildYearlyBuckets,
 		chartHeight,
@@ -12,7 +11,6 @@
 		chartPaddingTop,
 		chartPaddingX,
 		chartWidth,
-		isoDate,
 		lastYearCutoff,
 		latestPoint,
 		linePath,
@@ -26,13 +24,11 @@
 		xFor,
 		yFor
 	} from '$lib/dashboard';
-	import type { ReminderItem, ResultRow, TrendCard, TrendPoint } from '$lib/dashboard';
+	import type { ResultRow, TrendCard, TrendPoint } from '$lib/dashboard';
 	import {
 		Activity,
 		AlertTriangle,
-		CalendarCheck,
 		CalendarDays,
-		ClipboardList,
 		FileText,
 		Gauge,
 		Stethoscope,
@@ -42,11 +38,7 @@
 	import type { PageData } from './$types';
 
 	const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
-	const todayDate = isoDate(new Date());
-
 	let { data }: { data: PageData } = $props();
-
-	const pendingOrders = $derived(data.testOrders ?? []);
 
 	const examinations = $derived(
 		[...(data.examinations ?? [])].sort((left, right) =>
@@ -112,37 +104,12 @@
 			.sort((left, right) => right.examination.exam_date.localeCompare(left.examination.exam_date))
 	);
 	const flaggedByTest = $derived.by(() => buildFlaggedByTest(recentFlaggedRows));
-	const reminders = $derived.by(() => buildReminders(rows, todayDate));
 	const latestResults = $derived.by(() =>
 		rows
 			.filter((row) => row.result.value_numeric !== null)
 			.sort((left, right) => right.examination.exam_date.localeCompare(left.examination.exam_date))
 			.slice(0, 8)
 	);
-
-	function reminderStatusLabel(reminder: ReminderItem): string {
-		if (reminder.status === 'directed') return 'As needed';
-		if (reminder.status === 'complete') return 'Recorded';
-		if (reminder.status === 'missing')
-			return reminder.kind === 'one_time' ? 'Not recorded' : 'Missing';
-		if (reminder.daysRemaining === null) return 'Missing';
-		if (reminder.daysRemaining < 0) return `${Math.abs(reminder.daysRemaining)}d overdue`;
-		if (reminder.daysRemaining === 0) return 'Due today';
-		if (reminder.daysRemaining <= 90) return `Due in ${reminder.daysRemaining}d`;
-		return 'Scheduled';
-	}
-
-	function reminderScheduleLabel(reminder: ReminderItem): string {
-		if (reminder.kind === 'recurring' && reminder.cadenceMonths !== null) {
-			return `Every ${reminder.cadenceMonths} months`;
-		}
-		if (reminder.kind === 'one_time') return 'One-time';
-		return 'Doctor-led';
-	}
-
-	function reminderStatusClass(reminder: ReminderItem): string {
-		return `reminder-status reminder-status-${reminder.status}`;
-	}
 
 	function deltaLabel(points: TrendPoint[]): string {
 		const latest = latestPoint(points);
@@ -209,33 +176,7 @@
 		{/each}
 	</div>
 
-	{#if pendingOrders.length > 0}
-		<section class="dashboard-panel">
-			<div class="flex items-center gap-2">
-				<ClipboardList class="text-primary-600" size={18} />
-				<h2 class="section-title">Requested by coach</h2>
-			</div>
-			<ul class="mt-3 space-y-2">
-				{#each pendingOrders as order (order.id)}
-					<li
-						class="flex flex-col gap-2 rounded-md border border-surface-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between"
-					>
-						<div class="min-w-0">
-							<div class="font-semibold">{testKeysLabel(order)}</div>
-							{#if order.reason}
-								<div class="text-sm text-surface-700">{order.reason}</div>
-							{/if}
-							<div class="text-xs text-surface-600">{dueLabel(order)}</div>
-						</div>
-						<a href="/examinations" class="btn btn-sm preset-tonal-primary-500 w-fit shrink-0">
-							<Stethoscope size={16} />
-							<span>Add results</span>
-						</a>
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
+	<FollowUps orders={data.testOrders ?? []} />
 
 	<section class="dashboard-panel">
 		<div class="flex items-start justify-between gap-3">
@@ -378,49 +319,6 @@
 		</section>
 
 		<aside class="space-y-4">
-			<section class="dashboard-panel">
-				<div class="mb-3 flex items-center justify-between gap-3">
-					<div>
-						<h2 class="section-title">Exam reminders</h2>
-						<div class="text-xs text-surface-600">Routine + doctor-directed checks</div>
-					</div>
-					<CalendarCheck class="text-surface-500" size={18} />
-				</div>
-				<div class="divide-y divide-surface-200">
-					{#each reminders as reminder}
-						<div class="grid gap-2 py-3">
-							<div class="flex items-start justify-between gap-3">
-								<div class="min-w-0">
-									{#if reminder.href}
-										<a href={reminder.href} class="font-semibold hover:underline"
-											>{reminder.label}</a
-										>
-									{:else}
-										<div class="font-semibold">{reminder.label}</div>
-									{/if}
-									<div class="text-xs text-surface-600">
-										{reminderScheduleLabel(reminder)} · {reminder.reason}
-									</div>
-								</div>
-								<span class={reminderStatusClass(reminder)}>
-									{reminderStatusLabel(reminder)}
-								</span>
-							</div>
-							<div class="grid grid-cols-2 gap-2 text-xs text-surface-700">
-								<div>
-									<span class="font-semibold">Last</span>
-									<span>{formatDate(reminder.lastDate)}</span>
-								</div>
-								<div>
-									<span class="font-semibold">Due</span>
-									<span>{formatDate(reminder.dueDate)}</span>
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</section>
-
 			<section class="dashboard-panel">
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<h2 class="section-title">Exam activity</h2>

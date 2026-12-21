@@ -2,12 +2,12 @@ package testorders
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -15,16 +15,18 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("test order not found")
+	ErrConflict     = errors.New("order revision or request conflict")
+	ErrInvalidMatch = errors.New("invalid order match")
+	ErrNotFound     = errors.New("test order not found")
 	// ErrExaminationNotFound is returned when linking an order to an examination
 	// id that does not exist (the FK rejects it).
 	ErrExaminationNotFound = errors.New("examination not found")
 )
 
-const fkViolationCode = "23503"
-
 const orderColumns = `id, source, test_keys, reason, status, requested_on, due_on,
-	examination_id, notes, created_at, updated_at`
+	examination_id, notes, created_at, updated_at, requirements, cadence_months,
+    manual_only, preparation, date_source, previous_id, completed_on, evidence_ids, revision,
+    (now() at time zone 'utc')::date`
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -35,11 +37,30 @@ func NewStore(pool *pgxpool.Pool) *Store {
 }
 
 func (s *Store) Create(ctx context.Context, params CreateParams) (Order, error) {
+	payload, err := json.Marshal(params)
+	if err != nil {
+		return Order{}, err
+	}
+	if params.RequestKey == nil {
+		payload = nil
+	}
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO test_orders (source, test_keys, reason, due_on, notes)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING `+orderColumns, params.Source, params.TestKeys, params.Reason, params.DueOn, params.Notes)
-	return scanOrder(row)
+        INSERT INTO test_orders (source,test_keys,reason,due_on,notes,requirements,cadence_months,
+            manual_only,preparation,request_key,request_payload,requested_on)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(now() AT TIME ZONE 'utc')::date))
+        ON CONFLICT (request_key) DO NOTHING
+        RETURNING `+orderColumns, params.Source, params.TestKeys, params.Reason, params.DueOn, params.Notes,
+		params.Requirements, params.CadenceMonths, params.ManualOnly, params.Preparation, params.RequestKey, payload, params.StartsOn)
+	order, err := scanOrder(row)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return order, err
+	}
+	order, err = scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders
+        WHERE request_key=$1 AND request_payload=$2`, params.RequestKey, payload))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrConflict
+	}
+	return order, err
 }
 
 // List returns orders, newest first. An empty status returns every order.
@@ -63,77 +84,27 @@ func (s *Store) List(ctx context.Context, status string) ([]Order, error) {
 		}
 		orders = append(orders, order)
 	}
-	return orders, rows.Err()
-}
-
-// Update changes status, examination link, and/or notes. nil fields are left
-// unchanged. It returns ErrNotFound when no order has the id.
-func (s *Store) Update(ctx context.Context, id int, params UpdateParams) (Order, error) {
-	row := s.pool.QueryRow(ctx, `
-		UPDATE test_orders
-		SET status = COALESCE($2, status),
-			examination_id = CASE WHEN $3::int IS NOT NULL THEN $3 ELSE examination_id END,
-			notes = COALESCE($4, notes),
-			updated_at = (now() at time zone 'utc')
-		WHERE id = $1
-		RETURNING `+orderColumns, id, params.Status, params.ExaminationID, params.Notes)
-	order, err := scanOrder(row)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Order{}, ErrNotFound
-		}
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == fkViolationCode {
-			return Order{}, ErrExaminationNotFound
-		}
-		return Order{}, err
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	return order, nil
+	if err := attachCandidates(ctx, s.pool, orders); err != nil {
+		return nil, err
+	}
+	return orders, nil
 }
 
-// Cancel marks an order canceled. It returns ErrNotFound when no order has the
-// id; re-canceling an already-canceled order is idempotent in outcome (the
-// status stays canceled, though updated_at is refreshed).
+// Cancel is idempotent and never rewrites a completed cycle.
 func (s *Store) Cancel(ctx context.Context, id int) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE test_orders
-		SET status = 'canceled', updated_at = (now() at time zone 'utc')
-		WHERE id = $1
-	`, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// CompleteMatching completes every still-requested order whose test_keys are all
-// covered by the given examination's result keys, linking it to that
-// examination. It returns the number of orders completed.
-func (s *Store) CompleteMatching(ctx context.Context, examinationID int, examTestKeys []string) (int, error) {
-	if len(examTestKeys) == 0 {
-		return 0, nil
-	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE test_orders
-		SET status = 'completed',
-			examination_id = $1,
-			updated_at = (now() at time zone 'utc')
-		WHERE status = 'requested' AND test_keys <@ $2::text[]
-	`, examinationID, examTestKeys)
-	if err != nil {
-		return 0, err
-	}
-	return int(tag.RowsAffected()), nil
+	status := StatusCanceled
+	_, err := s.Update(ctx, id, UpdateParams{Status: &status})
+	return err
 }
 
 func scanOrder(row pgx.Row) (Order, error) {
 	var order Order
 	var reason pgtype.Text
 	var requestedOn pgtype.Date
-	var dueOn pgtype.Date
+	var dueOn, completedOn, today pgtype.Date
 	var examinationID pgtype.Int4
 	var notes pgtype.Text
 	var createdAt time.Time
@@ -149,9 +120,18 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&examinationID,
 		&notes,
 		&createdAt,
-		&updatedAt,
+		&updatedAt, &order.Requirements, &order.CadenceMonths, &order.ManualOnly, &order.Preparation,
+		&order.DateSource, &order.PreviousID, &completedOn, &order.EvidenceIDs, &order.Revision, &today,
 	); err != nil {
 		return Order{}, fmt.Errorf("scan test order: %w", err)
+	}
+	order.CompletedOn = healthstatus.FormatDate(completedOn)
+	order.Today = healthstatus.FormatRequiredDate(today)
+	order.Candidates = []Candidate{}
+	if len(order.Requirements) == 0 {
+		for _, key := range order.TestKeys {
+			order.Requirements = append(order.Requirements, []string{key})
+		}
 	}
 	order.Reason = pgTextPtr(reason)
 	order.RequestedOn = healthstatus.FormatRequiredDate(requestedOn)
@@ -179,4 +159,14 @@ func int4Ptr(value pgtype.Int4) *int {
 	}
 	v := int(value.Int32)
 	return &v
+}
+
+// History returns the original schedule and each subsequent revision, newest first.
+func (s *Store) History(ctx context.Context) ([]json.RawMessage, error) {
+	rows, err := s.pool.Query(ctx, `SELECT snapshot || jsonb_build_object('changed_at',changed_at)
+        FROM test_order_history ORDER BY changed_at DESC,revision DESC,order_id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
 }

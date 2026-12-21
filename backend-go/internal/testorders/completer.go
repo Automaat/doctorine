@@ -15,10 +15,7 @@ type MatchStore interface {
 	CompleteMatching(ctx context.Context, examinationID int, examTestKeys []string) (int, error)
 }
 
-// Completer implements examinations.Notifier: when an examination is created it
-// auto-completes every still-requested order whose test_keys the examination
-// covers, linking the order to it. Runs synchronously so the order state is
-// consistent by the time the create response returns.
+// Completer checks the saved examination synchronously before the response.
 type Completer struct {
 	store  MatchStore
 	logger *slog.Logger

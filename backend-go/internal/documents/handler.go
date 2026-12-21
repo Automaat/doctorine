@@ -242,8 +242,7 @@ func readMultipartField(src io.Reader) (string, int, string, error) {
 }
 
 func uploadReadResponse(err error) (int, string) {
-	var maxBytesErr *http.MaxBytesError
-	if errors.As(err, &maxBytesErr) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return http.StatusBadRequest, "Upload must be multipart and under 50 MB"
 	}
 	if errors.Is(err, errEmptyUpload) {

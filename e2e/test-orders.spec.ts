@@ -9,7 +9,7 @@ test('a matching examination auto-completes a coach order', async ({ request }) 
 		data: { test_keys: [key], reason: 'baseline before volume' }
 	});
 	expect(created.status()).toBe(201);
-	const order = (await created.json()) as { id: number; status: string };
+	const order = (await created.json()) as { id: number; status: string; requested_on: string };
 	expect(order.status).toBe('requested');
 
 	// It shows up as pending.
@@ -21,7 +21,7 @@ test('a matching examination auto-completes a coach order', async ({ request }) 
 	const exam = await request.post('/api/examinations', {
 		data: {
 			title: 'E2E order fulfillment',
-			exam_date: '2026-06-03',
+			exam_date: order.requested_on,
 			results: [{ test_key: key, name: 'E2E Marker', value_numeric: 50 }]
 		}
 	});
@@ -39,4 +39,29 @@ test('a matching examination auto-completes a coach order', async ({ request }) 
 	expect(fulfilled).toBeTruthy();
 	expect(fulfilled?.status).toBe('completed');
 	expect(fulfilled?.examination_id).toBe(examId);
+});
+
+test('a follow-up stays optional until enabled and can be completed manually', async ({ page }) => {
+	const name = 'Synthetic check ' + crypto.randomUUID();
+	await page.goto('/');
+	const panel = page.getByRole('region', { name: 'Follow-up plan' });
+	await panel.getByRole('button', { name: 'Add follow-up' }).click();
+	const form = panel.getByRole('form', { name: 'New follow-up' });
+	await form.getByRole('combobox').selectOption({ label: 'Blood count' });
+	await expect(form.getByLabel('Required result keys')).toHaveValue(/hemoglobina, erytrocyty/);
+	await form.getByLabel('Name or reason').fill(name);
+	await form.getByLabel('Repeat after completion').fill('0');
+	await form.getByLabel('Preparation instructions').fill('Synthetic instruction');
+	await form.getByLabel('Confirm manually only').check();
+	await form.getByRole('button', { name: 'Enable plan' }).click();
+	const item = panel.getByRole('listitem').filter({ hasText: name });
+	await expect(item).toContainText('No due date');
+	await expect(item).toContainText('Synthetic instruction');
+	await item.getByText('Defer, complete or cancel').click();
+	const date = item.getByLabel('Completed without a result link');
+	await date.fill((await date.getAttribute('max'))!);
+	await item.getByRole('button', { name: 'Confirm completion' }).click();
+	await expect(item).toHaveCount(0);
+	await panel.getByRole('button', { name: 'View plan history' }).click();
+	await expect(item.filter({ hasText: 'completed' })).toHaveCount(1);
 });

@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Examination, ExaminationResult, WeightEntry } from './types';
 import {
-	addMonths,
-	buildReminders,
 	buildResultRows,
-	daysBetween,
 	lastYearCutoff,
-	reminderStatus,
 	resultFlag,
 	trendBounds,
 	trendPoints,
 	weightTrendPoints,
-	xFor,
-	type ReminderRule
+	xFor
 } from './dashboard';
 
 function makeWeight(overrides: Partial<WeightEntry> = {}): WeightEntry {
@@ -119,58 +114,9 @@ describe('resultFlag', () => {
 	});
 });
 
-describe('addMonths', () => {
-	it('advances whole months', () => {
-		expect(addMonths('2025-01-15', 12)).toBe('2026-01-15');
-		expect(addMonths('2025-01-15', 3)).toBe('2025-04-15');
-	});
-
-	it('clamps to the last day when the target month is shorter', () => {
-		expect(addMonths('2025-01-31', 1)).toBe('2025-02-28');
-		expect(addMonths('2024-01-31', 1)).toBe('2024-02-29');
-	});
-});
-
-describe('daysBetween', () => {
-	it('counts whole days in both directions', () => {
-		expect(daysBetween('2025-01-01', '2025-01-31')).toBe(30);
-		expect(daysBetween('2025-02-01', '2025-01-01')).toBe(-31);
-	});
-});
-
 describe('lastYearCutoff', () => {
 	it('returns the same day one year earlier', () => {
 		expect(lastYearCutoff(new Date('2025-06-20T12:00:00Z'))).toBe('2024-06-20');
-	});
-});
-
-describe('reminderStatus', () => {
-	const recurring: ReminderRule = {
-		label: 'x',
-		testKeys: ['k'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'r'
-	};
-	const oneTime: ReminderRule = { ...recurring, kind: 'one_time', cadenceMonths: null };
-	const directed: ReminderRule = { ...recurring, kind: 'doctor_directed', cadenceMonths: null };
-
-	it('is directed for doctor-directed rules', () => {
-		expect(reminderStatus(directed, null, null)).toBe('directed');
-		expect(reminderStatus(directed, '2025-01-01', 5)).toBe('directed');
-	});
-
-	it('reports one-time completion', () => {
-		expect(reminderStatus(oneTime, null, null)).toBe('missing');
-		expect(reminderStatus(oneTime, '2025-01-01', null)).toBe('complete');
-	});
-
-	it('grades recurring rules by days remaining', () => {
-		expect(reminderStatus(recurring, null, null)).toBe('missing');
-		expect(reminderStatus(recurring, '2025-01-01', null)).toBe('missing');
-		expect(reminderStatus(recurring, '2025-01-01', -1)).toBe('due');
-		expect(reminderStatus(recurring, '2025-01-01', 90)).toBe('soon');
-		expect(reminderStatus(recurring, '2025-01-01', 91)).toBe('ok');
 	});
 });
 
@@ -214,33 +160,6 @@ describe('trendPoints', () => {
 		]);
 		const points = trendPoints(rows, 'tsh');
 		expect(points.map((point) => point.date)).toEqual(['2025-01-01', '2025-03-01']);
-	});
-});
-
-describe('buildReminders', () => {
-	it('marks a recurring check overdue and links the latest exam', () => {
-		const rows = buildResultRows([
-			makeExam({
-				id: 42,
-				exam_date: '2020-01-01',
-				results: [makeResult({ test_key: 'tsh', value_numeric: 2 })]
-			})
-		]);
-		const reminders = buildReminders(rows, '2025-06-20');
-		const tsh = reminders.find((reminder) => reminder.label === 'TSH');
-		expect(tsh).toBeDefined();
-		expect(tsh?.lastDate).toBe('2020-01-01');
-		expect(tsh?.dueDate).toBe('2021-01-01');
-		expect(tsh?.status).toBe('due');
-		expect(tsh?.href).toBe('/examinations/42');
-	});
-
-	it('marks untouched recurring checks missing and directed checks directed', () => {
-		const reminders = buildReminders([], '2025-06-20');
-		const tsh = reminders.find((reminder) => reminder.label === 'TSH');
-		const inflammation = reminders.find((reminder) => reminder.label === 'Inflammation markers');
-		expect(tsh?.status).toBe('missing');
-		expect(inflammation?.status).toBe('directed');
 	});
 });
 
