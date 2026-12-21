@@ -96,8 +96,20 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, detail)
 		return
 	}
+	h.save(w, r, params)
+}
+
+func (h *Handler) save(w http.ResponseWriter, r *http.Request, params CreateParams) {
 	item, err := h.store.Create(r.Context(), params)
 	if err != nil {
+		if errors.Is(err, ErrDuplicateResult) {
+			httputil.WriteDetailError(w, http.StatusConflict, "A result from this PDF page is already in history. Remove duplicates and try again.")
+			return
+		}
+		if errors.Is(err, ErrInvalidReport) {
+			httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Source PDF unavailable or changed")
+			return
+		}
 		if errors.Is(err, ErrResultDefinitionNotFound) {
 			httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Result definition not found")
 			return

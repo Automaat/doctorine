@@ -172,6 +172,8 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Get("/api/documents", documentsHandler.List)
 		r.Post("/api/documents", documentsHandler.Upload)
 		r.Get("/api/documents/{id}/download", documentsHandler.Download)
+		r.Get("/api/documents/{id}/preview", documentsHandler.Preview)
+		r.Post("/api/documents/{id}/confirm", examinationHandler.ConfirmReport)
 		r.Delete("/api/documents/{id}", documentsHandler.Delete)
 	})
 

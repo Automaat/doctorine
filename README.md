@@ -94,6 +94,23 @@ The optional secondary rating is mood for morning energy, otherwise energy.
   withholding it. Only the user sets `decision` to keep, drop or repeat.
   An early stop locks the diary and suppresses both conclusions.
 
+## Laboratory PDF review
+
+Open **Documents**, upload a PDF and choose **Review results**. Compare each page
+with the proposed Polish lab rows. Use **Run local OCR** for scans. If the
+preview fails, download the original and add rows manually on the matching page.
+Check the date, history key, qualifier, unit and reference range before selecting
+each row. Save one date per examination. Only checked rows enter history and
+trigger the usual examination callbacks. Discarding a review leaves the uploaded
+file in Documents.
+
+The API image includes Poppler, Linux `prlimit` and Tesseract with Polish data.
+Native development without those tools supports manual entry. Processing stays
+local, with one active page, a 15-second deadline, 512 MiB of address space per
+tool, 16 MiB per PDF and up to 100 pages. The review holds up to 300 rows.
+The database rejects repeated imports of the same PDF digest, page, date and test key.
+Deleting a document keeps its digest and page on confirmed results.
+
 ## Single Sign-On (OIDC)
 
 Optional login through Authelia (or any OIDC provider) next to the

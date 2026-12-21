@@ -56,6 +56,7 @@ export const trackedTests = [
 // resultFlag derives an out-of-range flag (H/L) from a result, honouring an
 // explicit flag, numeric reference bounds, and prefix-qualified values.
 export function resultFlag(result: ExaminationResult): string | null {
+	if (result.source_page) return result.flag;
 	if (result.flag) return result.flag;
 	if (result.value_numeric === null) return null;
 	if (result.reference_min !== null && result.value_numeric < result.reference_min) return 'L';

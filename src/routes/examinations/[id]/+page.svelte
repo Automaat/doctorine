@@ -31,6 +31,7 @@
 	}
 
 	function resultFlag(result: ExaminationResult): string | null {
+		if (result.source_page) return result.flag;
 		if (result.flag) return result.flag;
 		if (result.value_numeric === null) return null;
 		if (result.reference_min !== null && result.value_numeric < result.reference_min) return 'L';
@@ -53,6 +54,7 @@
 	}
 
 	function resultRange(result: ExaminationResult): string {
+		if (result.source_reference) return result.source_reference;
 		if (result.reference_min === null && result.reference_max === null) return '-';
 		if (result.reference_min === null)
 			return `<= ${numberFormat.format(result.reference_max ?? 0)}`;
@@ -139,7 +141,21 @@
 						isBeyondNorm(result) ? 'result-row-abnormal' : ''
 					]}
 				>
-					<div class="px-3 py-2">{result.name}</div>
+					<div class="px-3 py-2">
+						{result.name}
+						{#if result.source_page}
+							<div class="text-xs text-surface-700">
+								{#if result.source_document_id}
+									<a class="underline" href={`/api/documents/${result.source_document_id}/download`}
+										>Original PDF</a
+									>
+								{:else}
+									Removed PDF {result.source_sha256?.slice(0, 10)}
+								{/if}
+								· page {result.source_page}
+							</div>
+						{/if}
+					</div>
 					<div class="px-3 py-2 font-semibold">{resultValue(result)}</div>
 					<div class="px-3 py-2">{result.unit ?? '-'}</div>
 					<div class="px-3 py-2">{resultRange(result)}</div>

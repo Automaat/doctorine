@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -80,6 +81,12 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Examination, e
 		_ = tx.Rollback(ctx)
 	}()
 
+	if len(params.Results) > 0 && params.Results[0].SourceDocumentID != nil {
+		if err := lockReport(ctx, tx, params.Results[0]); err != nil {
+			return Examination{}, err
+		}
+	}
+
 	row := tx.QueryRow(ctx, `
 		INSERT INTO examinations (title, exam_date, category, facility, result_status, summary, notes)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -101,8 +108,14 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Examination, e
 			resultParams.ReferenceMin,
 			resultParams.ReferenceMax,
 		)
+		if resultParams.SourcePage != nil {
+			resultParams.Flag = reportFlag(resultParams)
+		}
 		result, err := insertResult(ctx, tx, item.ID, resultParams)
 		if err != nil {
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "unique_report_result" {
+				return Examination{}, ErrDuplicateResult
+			}
 			return Examination{}, err
 		}
 		item.Results = append(item.Results, result)
@@ -166,6 +179,7 @@ func (s *Store) listResults(ctx context.Context, examinationIDs []int) ([]Result
 			er.display_order,
 			er.created_at,
 			er.updated_at,
+			er.source_document_id, er.source_page, er.source_sha256, er.source_reference,
 			rd.id,
 			rd.test_key,
 			rd.name,
@@ -200,17 +214,31 @@ func insertResult(ctx context.Context, tx pgx.Tx, examinationID int, params Resu
 	row := tx.QueryRow(ctx, `
 		INSERT INTO examination_results (
 			examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix, unit,
-			reference_min, reference_max, flag, display_order
+			reference_min, reference_max, flag, display_order, source_document_id, source_page, source_sha256,
+			source_reference, source_exam_date
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING id, examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix,
-			unit, reference_min, reference_max, flag, display_order, created_at, updated_at
+			unit, reference_min, reference_max, flag, display_order, created_at, updated_at,
+			source_document_id, source_page, source_sha256, source_reference
 	`, examinationID, params.DefinitionID, params.TestKey, params.Name, params.ValueText, params.ValueNumeric, params.ValuePrefix,
-		params.Unit, params.ReferenceMin, params.ReferenceMax, params.Flag, params.DisplayOrder)
+		params.Unit, params.ReferenceMin, params.ReferenceMax, params.Flag, params.DisplayOrder,
+		params.SourceDocumentID, params.SourcePage, params.SourceSHA256, params.SourceReference, params.SourceExamDate)
 	return scanResult(row)
 }
 
 func resolveResultDefinition(ctx context.Context, tx pgx.Tx, params ResultParams) (ResultParams, error) {
+	if params.SourceDocumentID != nil {
+		// A laboratory's units and ranges apply to this result only.
+		_, err := tx.Exec(ctx, `INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max)
+			VALUES ($1,$2,$3,$4,$5) ON CONFLICT (test_key) DO NOTHING`,
+			params.TestKey, params.Name, params.Unit, params.ReferenceMin, params.ReferenceMax)
+		if err != nil {
+			return ResultParams{}, err
+		}
+		err = tx.QueryRow(ctx, `SELECT id FROM result_definitions WHERE test_key=$1`, params.TestKey).Scan(&params.DefinitionID)
+		return params, err
+	}
 	if params.DefinitionID != nil {
 		var definition ResultDefinition
 		var referenceMin pgtype.Float8
@@ -310,6 +338,7 @@ func scanResult(row pgx.Row) (Result, error) {
 		&item.DisplayOrder,
 		&createdAt,
 		&updatedAt,
+		&item.SourceDocumentID, &item.SourcePage, &item.SourceSHA256, &item.SourceReference,
 	); err != nil {
 		return Result{}, fmt.Errorf("scan examination result: %w", err)
 	}
@@ -355,6 +384,7 @@ func scanJoinedResult(row pgx.Row) (Result, error) {
 		&item.DisplayOrder,
 		&createdAt,
 		&updatedAt,
+		&item.SourceDocumentID, &item.SourcePage, &item.SourceSHA256, &item.SourceReference,
 		&joinedDefinitionID,
 		&joinedTestKey,
 		&joinedName,
