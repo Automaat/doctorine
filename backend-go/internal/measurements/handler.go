@@ -10,8 +10,8 @@ import (
 )
 
 // Daily selects one profile per comparable series from List's precedence order.
-// Step totals and weight use the latest reading. Keep intervals and individual
-// observations together, including multiple sessions and paired readings.
+// Step totals and weight use the latest reading. Selection is independent
+// across definitions. Use List to assemble complete multi-value readings.
 func (s *Store) Daily(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
 	readings, err := s.List(ctx, owner, from, to)
 	if err != nil {

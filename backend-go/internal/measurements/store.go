@@ -42,8 +42,14 @@ func (s *Store) Import(ctx context.Context, owner int, src Source, samples []Sam
 			sample.Metric, sample.Definition, sample.Unit, sample.Value, sample.ObservedAt, sample.EndedAt,
 			sample.Timezone, day, sample.Quality, sample.RoomID, sample.GroupID).Exec(checkRevision)
 	}
+	now := time.Now()
 	for _, report := range reports {
-		if !validID(report.Metric) || report.CheckedAt.IsZero() {
+		if !validID(report.Metric) || report.CheckedAt.IsZero() || report.CheckedAt.After(now) {
+			return ErrInvalid
+		}
+		switch report.State {
+		case "ok", "missing", "unsupported", "denied", "failed":
+		default:
 			return ErrInvalid
 		}
 		batch.Queue(upsertHealth, owner, src.SourceID, src.Profile, report.Metric, report.State, report.CheckedAt)
@@ -79,6 +85,8 @@ const upsertHealth = `
 		checked_at = greatest(h.checked_at, excluded.checked_at),
 		last_success = greatest(h.last_success, excluded.last_success)`
 
+// DeleteSource removes stored data. The adapter must stop retries and wait
+// for in-flight imports first, since a subsequent import recreates the source.
 func (s *Store) DeleteSource(ctx context.Context, owner int, sourceID, profile string) error {
 	_, err := s.pool.Exec(ctx, `
 		DELETE FROM measurement_sources WHERE owner_id=$1 AND source_id=$2 AND profile=$3`,

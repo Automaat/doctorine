@@ -195,6 +195,60 @@ func TestDailyPrecedenceAndIsolation(t *testing.T) {
 	}
 }
 
+func TestInvalidReportRejectsBatch(t *testing.T) {
+	store, owner, _ := setup(t)
+	ctx := t.Context()
+	src := Source{"band", "profile", 1}
+	now := time.Now()
+	for _, report := range []Report{{"weight", "OK", now}, {"weight", "ok", now.Add(time.Hour)}} {
+		err := store.Import(ctx, owner, src, []Sample{weighIn("a")}, []Report{report})
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("report %+v: %v", report, err)
+		}
+	}
+	day := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	if rows, err := store.List(ctx, owner, day, day); err != nil || len(rows) != 0 {
+		t.Fatalf("rejected batch: %+v %v", rows, err)
+	}
+	if err := store.Import(ctx, owner, src, nil, []Report{{"weight", "denied", now}}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := store.Health(ctx, owner)
+	if err != nil || len(h) != 1 || h[0].State != "denied" || h[0].LastSuccess != nil || h[0].LagSeconds != nil {
+		t.Fatalf("health after invalid report: %+v %v", h, err)
+	}
+}
+
+func TestListPreservesGroupsAcrossSources(t *testing.T) {
+	store, owner, _ := setup(t)
+	ctx := t.Context()
+	sys := weighIn("sys")
+	sys.Metric, sys.Definition, sys.Unit, sys.Value, sys.GroupID = "blood_pressure", "systolic", "mmHg", 120, "group"
+	dia := sys
+	dia.SampleID, dia.Definition, dia.Value = "dia", "diastolic", 80
+	if err := store.Import(ctx, owner, Source{"a", "profile", 1}, []Sample{sys}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sys.Value = 125
+	if err := store.Import(ctx, owner, Source{"b", "profile", 2}, []Sample{sys, dia}, nil); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	rows, err := store.List(ctx, owner, day, day)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("grouped readings: %+v %v", rows, err)
+	}
+	values := map[string]float64{}
+	for _, r := range rows {
+		if r.SourceID == "b" && r.Profile == "profile" && r.GroupID == "group" {
+			values[r.Definition] = r.Value
+		}
+	}
+	if values["systolic"] != 125 || values["diastolic"] != 80 {
+		t.Fatalf("pair: %v", values)
+	}
+}
+
 func TestHealthAndDeletion(t *testing.T) {
 	store, owner, other := setup(t)
 	ctx := t.Context()
