@@ -121,6 +121,11 @@ func (s *Store) CompleteMatching(ctx context.Context, examID int, keys []string)
 		if err != nil {
 			return err
 		}
+		// Match the deletion trigger's lock order. A separate statement after
+		// the wait gives READ COMMITTED a fresh view of reopened cycles.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock('test_orders'::regclass::bigint)`); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT `+orderColumns+` FROM test_orders
             WHERE status='requested' AND NOT manual_only AND test_keys && $1::text[]
             ORDER BY id FOR UPDATE`, exams[0].Keys)

@@ -53,13 +53,20 @@ CREATE FUNCTION invalidate_order_evidence() RETURNS trigger LANGUAGE plpgsql AS 
 DECLARE
     affected integer;
 BEGIN
+    -- CompleteMatching takes the same transaction lock after locking evidence.
+    -- Successor IDs need not follow the order of the original requests.
+    PERFORM pg_advisory_xact_lock('test_orders'::regclass::bigint);
+    PERFORM id FROM test_orders
+        WHERE (status = 'completed' AND OLD.id = ANY(evidence_ids))
+           OR previous_id IN (
+               SELECT id FROM test_orders WHERE status = 'completed' AND OLD.id = ANY(evidence_ids)
+           )
+        ORDER BY id FOR UPDATE;
+
     FOR affected IN
         SELECT id FROM test_orders WHERE status = 'completed' AND OLD.id = ANY(evidence_ids)
-        ORDER BY id FOR UPDATE
+        ORDER BY id
     LOOP
-        -- Wait for any in-flight completion before taking the snapshot used
-        -- to decide whether the predecessor may safely reopen.
-        PERFORM id FROM test_orders WHERE previous_id = affected ORDER BY id FOR UPDATE;
         UPDATE test_orders SET
             status = CASE WHEN EXISTS (
                 SELECT 1 FROM test_orders WHERE previous_id = affected

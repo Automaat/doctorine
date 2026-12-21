@@ -21,6 +21,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/results"
 	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 	"github.com/Automaat/doctorine/backend-go/internal/testorders"
+	"github.com/Automaat/doctorine/backend-go/internal/treatments"
 	"github.com/Automaat/doctorine/backend-go/internal/weights"
 )
 
@@ -132,6 +133,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		illnessHandler := illnesses.NewHandler(illnesses.NewStore(pool), logger)
 		examinationHandler := examinations.NewHandler(examinations.NewStore(pool), logger, notifiers...)
 		supplementHandler := supplements.NewHandler(supplements.NewStore(pool), logger)
+		treatmentHandler := treatments.NewHandler(treatments.NewStore(pool), logger)
 		weightHandler := weights.NewHandler(weights.NewStore(pool), logger)
 		resultHandler := results.NewHandler(results.NewStore(pool), logger)
 		testOrderHandler := testorders.NewHandler(testOrderStore, logger)
@@ -142,6 +144,10 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Post("/api/illnesses", illnessHandler.Create)
 		r.Get("/api/supplements", supplementHandler.List)
 		r.Post("/api/supplements", supplementHandler.Create)
+		r.Get("/api/treatment-events", treatmentHandler.List)
+		r.Post("/api/treatment-events", treatmentHandler.Create)
+		r.Get("/api/treatment-events/{id}/revisions", treatmentHandler.Revisions)
+		r.Post("/api/treatment-events/{id}/corrections", treatmentHandler.Correct)
 		r.Get("/api/weights", weightHandler.List)
 		r.Post("/api/weights", weightHandler.Create)
 		r.Delete("/api/weights/{id}", weightHandler.Delete)

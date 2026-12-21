@@ -27,6 +27,17 @@ export interface Illness {
 	updated_at: string;
 }
 
+export interface TreatmentEvent {
+	id: number;
+	revision: number;
+	name: string;
+	kind: 'start' | 'change' | 'stop';
+	effective_on: string | null;
+	instructions: string;
+	document_id: number | null;
+	recorded_at: string;
+}
+
 export interface Supplement {
 	id: number;
 	name: string;

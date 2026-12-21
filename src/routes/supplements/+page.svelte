@@ -54,6 +54,9 @@
 	<div>
 		<h1 class="page-title">Supplements</h1>
 		<p class="text-sm text-surface-700">Track supplements you currently take.</p>
+		<a class="text-sm font-semibold text-primary-700 hover:underline" href="/treatments"
+			>Treatment history</a
+		>
 	</div>
 
 	<form
