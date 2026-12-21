@@ -26,7 +26,7 @@ func (a testAuth) PersonalTokenUser(context.Context, string) (*auth.User, string
 
 func TestReadGuards(t *testing.T) {
 	store := &Store{}
-	for _, read := range []http.HandlerFunc{store.Read, store.ReadDaily, store.ReadHealth} {
+	for _, read := range []http.HandlerFunc{store.Read, store.ReadDaily, store.ReadHealth, store.ReadPressure, store.WritePressure} {
 		rec := httptest.NewRecorder()
 		read(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 		if rec.Code != http.StatusUnauthorized {

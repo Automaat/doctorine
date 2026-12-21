@@ -65,6 +65,65 @@ Otherwise the rows stay in `weight_entries` with a null owner, hidden from
 all accounts until an operator verifies ownership and assigns them. Check for
 same-day conflicts before assignment. A downgrade refuses duplicate dates.
 
+## Blood pressure
+
+Import each individual reading under its own stable `group_id`. Use a separate
+sample ID per component. All components use `metric: blood_pressure` with
+the same instant, timezone, session and quality. Leave room and end time empty.
+
+| Definition  | Unit   | Required for a pair |
+| ----------- | ------ | ------------------- |
+| `systolic`  | `mmHg` | Yes                 |
+| `diastolic` | `mmHg` | Yes                 |
+| `pulse`     | `bpm`  | No                  |
+
+- Send positive values below 1000. Use `quality: measured` for individual
+  readings. Use `device_average` and a separate group ID for a device
+  aggregate. Preserve the underlying readings.
+- Set the same optional `session_id` on all readings in a session. Choose
+  a unique ID per session within a source and profile, even across midnight.
+  Leave it empty for a standalone reading.
+- Incomplete imports remain in `List` for repair. Missing, ambiguous or
+  inconsistent pairs never enter pressure history. Correct an imported
+  component through its sample revision. Remove a disconnected profile with
+  `DeleteSource`.
+
+Use `Store.Pressure(ctx, owner, from, to)` with UTC calendar dates or
+`GET /api/blood-pressure?from=2026-03-01&to=2026-03-31` (1–31 local days).
+The response contains the following fields.
+
+- `readings` lists complete pairs newest first with source, profile, group,
+  optional session, time, local day, pressures in mmHg, optional pulse in bpm,
+  `device_average` and `included`. Device averages appear only in history.
+- `summary` uses all individual pairs marked `included`. For each local day
+  the lowest priority number wins among profiles with complete individual
+  pairs. Ties use ascending source ID then profile. Manual entries have
+  priority zero. `count` counts pairs, `days` counts distinct local dates
+  and `period_days` covers the requested interval. `mean_systolic` and
+  `mean_diastolic` are arithmetic means rounded to one decimal place,
+  or null without contributing pairs.
+- `sessions` uses the same summary fields for each named session with
+  individual pairs in range. Each source and profile has separate sessions
+  containing all of its own individual pairs, regardless of daily priority.
+
+Create a manual pair with `POST /api/blood-pressure`. The response contains
+the new `group_id`. Replace a manual pair using the same body with
+`PATCH /api/blood-pressure/{group_id}` or delete it with
+`DELETE /api/blood-pressure/{group_id}`. Only the signed-in owner's manual
+entries can be changed. Omit pulse or use null to clear it.
+
+```json
+{
+	"observed_at": "2026-03-01T22:58:00Z",
+	"timezone": "Europe/Warsaw",
+	"session_id": "session-1",
+	"systolic": 120,
+	"diastolic": 80,
+	"unit": "mmHg",
+	"pulse": 72
+}
+```
+
 ## Local verification
 
 Point `DOCTORINE_TEST_DATABASE_URL` at a disposable local PostgreSQL database.
