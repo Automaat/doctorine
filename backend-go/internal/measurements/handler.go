@@ -3,6 +3,7 @@ package measurements
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
@@ -13,7 +14,11 @@ import (
 // Step totals and weight use the latest reading. Selection is independent
 // across definitions. Use List to assemble complete multi-value readings.
 func (s *Store) Daily(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
-	readings, err := s.List(ctx, owner, from, to)
+	return s.daily(ctx, owner, from, to, nil)
+}
+
+func (s *Store) daily(ctx context.Context, owner int, from, to time.Time, metrics []string) ([]Reading, error) {
+	readings, err := s.list(ctx, owner, from, to, metrics)
 	if err != nil {
 		return nil, err
 	}
@@ -32,11 +37,22 @@ func (s *Store) Daily(ctx context.Context, owner int, from, to time.Time) ([]Rea
 }
 
 func (s *Store) Read(w http.ResponseWriter, r *http.Request) {
-	read(w, r, s.List)
+	read(w, r, func(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
+		return s.list(ctx, owner, from, to, metricFilter(r))
+	})
 }
 
 func (s *Store) ReadDaily(w http.ResponseWriter, r *http.Request) {
-	read(w, r, s.Daily)
+	read(w, r, func(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
+		return s.daily(ctx, owner, from, to, metricFilter(r))
+	})
+}
+
+func metricFilter(r *http.Request) []string {
+	if filter := r.URL.Query().Get("metrics"); filter != "" {
+		return strings.Split(filter, ",")
+	}
+	return nil
 }
 
 func read[T any](w http.ResponseWriter, r *http.Request, list func(context.Context, int, time.Time, time.Time) (T, error)) {

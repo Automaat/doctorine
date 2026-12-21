@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, ApiError } from '$lib/apiClient';
+	import { page } from '$app/state';
 	import { dayOfPlan, experimentDays, habits, outcomes, type Experiment } from '$lib/experiments';
 	import { Plus } from 'lucide-svelte';
 	import CheckIn from './CheckIn.svelte';
@@ -9,7 +10,8 @@
 	let { data }: { data: PageData } = $props();
 	let experiments = $derived(data.experiments);
 	let selected = $state<number | null>(null);
-	const current = $derived(experiments.find((x) => x.id === selected) ?? experiments[0]);
+	const activeId = $derived(selected ?? Number(page.url.searchParams.get('id')));
+	const current = $derived(experiments.find((x) => x.id === activeId) ?? experiments[0]);
 	const plan = $derived(current?.plan);
 	const weeks = $derived(
 		plan?.order.split('').map((condition, i) => {

@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import {
 		Activity,
+		CalendarDays,
 		FlaskConical,
 		FileText,
 		Gauge,
@@ -20,6 +21,7 @@
 
 	const nav = [
 		{ href: '/', label: 'Dashboard', icon: Activity },
+		{ href: '/weekly', label: 'Weekly', icon: CalendarDays },
 		{ href: '/documents', label: 'Documents', icon: FileText },
 		{ href: '/examinations', label: 'Exams', icon: Stethoscope },
 		{ href: '/supplements', label: 'Supplements', icon: Pill },

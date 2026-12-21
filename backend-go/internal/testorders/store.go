@@ -63,9 +63,17 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Order, error) 
 	return order, err
 }
 
+type orderReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 // List returns orders, newest first. An empty status returns every order.
 func (s *Store) List(ctx context.Context, status string) ([]Order, error) {
-	rows, err := s.pool.Query(ctx, `
+	return listOrders(ctx, s.pool, status)
+}
+
+func listOrders(ctx context.Context, reader orderReader, status string) ([]Order, error) {
+	rows, err := reader.Query(ctx, `
 		SELECT `+orderColumns+`
 		FROM test_orders
 		WHERE $1 = '' OR status = $1
@@ -87,7 +95,7 @@ func (s *Store) List(ctx context.Context, status string) ([]Order, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := attachCandidates(ctx, s.pool, orders); err != nil {
+	if err := attachCandidates(ctx, reader, orders); err != nil {
 		return nil, err
 	}
 	return orders, nil
