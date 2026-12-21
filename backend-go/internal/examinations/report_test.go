@@ -74,10 +74,11 @@ func TestRepeatedReport(t *testing.T) {
 	store := NewStore(pool)
 	router := chi.NewRouter()
 	router.Post("/api/documents/{id}/confirm", NewHandler(store, nil, spy).ConfirmReport)
+	date := "2026-03-04"
 	post := func(id int, rows string, want int) {
 		t.Helper()
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("/api/documents/%d/confirm", id), strings.NewReader(
-			`{"exam_date":"2026-03-04","sha256_hex":"`+hash+`","results":[`+rows+`]}`))
+			`{"exam_date":"`+date+`","sha256_hex":"`+hash+`","results":[`+rows+`]}`))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		if rec.Code != want {
@@ -109,5 +110,11 @@ func TestRepeatedReport(t *testing.T) {
 	saved, err := store.Get(ctx, items[0].ID)
 	if err != nil || len(saved.Results) != 1 || saved.Results[0].SourceDocumentID != nil || saved.Results[0].SourceSHA256 == nil || *saved.Results[0].SourceSHA256 != hash {
 		t.Fatal("lost provenance after deletion")
+	}
+	date = "2026-06-04"
+	post(2, row, http.StatusCreated)
+	post(2, row, http.StatusConflict)
+	if spy.calls != 2 || spy.event.ExamDate != date {
+		t.Fatal("expected exactly one notification per distinct date")
 	}
 }

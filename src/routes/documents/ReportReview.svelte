@@ -30,12 +30,13 @@
 	let busy = $state(false);
 	let saving = $state(false);
 	let note = $state('');
+	let pageDate = $state('');
 	let error = $state('');
 	let rows = $state<Candidate[]>([]);
 	const loaded = new Set<number>();
 	let selected = $derived(rows.filter((r) => r.confirmed));
 	let previous = $derived(
-		examinations.flatMap((e) => e.results).filter((r) => r.source_sha256 === report.sha256_hex)
+		examinations.filter((e) => e.results.some((r) => r.source_sha256 === report.sha256_hex))
 	);
 	let repeated = $derived(
 		documents.some((d) => d.id !== report.id && d.sha256_hex === report.sha256_hex)
@@ -54,6 +55,7 @@
 		page = number;
 		image = '';
 		note = '';
+		pageDate = '';
 		error = '';
 		try {
 			const preview = await api.get<{
@@ -69,8 +71,7 @@
 			pages = preview.pages;
 			const parsed = parsePage(preview.text, page, ocr);
 			if (!examDate && !selected.length) examDate = parsed.date;
-			if (parsed.date && examDate !== parsed.date)
-				note = 'This page shows ' + parsed.date + '. Save different dates separately.';
+			pageDate = parsed.date;
 			if (!loaded.has(page) || ocr) {
 				const additions = parsed.rows.filter(
 					(r) => !rows.some((old) => old.page === page && old.original === r.original)
@@ -90,7 +91,14 @@
 
 	function duplicate(row: Candidate) {
 		return previous.some(
-			(result) => result.source_page === row.page && result.test_key === row.key.trim()
+			(exam) =>
+				exam.exam_date === examDate &&
+				exam.results.some(
+					(result) =>
+						result.source_sha256 === report.sha256_hex &&
+						result.source_page === row.page &&
+						result.test_key === row.key.trim()
+				)
 		);
 	}
 
@@ -174,6 +182,11 @@
 					<p>Verify the page number against the downloaded original before entering results.</p>
 				{/if}
 				{#if note}<p role="status" class="text-sm">{note}</p>{/if}
+				{#if pageDate && pageDate !== examDate}
+					<p role="status" class="text-sm font-semibold">
+						This page shows {pageDate}. Save different dates separately.
+					</p>
+				{/if}
 			</div>
 			<fieldset class="min-w-0 space-y-4" disabled={busy || saving}>
 				<legend class="mb-2 font-semibold">Review numeric results</legend>

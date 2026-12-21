@@ -63,6 +63,7 @@ type CreateParams struct {
 }
 
 type ResultParams struct {
+	SourceExamDate   *time.Time
 	SourceDocumentID *int
 	SourcePage       *int
 	SourceSHA256     *string

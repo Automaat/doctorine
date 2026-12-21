@@ -127,6 +127,7 @@
 	}
 
 	function rangeLabel(result: ExaminationResult): string {
+		if (result.source_reference) return result.source_reference;
 		if (result.reference_min === null && result.reference_max === null) return '-';
 		if (result.reference_min === null)
 			return `<= ${numberFormat.format(result.reference_max ?? 0)}`;

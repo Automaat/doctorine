@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parsePage, confirmedResults, emptyCandidate } from './report';
 
 describe('Polish laboratory reports', () => {
+	it('retains ambiguous H or L suffixes in analyte names for review', () => {
+		const { rows } = parsePage('Witamina H 50 ng/l 20 - 100\nTest L 7 mg/l 0-8', 1, false);
+		expect(rows.map((r) => [r.key, r.uncertain])).toEqual([
+			['witamina_h', true],
+			['test_l', true]
+		]);
+	});
 	it('extracts Polish labels, qualifiers, dates, range and page as unchecked suggestions', () => {
 		const { date, rows } = parsePage(
 			'Data urodzenia: 2001-02-03\nData pobrania: 09.11.2026 10:30\nPłytki krwi   ≤ 100,25    tys/µl   120 – 350\nCRP  <0,1 mg/l 0-5',

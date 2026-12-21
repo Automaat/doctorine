@@ -36,7 +36,7 @@ export function emptyCandidate(page: number): Candidate {
 
 const measurement = /^(<=|>=|<|>|≤|≥)?\s*(-?\d+(?:[.,]\d+)?)$/;
 const rowPattern =
-	/^([\p{L}][\p{L}\d ().%/_+-]*?)\s+(?:[↑↓HL]\s+)?((?:<=|>=|<|>|≤|≥)?\s*-?\d+(?:[.,]\d+)?)\s+(?:[↑↓HL]\s+)?([^\s]+)(?:\s+(.+))?$/u;
+	/^([\p{L}][\p{L}\d ().%/_+-]*?)\s+(?:[↑↓]\s+)?((?:<=|>=|<|>|≤|≥)?\s*-?\d+(?:[.,]\d+)?)\s+(?:[↑↓HL]\s+)?([^\s]+)(?:\s+(.+))?$/u;
 const interval = /^(-?\d+(?:[.,]\d+)?)\s*[-–—]\s*(-?\d+(?:[.,]\d+)?)$/;
 
 export function parsePage(text: string, page: number, ocr: boolean) {
@@ -72,7 +72,7 @@ export function parsePage(text: string, page: number, ocr: boolean) {
 			unit,
 			reference: recognised ? range : '',
 			original: line,
-			uncertain: ocr || !recognised
+			uncertain: ocr || !recognised || / [HL]$/.test(name)
 		});
 	}
 	return { rows, date: dates.size === 1 ? [...dates][0] : '' };

@@ -214,15 +214,16 @@ func insertResult(ctx context.Context, tx pgx.Tx, examinationID int, params Resu
 	row := tx.QueryRow(ctx, `
 		INSERT INTO examination_results (
 			examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix, unit,
-			reference_min, reference_max, flag, display_order, source_document_id, source_page, source_sha256, source_reference
+			reference_min, reference_max, flag, display_order, source_document_id, source_page, source_sha256,
+			source_reference, source_exam_date
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING id, examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix,
 			unit, reference_min, reference_max, flag, display_order, created_at, updated_at,
 			source_document_id, source_page, source_sha256, source_reference
 	`, examinationID, params.DefinitionID, params.TestKey, params.Name, params.ValueText, params.ValueNumeric, params.ValuePrefix,
 		params.Unit, params.ReferenceMin, params.ReferenceMax, params.Flag, params.DisplayOrder,
-		params.SourceDocumentID, params.SourcePage, params.SourceSHA256, params.SourceReference)
+		params.SourceDocumentID, params.SourcePage, params.SourceSHA256, params.SourceReference, params.SourceExamDate)
 	return scanResult(row)
 }
 

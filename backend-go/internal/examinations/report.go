@@ -81,6 +81,7 @@ func validateReport(id int, req reportRequest) (CreateParams, string) {
 	}
 	for i := range params.Results {
 		params.Results[i].SourceDocumentID = &id
+		params.Results[i].SourceExamDate = &params.ExamDate
 		params.Results[i].SourceSHA256 = &req.SHA256
 		params.Results[i].SourcePage = &req.Results[i].Page
 		params.Results[i].SourceReference = cleanOptional(&req.Results[i].Reference)

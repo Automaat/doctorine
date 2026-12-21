@@ -108,7 +108,7 @@ The API image includes Poppler, Linux `prlimit` and Tesseract with Polish data.
 Native development without those tools supports manual entry. Processing stays
 local, with one active page, a 15-second deadline, 512 MiB of address space per
 tool, 16 MiB per PDF and up to 100 pages. The review holds up to 300 rows.
-The database rejects repeated imports of the same PDF digest, page and test key.
+The database rejects repeated imports of the same PDF digest, page, date and test key.
 Deleting a document keeps its digest and page on confirmed results.
 
 ## Single Sign-On (OIDC)
