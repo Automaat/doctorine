@@ -72,6 +72,28 @@ does not calculate doses or change supplement records.
   is stale or unavailable. `GET /api/treatment-events/{id}/revisions` returns
   all versions, oldest first.
 
+## Habit experiments
+
+Open **Habits** to compare a usual routine (A) with a preset habit (B).
+The four-week schedule starts on the local date in the device’s
+time zone. The order, primary 1–10 rating and minimum improvement are
+fixed at creation. Use the morning option to rate yesterday’s routine
+before looking at wearable data. The diary does not load sleep scores.
+
+The authenticated `GET /api/experiments` returns the current user’s reports,
+newest first. The shared `Experiment` type in `src/lib/experiments.ts` defines
+the response. Entries are keyed by routine date, including next-morning
+ratings. `last_due` is the latest eligible date. A missing key means no entry.
+The optional secondary rating is mood for morning energy, otherwise energy.
+
+- `all` and `unflagged` each include four weekly means and counts.
+  The second view excludes missed routines and reported confounders.
+- `difference` is the mean of all observed B days minus the mean of all
+  observed A days. Empty means and unavailable differences are null.
+- Each comparison supplies a descriptive `conclusion` or a `reason` for
+  withholding it. Only the user sets `decision` to keep, drop or repeat.
+  An early stop locks the diary and suppresses both conclusions.
+
 ## Single Sign-On (OIDC)
 
 Optional login through Authelia (or any OIDC provider) next to the

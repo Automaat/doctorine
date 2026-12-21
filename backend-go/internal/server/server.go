@@ -15,6 +15,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/examinations"
+	"github.com/Automaat/doctorine/backend-go/internal/experiments"
 	"github.com/Automaat/doctorine/backend-go/internal/illnesses"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
 	"github.com/Automaat/doctorine/backend-go/internal/overview"
@@ -140,6 +141,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		overviewHandler := overview.NewHandler(pool, documentStore, logger)
 
 		r.Get("/api/overview", overviewHandler.Get)
+		experiments.Register(r, pool)
 		r.Get("/api/illnesses", illnessHandler.List)
 		r.Post("/api/illnesses", illnessHandler.Create)
 		r.Get("/api/supplements", supplementHandler.List)
