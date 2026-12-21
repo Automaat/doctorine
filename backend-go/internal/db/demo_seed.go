@@ -57,8 +57,8 @@ WHERE NOT EXISTS (
 `
 
 const seedWeightsSQL = `
-INSERT INTO weight_entries (measured_on, weight_kg, notes)
-SELECT measured_on::date, weight_kg, notes
+INSERT INTO weight_entries (owner_id, measured_on, weight_kg, notes)
+SELECT (SELECT min(id) FROM users), measured_on::date, weight_kg, notes
 FROM (
 	VALUES
 		('2026-01-05', 82.4, 'Demo data: post-holiday baseline'),
@@ -71,7 +71,8 @@ FROM (
 		('2026-06-01', 78.2, 'Demo data: back on track'),
 		('2026-06-22', 77.6, NULL)
 ) AS seed(measured_on, weight_kg, notes)
-ON CONFLICT (measured_on) DO NOTHING;
+WHERE (SELECT count(*) FROM users) = 1
+ON CONFLICT (owner_id, measured_on) DO NOTHING;
 `
 
 const seedIllnessesSQL = `

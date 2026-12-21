@@ -17,6 +17,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/examinations"
 	"github.com/Automaat/doctorine/backend-go/internal/experiments"
 	"github.com/Automaat/doctorine/backend-go/internal/illnesses"
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
 	"github.com/Automaat/doctorine/backend-go/internal/overview"
 	"github.com/Automaat/doctorine/backend-go/internal/results"
@@ -153,6 +154,10 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Get("/api/weights", weightHandler.List)
 		r.Post("/api/weights", weightHandler.Create)
 		r.Delete("/api/weights/{id}", weightHandler.Delete)
+		measurementStore := measurements.NewStore(pool)
+		r.Get("/api/measurements", measurementStore.Read)
+		r.Get("/api/measurements/daily", measurementStore.ReadDaily)
+		r.Get("/api/measurements/health", measurementStore.ReadHealth)
 		r.Get("/api/results/latest", resultHandler.Latest)
 		r.Get("/api/results/trend/{test_key}", resultHandler.Trend)
 		r.Post("/api/test-orders", testOrderHandler.Create)
