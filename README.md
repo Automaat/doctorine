@@ -164,3 +164,48 @@ gh api -X PUT repos/Automaat/doctorine/automated-security-fixes
 ## License
 
 Private project
+
+## Follow-up scheduling contract
+
+Use the authenticated test orders API for the dashboard, reminders, weekly
+reviews and visit reports. Templates stay local until the user enables one.
+All dates are calendar dates in UTC. Read the server's `today` value instead
+of comparing dates in the browser's timezone.
+
+- `GET /api/test-orders?status=requested` returns the active cycles. Use
+  `(id, revision)` as the scheduling identity and recheck both before acting.
+  A null `due_on` is unscheduled. `date_source` explains the date.
+- `POST /api/test-orders` accepts a stable `request_key`. Retrying the same
+  normalized request returns the current order. Reusing the key for another
+  payload returns 409. Legacy callers can still send `test_keys` (all required).
+- `PATCH /api/test-orders/{id}` accepts `revision` plus one action. Send
+  `plan` with the replacement rule, `defer_until` with a later date,
+  `status: canceled`, or `status: completed` with either `completed_on`
+  (manual) or `evidence_ids` (explicit document selection). Refresh on 409.
+  A completed cycle can create at most one active successor.
+- `GET /api/test-orders/history` returns prior and current snapshots, newest
+  first. The history contains private data and excludes retry keys and payloads.
+
+Example of a user-enabled plan with one required marker and one alternative
+group, repeated 12 calendar months after completion
+
+```json
+{
+	"source": "user",
+	"request_key": "sample-plan-1",
+	"requirements": [["marker_a"], ["marker_b", "marker_c"]],
+	"due_on": "2028-02-29",
+	"cadence_months": 12,
+	"preparation": "Bring previous reports"
+}
+```
+
+The first cycle starts on `starts_on` (default today). A subsequent cycle
+starts the day after the last completion. An overdue cycle stays open until
+completed or canceled. Only saved results dated within that cycle through
+today qualify. A single unambiguous new examination can complete an order
+unless `manual_only` is set. Existing results, overlapping matches and
+combined documents require explicit selection. The latest selected exam date
+anchors the next due date, clamped to the last day of the target month.
+Deleting evidence reopens the affected cycle and retires its pending successor.
+A later independent completion or explicit cancellation is preserved.

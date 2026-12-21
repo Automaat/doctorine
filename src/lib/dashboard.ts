@@ -27,25 +27,6 @@ export type ChartBounds = {
 	max: number;
 };
 
-export type ReminderKind = 'recurring' | 'one_time' | 'doctor_directed';
-export type ReminderStatus = 'missing' | 'due' | 'soon' | 'ok' | 'complete' | 'directed';
-
-export type ReminderRule = {
-	label: string;
-	testKeys: string[];
-	kind: ReminderKind;
-	cadenceMonths: number | null;
-	reason: string;
-};
-
-export type ReminderItem = ReminderRule & {
-	lastDate: string | null;
-	dueDate: string | null;
-	daysRemaining: number | null;
-	href: string | null;
-	status: ReminderStatus;
-};
-
 export type YearlyBucket = { year: string; total: number; flagged: number };
 
 export type FlaggedTest = {
@@ -70,166 +51,6 @@ export const trackedTests = [
 	{ key: 'ast', label: 'AST' },
 	{ key: 'kreatynina', label: 'Creatinine' },
 	{ key: 'hemoglobina', label: 'Hemoglobin' }
-];
-
-export const reminderRules: ReminderRule[] = [
-	{
-		label: 'Blood pressure',
-		testKeys: [
-			'blood_pressure',
-			'blood_pressure_systolic',
-			'blood_pressure_diastolic',
-			'cisnienie_tetnicze',
-			'cisnienie_skurczowe',
-			'cisnienie_rozkurczowe'
-		],
-		kind: 'recurring',
-		cadenceMonths: 36,
-		reason: 'Adult screening'
-	},
-	{
-		label: 'Dental check',
-		testKeys: ['dental_exam', 'stomatolog', 'przeglad_stomatologiczny'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'Preventive care'
-	},
-	{
-		label: 'Eye exam',
-		testKeys: ['eye_exam', 'badanie_wzroku', 'okulista'],
-		kind: 'recurring',
-		cadenceMonths: 60,
-		reason: 'Vision screening'
-	},
-	{
-		label: 'TSH',
-		testKeys: ['tsh'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'Niedoczynność tarczycy'
-	},
-	{
-		label: 'Vitamin B12',
-		testKeys: ['witamina_b12'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'Vegetarian diet'
-	},
-	{
-		label: 'Blood count',
-		testKeys: ['hemoglobina', 'erytrocyty', 'hematokryt', 'leukocyty', 'plytki_krwi'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'CBC baseline'
-	},
-	{
-		label: 'Vitamin D',
-		testKeys: ['witamina_d_25_oh', '25_oh_witamina_d', 'witamina_d'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'Vegetarian diet'
-	},
-	{
-		label: 'Folate',
-		testKeys: ['kwas_foliowy', 'foliany'],
-		kind: 'recurring',
-		cadenceMonths: 24,
-		reason: 'Nutrition check'
-	},
-	{
-		label: 'Lipid panel',
-		testKeys: [
-			'cholesterol_calkowity',
-			'cholesterol_ldl',
-			'ldl_cholesterol',
-			'cholesterol_hdl',
-			'hdl_cholesterol',
-			'cholesterol_nie_hdl',
-			'triglicerydy'
-		],
-		kind: 'recurring',
-		cadenceMonths: 48,
-		reason: 'Cardiovascular risk'
-	},
-	{
-		label: 'Glucose / HbA1c',
-		testKeys: ['glukoza', 'hba1c', 'hemoglobina_glikowana'],
-		kind: 'recurring',
-		cadenceMonths: 36,
-		reason: 'Metabolic screening'
-	},
-	{
-		label: 'Kidney + electrolytes',
-		testKeys: ['kreatynina', 'egfr', 'sod', 'potas', 'mocznik'],
-		kind: 'recurring',
-		cadenceMonths: 24,
-		reason: 'Basic chemistry'
-	},
-	{
-		label: 'Liver enzymes',
-		testKeys: ['alt', 'alat', 'ast', 'aspat', 'ggtp', 'ggt', 'bilirubina_calkowita'],
-		kind: 'recurring',
-		cadenceMonths: 12,
-		reason: 'Prior AST flag'
-	},
-	{
-		label: 'Urinalysis',
-		testKeys: [
-			'mocz_ph',
-			'mocz_ciezar_wlasciwy',
-			'mocz_bialko',
-			'mocz_glukoza',
-			'mocz_leukocyty',
-			'mocz_erytrocyty',
-			'mocz_azotyny',
-			'mocz_urobilinogen'
-		],
-		kind: 'recurring',
-		cadenceMonths: 24,
-		reason: 'Urine screen'
-	},
-	{
-		label: 'HIV screen',
-		testKeys: ['hiv', 'hiv_ag_ab', 'hiv_1_2'],
-		kind: 'one_time',
-		cadenceMonths: null,
-		reason: 'Once, risk-based repeat'
-	},
-	{
-		label: 'Hepatitis C screen',
-		testKeys: ['hcv', 'anty_hcv', 'hcv_ab', 'przeciwciala_hcv'],
-		kind: 'one_time',
-		cadenceMonths: null,
-		reason: 'Once adult screen'
-	},
-	{
-		label: 'Inflammation markers',
-		testKeys: ['crp', 'crp_ilosciowo', 'crp_met_immunochemiczna', 'ob'],
-		kind: 'doctor_directed',
-		cadenceMonths: null,
-		reason: 'Symptoms/follow-up'
-	},
-	{
-		label: 'Thyroid antibodies',
-		testKeys: ['anty_tpo', 'anty_tg'],
-		kind: 'doctor_directed',
-		cadenceMonths: null,
-		reason: 'Diagnosis context'
-	},
-	{
-		label: 'Sex hormones',
-		testKeys: ['testosteron', 'prolaktyna', 'estradiol', 'fsh', 'lh'],
-		kind: 'doctor_directed',
-		cadenceMonths: null,
-		reason: 'Symptoms/follow-up'
-	},
-	{
-		label: 'Colorectal screen',
-		testKeys: ['kolonoskopia', 'fit', 'krew_utajona_w_kale'],
-		kind: 'doctor_directed',
-		cadenceMonths: null,
-		reason: 'Age/risk-based'
-	}
 ];
 
 // resultFlag derives an out-of-range flag (H/L) from a result, honouring an
@@ -260,23 +81,6 @@ export function isoDate(date: Date): string {
 	return date.toISOString().slice(0, 10);
 }
 
-export function addMonths(date: string, months: number): string {
-	const [year, month, day] = date.split('-').map(Number);
-	const target = new Date(Date.UTC(year, month - 1 + months, day));
-	if (target.getUTCDate() !== day) target.setUTCDate(0);
-	return [
-		target.getUTCFullYear(),
-		String(target.getUTCMonth() + 1).padStart(2, '0'),
-		String(target.getUTCDate()).padStart(2, '0')
-	].join('-');
-}
-
-export function daysBetween(start: string, end: string): number {
-	const startDate = new Date(`${start}T00:00:00Z`);
-	const endDate = new Date(`${end}T00:00:00Z`);
-	return Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000);
-}
-
 export function lastYearCutoff(now: Date): string {
 	const cutoff = new Date(now);
 	cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
@@ -293,57 +97,6 @@ export function buildResultRows(examinations: Examination[]): ResultRow[] {
 			flag: resultFlag(result)
 		}))
 	);
-}
-
-export function reminderStatus(
-	rule: ReminderRule,
-	lastDate: string | null,
-	daysRemaining: number | null
-): ReminderStatus {
-	if (rule.kind === 'doctor_directed') return 'directed';
-	if (rule.kind === 'one_time') return lastDate === null ? 'missing' : 'complete';
-	if (lastDate === null || daysRemaining === null) return 'missing';
-	if (daysRemaining < 0) return 'due';
-	if (daysRemaining <= 90) return 'soon';
-	return 'ok';
-}
-
-export function buildReminders(rows: ResultRow[], today: string): ReminderItem[] {
-	const statusOrder: Record<ReminderStatus, number> = {
-		due: 0,
-		missing: 1,
-		soon: 2,
-		ok: 3,
-		complete: 4,
-		directed: 5
-	};
-	return reminderRules
-		.map((rule) => {
-			const latest = rows
-				.filter((row) => rule.testKeys.includes(row.result.test_key))
-				.sort((left, right) =>
-					right.examination.exam_date.localeCompare(left.examination.exam_date)
-				)[0];
-			const lastDate = latest?.examination.exam_date ?? null;
-			const dueDate =
-				rule.kind === 'recurring' && rule.cadenceMonths !== null && lastDate !== null
-					? addMonths(lastDate, rule.cadenceMonths)
-					: null;
-			const daysRemaining = dueDate === null ? null : daysBetween(today, dueDate);
-			return {
-				...rule,
-				lastDate,
-				dueDate,
-				daysRemaining,
-				href: latest === undefined ? null : `/examinations/${latest.examination.id}`,
-				status: reminderStatus(rule, lastDate, daysRemaining)
-			};
-		})
-		.sort(
-			(left, right) =>
-				statusOrder[left.status] - statusOrder[right.status] ||
-				(left.dueDate ?? '9999-12-31').localeCompare(right.dueDate ?? '9999-12-31')
-		);
 }
 
 export function trendPoints(rows: ResultRow[], key: string): TrendPoint[] {

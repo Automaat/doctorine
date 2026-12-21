@@ -105,6 +105,17 @@ export interface ResultDefinition {
 export type TestOrderStatus = 'requested' | 'completed' | 'canceled';
 
 export interface TestOrder {
+	requirements: string[][];
+	cadence_months: number;
+	manual_only: boolean;
+	preparation: string;
+	date_source: string;
+	revision: number;
+	previous_id: number | null;
+	completed_on: string | null;
+	evidence_ids: number[];
+	today: string;
+	candidates: { id: number; date: string; keys: string[] }[];
 	id: number;
 	source: string;
 	test_keys: string[];

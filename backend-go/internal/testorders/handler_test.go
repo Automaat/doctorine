@@ -211,3 +211,32 @@ func TestDeleteRejectsBadID(t *testing.T) {
 		t.Fatalf("status = %d, want 400", rec.Code)
 	}
 }
+
+func (*fakeRepo) History(context.Context) ([]json.RawMessage, error) { return []json.RawMessage{}, nil }
+
+func TestValidateSchedule(t *testing.T) {
+	for _, body := range []string{
+		`{"requirements":[["a"],["a","b"]]}`, `{"requirements":[[]]}`,
+		`{"requirements":[["a"]],"test_keys":["b"]}`, `{"test_keys":["a"],"cadence_months":-1}`,
+		`{"test_keys":["a"],"starts_on":"2025-02-29"}`,
+	} {
+		if rec := post(handler(&fakeRepo{}), body); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s returned %d", body, rec.Code)
+		}
+	}
+	repo := &fakeRepo{}
+	rec := post(handler(repo), `{"requirements":[["a"],["b","c"]],"manual_only":true,"starts_on":"2024-02-29","cadence_months":12}`)
+	got := repo.created
+	if rec.Code != http.StatusCreated || len(got.TestKeys) != 3 || !got.ManualOnly || got.StartsOn == nil || got.CadenceMonths != 12 {
+		t.Fatalf("invalid schedule %+v", got)
+	}
+	for _, request := range []updateRequest{
+		{Plan: &createRequest{TestKeys: []string{"a"}}},
+		{EvidenceIDs: []int{}},
+		{CompletedOn: new("2025-01-30"), Status: new(StatusCompleted), EvidenceIDs: []int{1}},
+	} {
+		if _, detail := validateUpdate(request); detail == "" {
+			t.Errorf("accepted invalid request %+v", request)
+		}
+	}
+}

@@ -80,7 +80,7 @@ func TestStoreUpdateLinksExamination(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	examID := insertExam(ctx, t, pool, "2026-06-01")
+	examID := insertResult(t, pool, order.RequestedOn, "tsh")
 	status := StatusCompleted
 	updated, err := store.Update(ctx, order.ID, UpdateParams{Status: &status, ExaminationID: &examID})
 	if err != nil {
@@ -115,7 +115,7 @@ func TestCompleteMatching(t *testing.T) {
 		t.Fatalf("create uncovered: %v", err)
 	}
 
-	examID := insertExam(ctx, t, pool, "2026-06-02")
+	examID := insertResult(t, pool, covered.RequestedOn, "ferrytyna", "tsh")
 	// Examination covers ferrytyna + tsh (+ extra), so only `covered` matches.
 	n, err := store.CompleteMatching(ctx, examID, []string{"ferrytyna", "tsh", "witamina_d_25_oh"})
 	if err != nil {

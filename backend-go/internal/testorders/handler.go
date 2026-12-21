@@ -2,6 +2,7 @@ package testorders
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,7 @@ const maxTestKeys = 100
 
 // Repository persists test orders.
 type Repository interface {
+	History(ctx context.Context) ([]json.RawMessage, error)
 	Create(ctx context.Context, params CreateParams) (Order, error)
 	List(ctx context.Context, status string) ([]Order, error)
 	Update(ctx context.Context, id int, params UpdateParams) (Order, error)
@@ -40,17 +42,28 @@ func NewHandler(store Repository, logger *slog.Logger) *Handler {
 }
 
 type createRequest struct {
-	Source   string   `json:"source"`
-	TestKeys []string `json:"test_keys"`
-	Reason   *string  `json:"reason"`
-	DueOn    *string  `json:"due_on"`
-	Notes    *string  `json:"notes"`
+	StartsOn      *string    `json:"starts_on"`
+	Requirements  [][]string `json:"requirements"`
+	CadenceMonths int        `json:"cadence_months"`
+	ManualOnly    bool       `json:"manual_only"`
+	Preparation   string     `json:"preparation"`
+	RequestKey    *string    `json:"request_key"`
+	Source        string     `json:"source"`
+	TestKeys      []string   `json:"test_keys"`
+	Reason        *string    `json:"reason"`
+	DueOn         *string    `json:"due_on"`
+	Notes         *string    `json:"notes"`
 }
 
 type updateRequest struct {
-	Status        *string `json:"status"`
-	ExaminationID *int    `json:"examination_id"`
-	Notes         *string `json:"notes"`
+	Revision      *int           `json:"revision"`
+	Plan          *createRequest `json:"plan"`
+	DeferUntil    *string        `json:"defer_until"`
+	EvidenceIDs   []int          `json:"evidence_ids"`
+	CompletedOn   *string        `json:"completed_on"`
+	Status        *string        `json:"status"`
+	ExaminationID *int           `json:"examination_id"`
+	Notes         *string        `json:"notes"`
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +78,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	order, err := h.store.Create(r.Context(), params)
+	if errors.Is(err, ErrConflict) {
+		httputil.WriteDetailError(w, http.StatusConflict, "Request key already in use")
+		return
+	}
 	if err != nil {
 		h.logger.Error("create test order", "err", err)
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
@@ -109,6 +126,14 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			httputil.WriteDetailError(w, http.StatusNotFound, "Test order not found")
 			return
 		}
+		if errors.Is(err, ErrConflict) {
+			httputil.WriteDetailError(w, http.StatusConflict, "Order changed. Refresh the plan before retrying.")
+			return
+		}
+		if errors.Is(err, ErrInvalidMatch) {
+			httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Check the cycle dates and required results")
+			return
+		}
 		if errors.Is(err, ErrExaminationNotFound) {
 			httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Examination not found")
 			return
@@ -126,6 +151,10 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.Cancel(r.Context(), id); err != nil {
+		if errors.Is(err, ErrConflict) {
+			httputil.WriteDetailError(w, http.StatusConflict, "Order already completed")
+			return
+		}
 		if errors.Is(err, ErrNotFound) {
 			httputil.WriteDetailError(w, http.StatusNotFound, "Test order not found")
 			return
@@ -138,6 +167,27 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func validateCreate(req createRequest) (CreateParams, string) {
+	if req.CadenceMonths < 0 || req.CadenceMonths > 1200 || len(req.Preparation) > 4000 {
+		return CreateParams{}, "Invalid cadence or preparation"
+	}
+	if req.RequestKey != nil && (len(*req.RequestKey) > 128 || healthstatus.CleanString(*req.RequestKey) == "") {
+		return CreateParams{}, "Invalid request key"
+	}
+	seen := map[string]bool{}
+	for _, group := range req.Requirements {
+		if len(req.TestKeys) > 0 || len(group) == 0 {
+			return CreateParams{}, "Use non-empty requirements instead of test_keys"
+		}
+		for _, key := range group {
+			if seen[key] || healthstatus.CleanString(key) != key {
+				return CreateParams{}, "Use distinct test keys without spaces"
+			}
+			seen[key] = true
+		}
+	}
+	for _, group := range req.Requirements {
+		req.TestKeys = append(req.TestKeys, group...)
+	}
 	keys, detail := validateTestKeys(req.TestKeys)
 	if detail != "" {
 		return CreateParams{}, detail
@@ -149,6 +199,14 @@ func validateCreate(req createRequest) (CreateParams, string) {
 	if len(source) > 40 {
 		return CreateParams{}, "Source is too long"
 	}
+	var startsOn *time.Time
+	if req.StartsOn != nil {
+		day, err := time.Parse(time.DateOnly, *req.StartsOn)
+		if err != nil || day.Year() == 0 || day.After(time.Now().UTC()) {
+			return CreateParams{}, "Invalid cycle start"
+		}
+		startsOn = &day
+	}
 	var dueOn *time.Time
 	if parsed, ok, err := healthstatus.ParseOptionalDate(req.DueOn, "due_on"); err != nil {
 		return CreateParams{}, err.Error()
@@ -156,16 +214,42 @@ func validateCreate(req createRequest) (CreateParams, string) {
 		dueOn = &parsed
 	}
 	return CreateParams{
-		Source:   source,
-		TestKeys: keys,
-		Reason:   cleanOptional(req.Reason),
-		DueOn:    dueOn,
-		Notes:    cleanOptional(req.Notes),
+		StartsOn:      startsOn,
+		Source:        source,
+		Requirements:  req.Requirements,
+		CadenceMonths: req.CadenceMonths,
+		Preparation:   healthstatus.CleanString(req.Preparation),
+		ManualOnly:    req.ManualOnly,
+		RequestKey:    req.RequestKey,
+		TestKeys:      keys,
+		Reason:        cleanOptional(req.Reason),
+		DueOn:         dueOn,
+		Notes:         cleanOptional(req.Notes),
 	}, ""
 }
 
 func validateUpdate(req updateRequest) (UpdateParams, string) {
-	var params UpdateParams
+	params := UpdateParams{Revision: req.Revision, EvidenceIDs: req.EvidenceIDs}
+	if req.Plan != nil || req.DeferUntil != nil {
+		if req.Revision == nil || (req.Plan != nil && req.DeferUntil != nil) || req.Status != nil ||
+			req.ExaminationID != nil || req.Notes != nil || req.CompletedOn != nil || req.EvidenceIDs != nil {
+			return UpdateParams{}, "Edit or defer one revision at a time"
+		}
+		if req.Plan != nil {
+			if req.Plan.StartsOn != nil || req.Plan.RequestKey != nil {
+				return UpdateParams{}, "Cycle start and request key are fixed"
+			}
+			plan, detail := validateCreate(*req.Plan)
+			params.Plan = &plan
+			return params, detail
+		}
+		date, err := time.Parse(time.DateOnly, *req.DeferUntil)
+		if err != nil {
+			return UpdateParams{}, "Invalid deferral date"
+		}
+		params.DeferUntil = &date
+		return params, ""
+	}
 	if req.Status != nil {
 		status := healthstatus.CleanString(*req.Status)
 		if !validStatus(status) {
@@ -178,6 +262,21 @@ func validateUpdate(req updateRequest) (UpdateParams, string) {
 			return UpdateParams{}, "examination_id must be positive"
 		}
 		params.ExaminationID = req.ExaminationID
+	}
+	if req.CompletedOn != nil || req.EvidenceIDs != nil {
+		if params.Status == nil || *params.Status != StatusCompleted || req.ExaminationID != nil ||
+			(req.CompletedOn != nil && req.EvidenceIDs != nil) {
+			return UpdateParams{}, "Use one completion method"
+		}
+		if req.CompletedOn != nil {
+			date, err := time.Parse(time.DateOnly, *req.CompletedOn)
+			if err != nil {
+				return UpdateParams{}, "Invalid completion date"
+			}
+			params.CompletedOn = &date
+		} else if len(req.EvidenceIDs) == 0 || len(req.EvidenceIDs) > maxTestKeys {
+			return UpdateParams{}, "Invalid evidence count"
+		}
 	}
 	params.Notes = cleanOptional(req.Notes)
 	if params.Status == nil && params.ExaminationID == nil && params.Notes == nil {
@@ -230,4 +329,14 @@ func parseID(w http.ResponseWriter, raw string) (int, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
+	history, err := h.store.History(r.Context())
+	if err != nil {
+		h.logger.Error("test order history", "err", err)
+		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, history)
 }

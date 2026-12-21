@@ -155,6 +155,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Get("/api/results/trend/{test_key}", resultHandler.Trend)
 		r.Post("/api/test-orders", testOrderHandler.Create)
 		r.Get("/api/test-orders", testOrderHandler.List)
+		r.Get("/api/test-orders/history", testOrderHandler.History)
 		r.Patch("/api/test-orders/{id}", testOrderHandler.Update)
 		r.Delete("/api/test-orders/{id}", testOrderHandler.Delete)
 		r.Get("/api/examinations", examinationHandler.List)
