@@ -111,6 +111,49 @@ tool, 16 MiB per PDF and up to 100 pages. The review holds up to 300 rows.
 The database rejects repeated imports of the same PDF digest, page, date and test key.
 Deleting a document keeps its digest and page on confirmed results.
 
+## Home Assistant room CO₂
+
+The optional connector reads [local history](https://developers.home-assistant.io/docs/api/rest/#get-apihistoryperiodtimestamp)
+only when the configured owner chooses **Sync history** in **Settings**.
+Set all five backend variables together. Leave them empty to disable access.
+
+- `DOCTORINE_HA_OWNER_ID` is the numeric Doctorine user ID.
+- `DOCTORINE_HA_URL` is the local HTTP(S) origin. Use HTTPS on a trusted network.
+  The backend connects to private or loopback addresses without proxies or redirects.
+- `DOCTORINE_HA_TOKEN` belongs to a dedicated account with the minimum access
+  needed to read the selected sensors. Keep it in the backend secret store.
+- `DOCTORINE_HA_TIMEZONE` is an IANA zone such as `Europe/Warsaw`.
+- `DOCTORINE_HA_SENSORS` maps up to 16 distinct room IDs to distinct CO₂ sensors,
+  for example `{"east":"sensor.east_co2","west":"sensor.west_co2"}`. Use short
+  lowercase room IDs without personal information. No discovery request runs.
+
+Sign in with a browser session to manage the connection. Select the initial
+sleeping room and choose **Connect**, then **Sync history**.
+Each sync reads the preceding eight local days in daily requests with a
+32 MiB limit per response. A failed request cancels the import. Room changes apply from the
+selected wake date until the next change. **Disconnect** keeps saved readings.
+**Remove imported data** also clears saved selections and sync health. Restore
+the original configuration or remove its data before changing the mapping,
+origin or zone. This keeps readings from different configurations separate.
+Token rotation leaves the mapping intact.
+
+`GET /api/home-assistant/nights?from=2026-03-24&to=2026-03-30` returns up to
+31 days inclusive. It uses sleep by wake date, preferring the highest-priority
+source and then the longest interval. Missing sleep uses the labeled local
+22:00–07:00 window. Durations use elapsed seconds across clock changes.
+Each valid ppm reading covers time until the next valid, consecutive reading
+at most 15 minutes later. Unknown states, unavailable sensors, other units
+and longer gaps break coverage. Freshness describes recorded history at sync
+time. A steady value without a new history entry and a silent sensor both
+leave a gap. The mean weights each covered interval by its
+duration within the window and is null without coverage. Peak also includes
+isolated valid points and is null without observations. Individual readings remain in the
+[measurement history](backend-go/internal/measurements/README.md).
+
+Run `go test -race -count=1 ./internal/homeassistant` in `backend-go` with
+`DOCTORINE_TEST_DATABASE_URL` pointing to disposable local PostgreSQL for
+the lifecycle tests. They use synthetic accounts and a loopback HA server.
+
 ## Single Sign-On (OIDC)
 
 Optional login through Authelia (or any OIDC provider) next to the

@@ -12,6 +12,7 @@
 	import type { CreatedToken } from '$lib/types';
 	import { Copy, KeyRound, Plus, Trash2 } from 'lucide-svelte';
 	import type { PageData } from './$types';
+	import HomeAssistant from './HomeAssistant.svelte';
 
 	let { data }: { data: PageData } = $props();
 	let error = $state('');
@@ -177,4 +178,5 @@
 		</table>
 	</div>
 	<ReminderSettings />
+	<HomeAssistant />
 </section>

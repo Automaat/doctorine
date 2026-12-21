@@ -10,12 +10,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type database interface {
+	Begin(context.Context) (pgx.Tx, error)
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 type Store struct {
-	pool *pgxpool.Pool
+	pool database
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
+}
+
+// NewTxStore keeps adapter lifecycle locks and measurement writes in one transaction.
+func NewTxStore(tx pgx.Tx) *Store {
+	return &Store{pool: tx}
 }
 
 // Import commits one profile's readings and health reports together. Adapters

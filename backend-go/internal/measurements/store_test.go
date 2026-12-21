@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 	"github.com/Automaat/doctorine/backend-go/internal/weights"
 )
@@ -71,7 +73,12 @@ func TestLocalDay(t *testing.T) {
 	}
 }
 
-func setup(t *testing.T) (*Store, int, int) {
+type fixture struct {
+	*Store
+	pool *pgxpool.Pool
+}
+
+func setup(t *testing.T) (*fixture, int, int) {
 	t.Helper()
 	dsn := os.Getenv("DOCTORINE_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -100,7 +107,7 @@ func setup(t *testing.T) (*Store, int, int) {
 		})
 		return id
 	}
-	return NewStore(pool), user(), user()
+	return &fixture{NewStore(pool), pool}, user(), user()
 }
 
 func weighIn(id string) Sample {
