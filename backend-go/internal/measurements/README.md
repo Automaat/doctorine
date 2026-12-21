@@ -65,6 +65,29 @@ Otherwise the rows stay in `weight_entries` with a null owner, hidden from
 all accounts until an operator verifies ownership and assigns them. Check for
 same-day conflicts before assignment. A downgrade refuses duplicate dates.
 
+## Watch and scale series
+
+The [Garmin adapter](../garmin/README.md) uses source `garmin-personal`,
+priority 10 and a distinct opaque profile. For other adapters, reuse a
+definition only when its meaning matches. Use a higher priority number for
+a secondary copy of the same readings. Select comparable series with
+`Daily` and use `List` for alternative weigh-ins and provenance.
+
+| Metric               | Definition                 | Unit    | Local day     |
+| -------------------- | -------------------------- | ------- | ------------- |
+| `weight`             | `body_mass`                | `kg`    | Weigh-in      |
+| `steps`              | `daily_total`              | `count` | Summary date  |
+| `sleep`              | `total`                    | `min`   | Wake date     |
+| `session`            | `training_duration`        | `min`   | Session start |
+| `resting_heart_rate` | `daily_resting`            | `bpm`   | Summary date  |
+| `hrv`                | `garmin_overnight_average` | `ms`    | Summary date  |
+| `stress`             | `garmin_daily_average`     | `score` | Summary date  |
+| `body_battery`       | `garmin_at_wake`           | `score` | Summary date  |
+
+Use the sleep interval for room alignment and its measured value for
+duration. Awake time can make these differ. Keep the Garmin HRV average
+separate from SDNN and RMSSD. Missing data has no sample.
+
 ## Blood pressure
 
 Import each individual reading under its own stable `group_id`. Use a separate

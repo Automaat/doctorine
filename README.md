@@ -40,6 +40,12 @@ Dev login defaults:
 synthetic demo illnesses, lab results, and supplements into an empty or existing
 development database without duplicating rows.
 
+## Garmin Connect
+
+The optional [Garmin Personal API worker](backend-go/internal/garmin/README.md)
+imports activity, sleep, weight and daily measurements for one noncommercial
+account. It is disabled by default.
+
 ## Data Model
 
 - Illnesses: diagnosis/status notes

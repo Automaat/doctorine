@@ -17,16 +17,30 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/garmin"
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/server"
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "garmin" {
+		os.Exit(runGarmin())
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
 	}
 	os.Exit(run())
+}
+
+func runGarmin() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := garmin.Command(ctx, os.Args[2:], os.Getenv, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 func healthcheck() int {
