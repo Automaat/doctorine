@@ -50,11 +50,39 @@ describe('review windows', () => {
 		const series = reviewSeries(days, rows, [], [], {}, today);
 		const movement = series.find((s) => s.metric === 'steps')!;
 		expect(movement.change).toEqual({ count: 1, value: -100 });
-		expect(movement.current.count).toBe(3);
-		expect(movement.prior.count).toBe(3);
+		expect(movement.current).toEqual({ count: 2, value: 200 });
+		expect(movement.prior).toEqual({ count: 2, value: 150 });
 		expect(movement.points[8].value).toBeNull();
 		expect(series[0].current).toEqual({ count: 0, value: null });
 	});
+	it.each([
+		['steps', 'daily_total', 'count', 10000, 500],
+		['session', 'training_duration', 'min', 45, 5]
+	] as const)(
+		'compares only complete days for %s but retains today in the records',
+		(metric, definition, unit, total, partial) => {
+			const rows = days.map((day, i) => ({
+				...weight,
+				day,
+				metric,
+				definition,
+				unit,
+				value: i === 13 ? partial : i === 6 ? total * 2 : total
+			}));
+			const summary = (now: string) =>
+				reviewSeries(days, rows, [], [], {}, now).find((s) => s.metric === metric)!;
+			const active = summary(today);
+			expect(active.periodDays).toBe(6);
+			expect(active.current).toEqual({ count: 6, value: total });
+			expect(active.prior).toEqual(active.current);
+			expect(active.change).toEqual({ count: 6, value: 0 });
+			expect(active.points[13].value).toBe(partial);
+			const finished = summary('2026-03-30');
+			expect(finished.periodDays).toBe(7);
+			expect(finished.current).toEqual({ count: 7, value: (6 * total + partial) / 7 });
+			expect(finished.prior).toEqual({ count: 7, value: (8 * total) / 7 });
+		}
+	);
 	it('uses one selected current revision by source, profile and sample', () => {
 		const manual = { ...weight, observed_at: null, source_id: 'manual', priority: 0, value: 75 };
 		const other = { ...weight, profile: 'two', value: 76, revision: 2 };
@@ -70,6 +98,7 @@ describe('review windows', () => {
 	it('sums training sessions by day and keeps incompatible recovery definitions separate', () => {
 		const session = {
 			...weight,
+			day: days[12],
 			metric: 'session',
 			definition: 'training_duration',
 			unit: 'min',
@@ -118,6 +147,17 @@ describe('review windows', () => {
 		const rows = [nap, sleep, { ...sleep, priority: 20, source_id: 'second', value: 420 }];
 		const series = reviewSeries(days, [], rows, [], {}, today);
 		expect(series.find((s) => s.metric === 'sleep')?.current.value).toBe(400);
+		const longer = {
+			...sleep,
+			sample_id: 'other',
+			observed_at: '2026-03-28T20:00:00Z',
+			value: 470
+		};
+		const selected = reviewSeries(days, [], [longer, sleep], [night], {}, today).find(
+			(s) => s.metric === 'sleep'
+		)!;
+		expect(selected.points[13].rows).toEqual([sleep]);
+		expect(selected.current.value).toBe(400);
 		expect(aligned(sleep, night)).toBe(true);
 		expect(aligned(sleep, { ...night, fallback: true })).toBe(false);
 		expect(aligned(sleep, { ...night, sleep_profile: 'two' })).toBe(false);

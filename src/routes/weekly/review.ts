@@ -169,15 +169,17 @@ export function reviewSeries(
 				return { day, rows, options, value, changed };
 			});
 			const values = points.map((p) => p.value);
-			const current = mean(values.slice(7));
-			const prior = mean(values.slice(0, 7));
+			const cumulative = metric === 'steps' || metric === 'session';
+			const periodDays = cumulative && days[13] === today ? 6 : 7;
+			const current = mean(values.slice(7, 7 + periodDays));
+			const prior = mean(values.slice(0, periodDays));
 			const change = mean(
 				points.slice(7).map(({ day, value }, i) => {
 					const before = values[i];
 					return day === today || value === null || before === null ? null : value - before;
 				})
 			);
-			return { label, metric, unit, points, current, prior, change };
+			return { label, metric, unit, points, periodDays, current, prior, change };
 		})
 		.filter(
 			(s) =>

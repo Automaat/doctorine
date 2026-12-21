@@ -66,9 +66,14 @@
 					<h3 class="font-semibold">{item.label}</h3>
 					<p class="mt-1">
 						<strong class="text-xl">{format(item.current.value, item.unit)}</strong> · {item.current
-							.count}/7 days
+							.count}/{item.periodDays} days
 					</p>
-					<p>Previous · {format(item.prior.value, item.unit)} · {item.prior.count}/7 days</p>
+					<p>
+						Previous · {format(item.prior.value, item.unit)} · {item.prior.count}/{item.periodDays} days
+					</p>
+					{#if item.periodDays === 6}
+						<p class="text-surface-600">Both averages exclude today’s weekday.</p>
+					{/if}
 					<p class="text-surface-600">
 						{item.change.count
 							? 'Change ' +
