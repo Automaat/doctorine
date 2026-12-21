@@ -2,6 +2,8 @@
 
 Private health status and medical document manager.
 
+[Internal demo and pilot checklist (Polish)](docs/demo-pl.md) uses synthetic records only.
+
 ## Stack
 
 - Frontend: SvelteKit 2 + Svelte 5 + TypeScript 6
