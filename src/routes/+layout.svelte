@@ -5,6 +5,7 @@
 		Activity,
 		FlaskConical,
 		FileText,
+		Gauge,
 		HeartPulse,
 		LogOut,
 		Pill,
@@ -23,6 +24,7 @@
 		{ href: '/examinations', label: 'Exams', icon: Stethoscope },
 		{ href: '/supplements', label: 'Supplements', icon: Pill },
 		{ href: '/weights', label: 'Weight', icon: Weight },
+		{ href: '/blood-pressure', label: 'Pressure', icon: Gauge },
 		{ href: '/illnesses', label: 'Illnesses', icon: HeartPulse },
 		{ href: '/experiments', label: 'Habits', icon: FlaskConical },
 		{ href: '/settings', label: 'Settings', icon: Settings }
@@ -97,13 +99,13 @@
 			</main>
 
 			<nav
-				class="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-8 border-t border-surface-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+				class="fixed bottom-0 left-0 right-0 z-30 flex overflow-x-auto border-t border-surface-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
 				aria-label="Mobile navigation"
 			>
 				{#each nav as item}
 					<a
 						href={item.href}
-						class="flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px]
+						class="flex min-h-14 min-w-16 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px]
 							{isActive(item.href) ? 'text-primary-600 font-semibold' : 'text-surface-600'}"
 					>
 						<item.icon size={20} />

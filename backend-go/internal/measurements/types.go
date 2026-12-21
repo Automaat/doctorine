@@ -35,6 +35,7 @@ type Sample struct {
 	Quality    string     `json:"quality"`
 	RoomID     string     `json:"room_id,omitempty"`
 	GroupID    string     `json:"group_id,omitempty"`
+	SessionID  string     `json:"session_id,omitempty"`
 }
 
 type Reading struct {
@@ -64,7 +65,8 @@ func (s Sample) localDay() (string, error) {
 	if !validID(s.SampleID) || s.Revision <= 0 || !validID(s.Metric) || !validID(s.Definition) ||
 		!validID(s.Unit) || !validID(s.Quality) || math.IsNaN(s.Value) || math.IsInf(s.Value, 0) ||
 		s.ObservedAt == nil || s.ObservedAt.IsZero() || !validID(s.Timezone) || s.Timezone == "Local" ||
-		(s.RoomID != "" && !validID(s.RoomID)) || (s.GroupID != "" && !validID(s.GroupID)) {
+		(s.RoomID != "" && !validID(s.RoomID)) || (s.GroupID != "" && !validID(s.GroupID)) ||
+		(s.SessionID != "" && !validID(s.SessionID)) {
 		return "", ErrInvalid
 	}
 	loc, err := time.LoadLocation(s.Timezone)
@@ -79,6 +81,10 @@ func (s Sample) localDay() (string, error) {
 		}
 	}
 	switch s.Metric {
+	case "blood_pressure":
+		if !validPressureComponent(s) || s.Quality == "manual" {
+			return "", ErrInvalid
+		}
 	case "steps":
 		if s.Definition != "daily_total" || s.Unit != "count" || s.Value < 0 || math.Trunc(s.Value) != s.Value {
 			return "", ErrInvalid

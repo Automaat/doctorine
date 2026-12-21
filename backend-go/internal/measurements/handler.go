@@ -32,16 +32,14 @@ func (s *Store) Daily(ctx context.Context, owner int, from, to time.Time) ([]Rea
 }
 
 func (s *Store) Read(w http.ResponseWriter, r *http.Request) {
-	s.read(w, r, s.List)
+	read(w, r, s.List)
 }
 
 func (s *Store) ReadDaily(w http.ResponseWriter, r *http.Request) {
-	s.read(w, r, s.Daily)
+	read(w, r, s.Daily)
 }
 
-type listFunc func(context.Context, int, time.Time, time.Time) ([]Reading, error)
-
-func (s *Store) read(w http.ResponseWriter, r *http.Request, list listFunc) {
+func read[T any](w http.ResponseWriter, r *http.Request, list func(context.Context, int, time.Time, time.Time) (T, error)) {
 	user, ok := auth.UserFrom(r.Context())
 	if !ok || user == nil {
 		httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
