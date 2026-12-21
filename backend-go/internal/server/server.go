@@ -28,6 +28,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/treatments"
 	"github.com/Automaat/doctorine/backend-go/internal/visit"
 	"github.com/Automaat/doctorine/backend-go/internal/weights"
+	"github.com/Automaat/doctorine/backend-go/internal/withings"
 )
 
 const requestTimeout = 60 * time.Second
@@ -41,6 +42,7 @@ type Config struct {
 	Telegram      *reminders.Telegram
 	OIDC          *auth.OIDCConfig
 	HomeAssistant *homeassistant.Config
+	Withings      *withings.Config
 }
 
 type Deps struct {
@@ -131,6 +133,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
 		r.Get("/api/auth/me", authHandler.Me)
+		withings.Handler{Pool: pool, Config: cfg.Withings}.Register(r)
 		settings := auth.RequireSession(reminders.Handler{Pool: pool, Bot: cfg.Telegram})
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 			r.Method(method, "/api/reminders", settings)

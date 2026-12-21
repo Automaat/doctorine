@@ -57,6 +57,25 @@ function oidcEvent(path: string, upstream: Response, cookieHeader?: string) {
 }
 
 describe('api proxy redirect and cookie passthrough', () => {
+	it('keeps Withings callback parameters out of referrers and caches', async () => {
+		const e = oidcEvent(
+			'withings/callback',
+			new Response(null, {
+				status: 303,
+				headers: {
+					location: '/settings?withings=connected',
+					'referrer-policy': 'no-referrer',
+					'cache-control': 'no-store'
+				}
+			})
+		);
+		const res = await GET(e as unknown as Parameters<typeof GET>[0]);
+		expect(res.status).toBe(303);
+		expect(res.headers.get('location')).toBe('/settings?withings=connected');
+		expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+		expect(res.headers.get('cache-control')).toBe('no-store');
+	});
+
 	it('does not follow redirects and forwards the inbound cookie header', async () => {
 		const e = oidcEvent(
 			'auth/oidc/callback',

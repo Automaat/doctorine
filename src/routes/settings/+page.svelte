@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import ReminderSettings from '$lib/ReminderSettings.svelte';
+	import WithingsSettings from '$lib/WithingsSettings.svelte';
 	import {
 		buildCreatePayload,
 		createToken,
@@ -179,4 +180,5 @@
 	</div>
 	<ReminderSettings />
 	<HomeAssistant />
+	<WithingsSettings />
 </section>

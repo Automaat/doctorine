@@ -21,6 +21,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/server"
+	"github.com/Automaat/doctorine/backend-go/internal/withings"
 )
 
 func main() {
@@ -79,14 +80,22 @@ func loadServerConfig() (server.Config, error) {
 	if err != nil {
 		return server.Config{}, err
 	}
-	return server.Config{
+	cfg := server.Config{
 		Addr:          envOr("DOCTORINE_ADDR", ":8000"),
 		CORSOrigins:   envOr("CORS_ORIGINS", "http://localhost:3001"),
 		CookieSecure:  envOr("DOCTORINE_COOKIE_SECURE", "false") == "true",
 		UploadDir:     envOr("DOCTORINE_UPLOAD_DIR", "./data/uploads"),
 		WebhookURL:    os.Getenv("DOCTORINE_WEBHOOK_URL"),
 		HomeAssistant: ha,
-	}, nil
+	}
+	withingsCfg, enabled, err := withings.Load(os.Getenv)
+	if err != nil {
+		return server.Config{}, err
+	}
+	if enabled {
+		cfg.Withings = &withingsCfg
+	}
+	return cfg, nil
 }
 
 func run() int {
