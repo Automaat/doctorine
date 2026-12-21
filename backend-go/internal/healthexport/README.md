@@ -45,8 +45,9 @@ unknown fields are rejected. An empty metric array of readings reports
 missing data. No zero values are filled in.
 
 - Use dates like `2024-01-03 00:00:00 +0100`. Offsets must match the configured
-  IANA timezone at each instant. Daily `date` is local midnight of a completed
-  day. Sleep uses `sleepStart`, `sleepEnd` and `totalSleep` on the wake date.
+  IANA timezone at each instant. Daily `date` is the first local instant of a
+  completed day, usually midnight. Sleep uses `sleepStart`, `sleepEnd` and
+  `totalSleep` on the wake date.
   Exercise minutes and energy are separate from workout sessions.
 - Individual weight uses `qty`. Each pressure record must contain both
   `systolic` and `diastolic`. Optional `start` and `end` must both equal

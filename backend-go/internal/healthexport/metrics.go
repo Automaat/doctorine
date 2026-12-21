@@ -159,9 +159,25 @@ func (p parser) instant(value string) (time.Time, bool) {
 	return local, err == nil && local.Format(dateLayout) == value && !at.After(p.now) && local.Year() >= 1900
 }
 
-func (p parser) day(value string) (time.Time, bool) {
+func (p parser) day(value string) (time.Time, time.Duration, bool) {
 	at, ok := p.instant(value)
-	return at, ok && at.Hour() == 0 && at.Minute() == 0 && at.Second() == 0 && !at.AddDate(0, 0, 1).After(p.now)
+	if !ok || at.Add(-time.Second).Day() == at.Day() {
+		return at, 0, false
+	}
+	// A clock change can skip midnight. Walk offset changes up to the
+	// first instant outside the date instead of normalizing a missing time.
+	end := at
+	for end.Day() == at.Day() {
+		h, m, s := end.Clock()
+		midnight := end.Add(time.Duration(86400-h*3600-m*60-s) * time.Second)
+		_, transition := end.ZoneBounds()
+		if transition.After(end) && transition.Before(midnight) {
+			end = transition
+		} else {
+			end = midnight
+		}
+	}
+	return at, end.Sub(at), !end.After(p.now)
 }
 
 func (p parser) point(r record) (time.Time, bool) {
@@ -199,7 +215,7 @@ func (p parser) read(spec specification, unit string, raw []byte) ([]measurement
 		s.ObservedAt = &at
 		s.SampleID = "weight:" + q.fingerprint(s.Value)
 	} else {
-		at, ok := p.day(q.Date)
+		at, duration, ok := p.day(q.Date)
 		if !ok || q.Start != "" || q.End != "" {
 			return nil, errShape
 		}
@@ -207,7 +223,7 @@ func (p parser) read(spec specification, unit string, raw []byte) ([]measurement
 			s.Value /= 4.184
 		}
 		if s.Metric == "steps" && (math.Trunc(s.Value) != s.Value || s.Value > 1e6) ||
-			s.Metric == "activity" && s.Value > at.AddDate(0, 0, 1).Sub(at).Minutes() ||
+			s.Metric == "activity" && s.Value > duration.Minutes() ||
 			s.Metric == "active_energy" && s.Value > 1e5 {
 			return nil, errShape
 		}
@@ -240,7 +256,7 @@ func (p parser) sleep(s measurements.Sample, raw []byte) ([]measurements.Sample,
 	if decode(raw, &night) != nil {
 		return nil, errShape
 	}
-	day, ok := p.day(night.Date)
+	day, _, ok := p.day(night.Date)
 	start, startOK := p.instant(night.Start)
 	end, endOK := p.instant(night.End)
 	if !ok || !startOK || !endOK || day.Format(time.DateOnly) != end.Format(time.DateOnly) ||

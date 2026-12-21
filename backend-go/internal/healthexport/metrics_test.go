@@ -58,6 +58,32 @@ func TestDailyAndIndividual(t *testing.T) {
 	}
 }
 
+func TestDayStartsAfterMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := parser{loc: loc, daily: true, now: time.Date(2024, 9, 9, 0, 0, 0, 0, loc)}
+	const start = "2024-09-08 01:00:00 -0300"
+	check := func(date, qty string, want bool) {
+		t.Helper()
+		raw := payload("apple_exercise_time", "min", `{"date":"`+date+`","qty":`+qty+`}`)
+		_, _, err := p.parse([]byte(raw), []string{"apple_exercise_time"})
+		if (err == nil) != want {
+			t.Errorf("%s minutes on %s, want accepted=%v, got %v", qty, date, want, err)
+		}
+	}
+	check(start, "1380", true)
+	check(start, "1381", false)
+	check("2024-09-08 01:01:00 -0300", "10", false)
+	check("2024-09-08 00:00:00 -0400", "10", false)
+	check("2024-09-07 00:00:00 -0400", "1440", true)
+	p.now = p.now.Add(-time.Second)
+	check(start, "10", false)
+	p.now = time.Date(2024, 9, 7, 23, 30, 0, 0, loc)
+	check("2024-09-07 00:00:00 -0400", "10", false)
+}
+
 func TestPairIdentity(t *testing.T) {
 	p := testParser(t, false)
 	other := strings.Replace(pair, "118", "119", 1)
