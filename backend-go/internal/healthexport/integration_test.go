@@ -162,6 +162,28 @@ func TestPhoneAccess(t *testing.T) {
 	f.check(t, "POST", base+"daily", expired, daily, 401)
 }
 
+func TestIndividualReplayWithinBatch(t *testing.T) {
+	f := setup(t)
+	owner, session := f.user(t)
+	token := f.issue(t, session)
+	const weight = `{"date":"2024-01-03 08:15:00 +0000","qty":78.25,"source":"fixture-source"}`
+	const pair = `{"date":"2024-01-03 08:15:00 +0000","systolic":122,"diastolic":80}`
+	batch := strings.Replace(individual, weight, weight+","+weight+","+strings.Replace(weight, "78.25", "78.5", 1), 1)
+	batch = strings.Replace(batch, pair, pair+","+pair, 1)
+	f.check(t, "POST", base+"individual", token, batch, 204)
+	f.check(t, "POST", base+"individual", token, individual, 204)
+	day := time.Date(2024, 1, 3, 0, 0, 0, 0, time.UTC)
+	store := measurements.NewStore(f.pool)
+	rows, err := store.List(t.Context(), owner, day, day)
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("want two distinct weights and one complete pressure pair, got %d components, err %v", len(rows), err)
+	}
+	history, err := store.Pressure(t.Context(), owner, day, day)
+	if err != nil || len(history.Readings) != 1 || history.Summary.Count != 1 {
+		t.Fatal("duplicate or incomplete pressure reading")
+	}
+}
+
 func TestReplayRepairAndPrecedence(t *testing.T) {
 	f := setup(t)
 	owner, session := f.user(t)

@@ -128,7 +128,11 @@ func (p parser) parse(raw []byte, allowed []string) ([]measurements.Sample, []me
 			}
 			for _, sample := range parts {
 				if seen[sample.SampleID] {
-					return nil, nil, errShape
+					// Daily IDs identify a date. Individual IDs fingerprint the entire reading.
+					if spec.daily {
+						return nil, nil, errShape
+					}
+					continue
 				}
 				seen[sample.SampleID] = true
 				samples = append(samples, sample)

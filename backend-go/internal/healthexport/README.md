@@ -53,7 +53,8 @@ missing data. No zero values are filled in.
   `systolic` and `diastolic`. Optional `start` and `end` must both equal
   `date`. The adapter fingerprints the source, instant and values together
   to identify individual readings across retries. The raw device label is
-  discarded. Two indistinguishable records cannot be separated.
+  discarded. Identical individual readings count once, including repeats
+  within a single batch. Each daily metric must have at most one total per date.
 - The [measurement store](../measurements/README.md) retains the phone source
   (`health-auto-export`, profile `personal`, priority 20). Daily selection
   uses manual entries first, then Garmin Personal or Withings (10), then the phone for
