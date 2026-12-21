@@ -51,6 +51,12 @@ func (b *batch) contains(at time.Time) bool {
 }
 
 func (b *batch) add(group, metric, definition, unit string, value float64, at time.Time, end *time.Time) {
+	// Match PostgreSQL precision before comparing against an earlier import.
+	at = at.Truncate(time.Microsecond)
+	if end != nil {
+		until := end.Truncate(time.Microsecond)
+		end = &until
+	}
 	b.samples = append(b.samples, measurements.Sample{
 		SampleID: group + "-" + metric, GroupID: group, Metric: metric, Definition: definition, Unit: unit,
 		Value: value, ObservedAt: &at, EndedAt: end, Timezone: b.cfg.zone.String(), Quality: "reported",
@@ -147,7 +153,7 @@ func (b *batch) weightGroups(rows []weighIn) map[int64]string {
 		}
 	}
 	for _, r := range rows {
-		counts[r.Timestamp]++
+		counts[r.millis()]++
 	}
 	unmatched := map[string]bool{}
 	for key := range existing {
@@ -157,13 +163,14 @@ func (b *batch) weightGroups(rows []weighIn) map[int64]string {
 	}
 	groups := map[int64]string{}
 	for _, r := range rows {
-		if counts[r.Timestamp] != 1 {
+		key := r.millis()
+		if key == 0 || counts[key] != 1 {
 			continue
 		}
-		if id, found := existing[r.Timestamp]; found {
-			groups[r.Timestamp] = id
+		if id, found := existing[key]; found {
+			groups[key] = id
 		} else if !unmatched[r.Date] {
-			groups[r.Timestamp] = rand.Text()
+			groups[key] = rand.Text()
 		}
 	}
 	return groups

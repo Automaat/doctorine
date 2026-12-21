@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
@@ -105,15 +107,22 @@ func Command(ctx context.Context, args []string, getenv func(string) string, out
 		}
 		return err
 	}
+	return client.run(ctx, pool, action, output)
+}
+
+func (c *client) run(ctx context.Context, pool *pgxpool.Pool, action string, output *json.Encoder) error {
 	warned := false
 	for {
-		if !warned && time.Until(cfg.expires) <= 7*24*time.Hour {
+		if !warned && time.Until(c.cfg.expires) <= 7*24*time.Hour {
 			if err := output.Encode("Garmin key expires within seven days or has expired"); err != nil {
 				return err
 			}
 			warned = true
 		}
-		result, err := client.sync(ctx, pool, action == "connect")
+		result, err := c.sync(ctx, pool, action == "connect")
+		if action == "run" && errors.Is(err, context.Canceled) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

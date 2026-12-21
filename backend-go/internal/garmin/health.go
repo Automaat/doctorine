@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"time"
 )
@@ -149,11 +150,20 @@ func (c *client) hrv(ctx context.Context, b *batch) error {
 type weighIn struct {
 	identity
 	Date      string  `json:"calendarDate"`
-	Timestamp int64   `json:"timestampGMT"`
+	Timestamp float64 `json:"timestampGMT"`
 	Weight    float64 `json:"weight"`
 	Fat       float64 `json:"bodyFat"`
 	Water     float64 `json:"bodyWater"`
 	BMI       float64 `json:"bmi"`
+}
+
+func (r weighIn) millis() int64 {
+	// Accept decimal and exponent forms of whole milliseconds without
+	// rounding fractional timestamps into another weigh-in.
+	if r.Timestamp <= 0 || r.Timestamp >= 1<<53 || math.Trunc(r.Timestamp) != r.Timestamp {
+		return 0
+	}
+	return int64(r.Timestamp)
 }
 
 func (c *client) weights(ctx context.Context, b *batch) error {
@@ -164,8 +174,9 @@ func (c *client) weights(ctx context.Context, b *batch) error {
 	}
 	groups := b.weightGroups(rows)
 	for _, r := range rows {
-		at := time.UnixMilli(r.Timestamp).UTC()
-		id := groups[r.Timestamp]
+		key := r.millis()
+		at := time.UnixMilli(key).UTC()
+		id := groups[key]
 		if !r.matches(c.cfg.profile, false) || id == "" || !b.contains(at) || at.In(c.cfg.zone).Format(time.DateOnly) != r.Date ||
 			r.Weight <= 0 || r.Weight >= 1000 {
 			b.skipped++

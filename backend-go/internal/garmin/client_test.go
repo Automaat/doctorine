@@ -263,3 +263,21 @@ func TestConflictingProfileStopsUnattributedWeights(t *testing.T) {
 		t.Fatal("foreign profile accepted", err)
 	}
 }
+
+func TestNumberWeightTimestamp(t *testing.T) {
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"calendarDate":"2026-03-29","timestampGMT":1774764000000.0,"weight":70},
+			{"calendarDate":"2026-03-29","timestampGMT":1.774764001E12,"weight":71},
+			{"calendarDate":"2026-03-29","timestampGMT":1774764002000.5,"weight":72}]`)
+	}))
+	c.cfg.scopes = map[string]bool{"weight": true}
+	b := newBatch(c.cfg, time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), 7, nil)
+	if err := c.collect(t.Context(), b); err != nil || len(b.samples) != 2 || b.skipped != 1 {
+		t.Fatal(b.summary(), err)
+	}
+	for i, s := range b.samples {
+		if s.ObservedAt == nil || s.ObservedAt.UnixMilli() != 1774764000000+int64(i)*1000 {
+			t.Fatal("timestamp changed")
+		}
+	}
+}

@@ -108,6 +108,9 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 			WHERE owner_id=$5 AND profile=$6`, state.enabled, state.backfill, state.next, state.revision, c.cfg.owner, c.cfg.source.Profile)
 		return err
 	})
+	if err != nil && ctx.Err() != nil {
+		return outcome{}, ctx.Err()
+	}
 	if err != nil && !errors.Is(err, errDisconnected) {
 		return outcome{}, errStorage
 	}

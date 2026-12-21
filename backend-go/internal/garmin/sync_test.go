@@ -2,8 +2,10 @@ package garmin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -142,6 +144,50 @@ func TestScheduleAndLifecycle(t *testing.T) {
 func TestDeleteDrainsSync(t *testing.T) {
 	t.Run("connect", func(t *testing.T) { checkDrain(t, true) })
 	t.Run("repair", func(t *testing.T) { checkDrain(t, false) })
+}
+
+func TestFractionalActivityReplay(t *testing.T) {
+	start := time.Now().Add(-48 * time.Hour).UnixMilli()
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `[{"activityId":91,"ownerId":77,"duration":1834.1230468,"beginTimestamp":%d}]`, start)
+	}))
+	c.cfg.scopes = map[string]bool{"activities": true}
+	pool := database(t, c)
+	for i := range 3 {
+		if i > 0 {
+			due(t, pool, c)
+		}
+		if result, err := c.sync(t.Context(), pool, i == 0); err != nil || result.failure != nil {
+			t.Fatal(result, err)
+		}
+	}
+	var count int
+	err := pool.QueryRow(t.Context(), `SELECT count(*) FROM measurement_samples WHERE owner_id=$1 AND metric='session'`, c.cfg.owner).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("expected one revision, got %d: %v", count, err)
+	}
+}
+
+func TestCancelInFlightRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stop atomic.Bool
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		if stop.Load() {
+			cancel()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	c.cfg.scopes = map[string]bool{"sleep": true}
+	pool := database(t, c)
+	if result, err := c.sync(ctx, pool, true); err != nil || result.failure != nil {
+		t.Fatal(result, err)
+	}
+	due(t, pool, c)
+	stop.Store(true)
+	if err := c.run(ctx, pool, "run", json.NewEncoder(io.Discard)); err != nil || !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatal("shutdown", err)
+	}
 }
 
 func TestDailyAndSourceHistory(t *testing.T) {
