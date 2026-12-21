@@ -32,7 +32,13 @@ const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) =
 	const upstream = await fetch(backendURL(params.path, url.search), init);
 	const body = await upstream.arrayBuffer();
 	const responseHeaders = new Headers();
-	for (const name of ['content-type', 'content-disposition', 'content-length', 'location']) {
+	for (const name of [
+		'content-type',
+		'content-disposition',
+		'content-length',
+		'location',
+		'cache-control'
+	]) {
 		const value = upstream.headers.get(name);
 		if (value) responseHeaders.set(name, value);
 	}

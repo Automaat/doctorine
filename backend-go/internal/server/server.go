@@ -26,6 +26,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 	"github.com/Automaat/doctorine/backend-go/internal/testorders"
 	"github.com/Automaat/doctorine/backend-go/internal/treatments"
+	"github.com/Automaat/doctorine/backend-go/internal/visit"
 	"github.com/Automaat/doctorine/backend-go/internal/weights"
 )
 
@@ -150,6 +151,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		overviewHandler := overview.NewHandler(pool, documentStore, logger)
 
 		r.Get("/api/overview", overviewHandler.Get)
+		r.Method(http.MethodGet, "/api/visit-summary", auth.RequireSession(visit.Handler{Pool: pool}))
 		experiments.Register(r, pool)
 		homeassistant.Register(r, pool, cfg.HomeAssistant)
 		r.Get("/api/illnesses", illnessHandler.List)
