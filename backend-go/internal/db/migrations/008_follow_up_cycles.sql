@@ -13,6 +13,11 @@ ALTER TABLE test_orders
 
 CREATE UNIQUE INDEX test_orders_successor ON test_orders(previous_id) WHERE status <> 'canceled';
 
+UPDATE test_orders AS o
+SET completed_on = e.exam_date, evidence_ids = ARRAY[e.id]
+FROM examinations AS e
+WHERE o.status = 'completed' AND o.examination_id = e.id;
+
 CREATE TABLE test_order_history (
     order_id integer NOT NULL REFERENCES test_orders(id),
     revision integer NOT NULL,
@@ -52,10 +57,13 @@ BEGIN
         SELECT id FROM test_orders WHERE status = 'completed' AND OLD.id = ANY(evidence_ids)
         ORDER BY id FOR UPDATE
     LOOP
+        -- Wait for any in-flight completion before taking the snapshot used
+        -- to decide whether the predecessor may safely reopen.
+        PERFORM id FROM test_orders WHERE previous_id = affected ORDER BY id FOR UPDATE;
         UPDATE test_orders SET
             status = CASE WHEN EXISTS (
-                SELECT 1 FROM test_orders WHERE previous_id = affected AND status = 'completed' OR
-                    (previous_id = affected AND status = 'canceled' AND date_source <> 'Evidence removed')
+                SELECT 1 FROM test_orders WHERE previous_id = affected
+                    AND (status = 'completed' OR (status = 'canceled' AND date_source <> 'Evidence removed'))
             ) THEN 'canceled' ELSE 'requested' END,
             completed_on = NULL, evidence_ids = '{}', examination_id = NULL
             WHERE id = affected;
