@@ -1,6 +1,7 @@
 package treatments
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -129,18 +130,50 @@ func (d *Details) validate() string {
 	return ""
 }
 
+// A missing field must not clear a value in the next revision.
+type nullableField[T any] struct {
+	present bool
+	value   *T
+}
+
+func (f *nullableField[T]) UnmarshalJSON(data []byte) error {
+	f.present = true
+	return json.Unmarshal(data, &f.value)
+}
+
+type eventRequest struct {
+	Name         string                `json:"name"`
+	Kind         string                `json:"kind"`
+	EffectiveOn  nullableField[string] `json:"effective_on"`
+	Instructions string                `json:"instructions"`
+	DocumentID   nullableField[int32]  `json:"document_id"`
+}
+
+func (req eventRequest) details() (Details, string) {
+	if !req.EffectiveOn.present {
+		return Details{}, "Include effective_on or set it to null for an unknown date"
+	}
+	d := Details{
+		Name: req.Name, Kind: req.Kind, EffectiveOn: req.EffectiveOn.value,
+		Instructions: req.Instructions, DocumentID: req.DocumentID.value,
+	}
+	detail := d.validate()
+	return d, detail
+}
+
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFrom(r.Context())
 	if !ok {
 		httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
 		return
 	}
-	var d Details
-	if err := httputil.DecodeJSON(r, &d); err != nil {
+	var req eventRequest
+	if err := httputil.DecodeJSON(r, &req); err != nil {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid JSON body")
 		return
 	}
-	if detail := d.validate(); detail != "" {
+	d, detail := req.details()
+	if detail != "" {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, detail)
 		return
 	}
@@ -160,7 +193,7 @@ func (h *Handler) Correct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Details
+		eventRequest
 		Revision int32 `json:"revision"`
 	}
 	if err := httputil.DecodeJSON(r, &req); err != nil {
@@ -171,11 +204,16 @@ func (h *Handler) Correct(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Current revision is required")
 		return
 	}
-	if detail := req.validate(); detail != "" {
+	if !req.DocumentID.present {
+		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Include document_id or set it to null for no document")
+		return
+	}
+	d, detail := req.details()
+	if detail != "" {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, detail)
 		return
 	}
-	event, err := h.store.Correct(r.Context(), user.ID, id, req.Revision, req.Details)
+	event, err := h.store.Correct(r.Context(), user.ID, id, req.Revision, d)
 	h.writeResult(w, event, err)
 }
 

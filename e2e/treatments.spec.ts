@@ -27,7 +27,13 @@ test('selects current events in effective order and preserves concurrent correct
 	const edits = await Promise.all(
 		['First edit', 'Second edit'].map((instructions) =>
 			request.post(correction, {
-				data: { ...initial, revision: 1, effective_on: '2024-03-16', instructions }
+				data: {
+					...initial,
+					revision: 1,
+					effective_on: '2024-03-16',
+					document_id: null,
+					instructions
+				}
 			})
 		)
 	);
@@ -44,13 +50,36 @@ test('selects current events in effective order and preserves concurrent correct
 		change,
 		corrected
 	]);
-	expect((await request.post(correction, { data: initial })).status()).toBe(422);
+	expect(
+		(await request.post(correction, { data: { ...initial, document_id: null } })).status()
+	).toBe(422);
 	expect(
 		(await request.post(path, { data: { ...initial, effective_on: '2023-02-29' } })).status()
 	).toBe(422);
 	expect(
 		(await request.post(path, { data: { ...initial, document_id: 2147483647 } })).status()
 	).toBe(422);
+});
+
+test('requires explicit null to clear a date or document in a correction', async ({ request }) => {
+	const fields = { name: initial.name, kind: initial.kind, instructions: 'Corrected text' };
+	expect((await request.post(path, { data: fields })).status()).toBe(422);
+	const event = await create(request, {});
+	const correction = `${path}/${event.id}/corrections`;
+	const edit = { ...fields, revision: event.revision };
+	const incomplete = [edit, { ...edit, effective_on: null }, { ...edit, document_id: null }];
+	const results = await Promise.all(incomplete.map((data) => request.post(correction, { data })));
+	expect(results.map((result) => result.status())).toEqual([422, 422, 422]);
+	expect(await (await request.get(`${path}/${event.id}/revisions`)).json()).toEqual([event]);
+	const cleared = await request.post(correction, {
+		data: { ...edit, effective_on: null, document_id: null }
+	});
+	expect(cleared.status()).toBe(201);
+	expect(await cleared.json()).toMatchObject({
+		revision: 2,
+		effective_on: null,
+		document_id: null
+	});
 });
 
 test('rejects anonymous access and read-only writes', async ({ playwright, request, baseURL }) => {
@@ -105,6 +134,11 @@ test('links a document without changing supplements or deleting history with the
 		document_id: document.id
 	});
 	expect(event.document_id).toBe(document.id);
+	const missingLink = await request.post(`${path}/${event.id}/corrections`, {
+		data: { ...initial, revision: event.revision }
+	});
+	expect(missingLink.status()).toBe(422);
+	expect(await (await request.get(`${path}?id=${event.id}`)).json()).toEqual([event]);
 	await page.goto('/treatments');
 	const row = page
 		.getByRole('listitem')

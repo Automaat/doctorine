@@ -58,7 +58,7 @@ user sees their own events. Record instructions as written. The timeline
 does not calculate doses or change supplement records.
 
 - `POST /api/treatment-events` accepts `name`, `kind` (`start`, `change` or
-  `stop`), `instructions`, `effective_on` (YYYY-MM-DD or null for unknown)
+  `stop`), `instructions`, a required `effective_on` (YYYY-MM-DD or null for unknown)
   and an optional `document_id`. Deleting a document clears its links and
   keeps the events.
 - `GET /api/treatment-events` returns the latest version of each event with
@@ -66,7 +66,9 @@ does not calculate doses or change supplement records.
   then ID, with unknown dates last. Repeat `id` to select events. Inclusive
   `from` and `to` bounds exclude unknown dates.
 - `POST /api/treatment-events/{id}/corrections` takes the full event fields
-  and current `revision`. It appends a version or returns 409 if that version
+  and current `revision`. Include both `effective_on` and `document_id` in every
+  correction. Send null to clear either field. Omitting either returns 422.
+  A correction appends a version or returns 409 if that version
   is stale or unavailable. `GET /api/treatment-events/{id}/revisions` returns
   all versions, oldest first.
 
