@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { invalidate, onNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import { getLocalTimeZone, today } from '@internationalized/date';
 	import { Button, PageHeader, Section } from '@smykla-skalski/sui';
 	import { source } from '../weekly/review';
 	import { composition, history, monthError, series, stamp, valueText } from './history';
@@ -10,8 +12,9 @@
 	const metric = $derived(data.selected[0]);
 	const days = $derived(history(range.days, data.selected, data.rows ?? []));
 	const covered = $derived(days.filter((day) => day.entries.length).length);
-	let selected = $derived(data.selected[0]);
-	let month = $derived(data.range.month);
+	// Reset both drafts on a filter change, but keep edits made during a refresh.
+	const loadedMonth = $derived(range.month);
+	let { month, selected } = $derived({ month: loadedMonth, selected: metric });
 	let error = $state('');
 	let monthInput: HTMLInputElement;
 	let navigation: HTMLElement;
@@ -26,11 +29,12 @@
 	});
 
 	function submit(event: SubmitEvent) {
-		error = monthError(month, range.current);
+		const params = page.url.searchParams;
+		error = monthError(month, today(getLocalTimeZone()).toString().slice(0, 7));
 		if (error) {
 			event.preventDefault();
 			monthInput.focus();
-		} else if (month === range.month && selected === metric) {
+		} else if (month === params.get('month') && selected === params.get('metric')) {
 			event.preventDefault();
 			void invalidate('app:measurements');
 		}
@@ -52,6 +56,7 @@
 		<form
 			class="flex min-w-0 flex-wrap items-end gap-2"
 			method="GET"
+			novalidate
 			onsubmit={submit}
 			data-sveltekit-keepfocus
 		>

@@ -124,6 +124,54 @@ test('retry a failed month and refresh a correction without changing filters', a
 	expect(requests).toEqual([requests[0], requests[0], requests[0]]);
 });
 
+test('keep the displayed month and accept a newly current text month after rollover', async ({
+	page
+}) => {
+	const requests: (string | null)[] = [];
+	await page.route('**/api/**', (route) => {
+		requests.push(new URL(route.request().url()).searchParams.get('from'));
+		return route.fulfill({ json: [] });
+	});
+	await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
+	await page.goto('/measurements');
+	const month = page.getByLabel('Month', { exact: true });
+	await expect(month).toHaveValue('2026-12');
+	await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
+	await page.getByRole('button', { name: 'Show history' }).press('Enter');
+	await expect(page).toHaveURL(/month=2026-12/);
+	await expect(month).toHaveValue('2026-12');
+	await month.evaluate((input: HTMLInputElement) => (input.type = 'text'));
+	await month.fill('2027-01');
+	await month.press('Enter');
+	await expect(page).toHaveURL(/month=2027-01/);
+	expect(requests).toEqual(['2026-12-01', '2026-12-01', '2027-01-01']);
+});
+
+test('keep drafts edited while a retry is pending', async ({ page }) => {
+	await page.route('**/api/**', (route) => route.fulfill({ json: [] }));
+	await page.goto('/measurements?month=2024-02&metric=weight');
+	await expect(page.getByRole('main')).toContainText('No readings for this month');
+	const submit = page.getByRole('button', { name: 'Show history' });
+	const month = page.getByLabel('Month', { exact: true });
+	const metric = page.getByRole('combobox', { name: 'Measurement' });
+	const pending = Promise.withResolvers<void>();
+	await page.route('**/api/measurements?*', async (route) => {
+		await pending.promise;
+		await route.fulfill({ json: [scale] });
+	});
+	const retry = page.waitForRequest('**/api/measurements?*');
+	await submit.press('Enter');
+	await retry;
+	await month.fill('2023-05');
+	await metric.selectOption('steps');
+	pending.resolve();
+	await expect(page.getByRole('article')).toContainText('72.5 kg');
+	await expect(month).toHaveValue('2023-05');
+	await expect(metric).toHaveValue('steps');
+	await submit.press('Enter');
+	await expect(page).toHaveURL(/metric=steps&month=2023-05/);
+});
+
 test('validate text months and retain keyboard focus across month changes', async ({ page }) => {
 	const requests: string[] = [];
 	await page.route('**/api/**', (route) => {
