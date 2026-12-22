@@ -250,6 +250,8 @@ identity_providers:
   HTTPS and set an `https://` `ORIGIN` so secure cookies are sent. Local
   dev compose keeps it `false` for plain HTTP.
 - Browser API calls route through SvelteKit `/api` proxy
+- [Health Auto Export setup and repair](backend-go/internal/healthexport/README.md)
+  uses a separate, expiring phone token for selected measurements
 - Uploaded files are not served as static assets
 - Personal app, not compliance-certified medical record software
 

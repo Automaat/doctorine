@@ -16,6 +16,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/examinations"
 	"github.com/Automaat/doctorine/backend-go/internal/experiments"
+	"github.com/Automaat/doctorine/backend-go/internal/healthexport"
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/illnesses"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
@@ -114,6 +115,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 
 	r.Post("/api/auth/login", authHandler.Login)
 	r.Post("/api/auth/logout", authHandler.Logout)
+	healthexport.Register(r, pool, store)
 
 	oidcHandler := auth.NewOIDCHandler(cfg.OIDC, authHandler)
 	r.Get("/api/auth/oidc/status", oidcHandler.Status)

@@ -7,10 +7,25 @@ function backendURL(path: string, search: string): string {
 }
 
 const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) => {
+	const phone = params.path.startsWith('health-export/');
+	// adapter-node can infer HTTPS from ORIGIN or its default even on a plain HTTP socket.
+	if (
+		phone &&
+		request.method === 'POST' &&
+		(url.protocol !== 'https:' ||
+			env.PROTOCOL_HEADER?.toLowerCase() !== 'x-forwarded-proto' ||
+			request.headers.get('x-forwarded-proto') !== 'https')
+	) {
+		return new Response('Health Auto Export requires HTTPS', { status: 403 });
+	}
 	const headers = new Headers();
 	for (const name of ['content-type', 'accept', 'cookie']) {
 		const value = request.headers.get(name);
 		if (value) headers.set(name, value);
+	}
+	if (phone) {
+		const grouping = request.headers.get('automation-aggregation');
+		if (grouping) headers.set('automation-aggregation', grouping);
 	}
 	// Browser sessions authenticate via the cookie; service integrations send a
 	// personal access token in the Authorization header. The cookie wins when
