@@ -35,23 +35,25 @@
 		plan && experimentDays(plan).map((day) => ({ ...day, entry: current.entries[day.date] }))
 	);
 	let creating = $state(false);
-	let presets = $state<Preset[]>();
+	type Catalog = { available: Preset[]; excluded: string[] };
+	let catalog = $state<Catalog>();
+	const presets = $derived(catalog?.available);
 	let habit = $state<Preset['habit']>();
 	const routine = $derived(presets?.find((p) => p.habit === habit));
 	$effect(() => {
 		if (!creating && current) return;
 		const controller = new AbortController();
-		presets = undefined;
+		catalog = undefined;
 		habit = undefined;
 		api
-			.get<Preset[]>('/api/experiments/presets', { signal: controller.signal })
+			.get<Catalog>('/api/experiments/presets', { signal: controller.signal })
 			.then((options) => {
 				if (controller.signal.aborted) return;
-				presets = options;
-				habit = options[0]?.habit;
+				catalog = options;
+				habit = options.available[0]?.habit;
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) presets = [];
+				if (!controller.signal.aborted) catalog = { available: [], excluded: [] };
 			});
 		return () => controller.abort();
 	});
@@ -154,6 +156,16 @@
 					Loading routines…
 				{/if}
 			</p>
+			{#if catalog?.excluded.length}
+				<details class="text-sm text-surface-700">
+					<summary class="cursor-pointer">Why some routines are hidden</summary>
+					<ul class="mt-2 list-disc space-y-1 pl-5">
+						{#each catalog.excluded as reason}
+							<li>{reason}</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
 			<label class="label"
 				><span>Primary outcome · 1 low to 10 high</span>
 				<select class="select" name="outcome">

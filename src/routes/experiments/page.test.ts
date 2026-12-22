@@ -15,10 +15,13 @@ it('offers only returned routines and submits the choice that matches the displa
 	const fetch = vi
 		.fn()
 		.mockResolvedValueOnce(
-			Response.json([
-				{ habit: 'wind_down', reason: 'Changes only timing.' },
-				{ habit: 'ventilation', reason: 'No monitor needed.' }
-			])
+			Response.json({
+				available: [
+					{ habit: 'wind_down', reason: 'Changes only timing.' },
+					{ habit: 'ventilation', reason: 'No monitor needed.' }
+				],
+				excluded: ['Walking is hidden because you chose seated movement.']
+			})
 		)
 		.mockResolvedValueOnce(
 			Response.json({ detail: 'Preferences changed. Reload.' }, { status: 422 })
@@ -26,6 +29,8 @@ it('offers only returned routines and submits the choice that matches the displa
 	vi.stubGlobal('fetch', fetch);
 	render(Page, { props: { data: { user: null, experiments: [] } } });
 	await screen.findByText('Changes only timing.');
+	await fireEvent.click(screen.getByText('Why some routines are hidden'));
+	screen.getByText('Walking is hidden because you chose seated movement.');
 	expect(fetch).toHaveBeenCalledWith(
 		'/api/experiments/presets',
 		expect.objectContaining({ method: 'GET' })

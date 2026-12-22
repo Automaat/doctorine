@@ -51,6 +51,10 @@ func TestExperimentPreferences(t *testing.T) {
 	if strings.Contains(after, `"habit":"walk"`) || strings.Contains(after, "alcohol") || !strings.Contains(after, "ventilation") {
 		t.Fatal("did not apply the signed-in user's preferences", after)
 	}
+	const reason = "Walking is hidden because you chose seated movement."
+	if !strings.Contains(after, reason) || !strings.Contains(call("alice", "POST", "experiments", walk, 422), reason) {
+		t.Fatal("the catalog and plan rejection must explain the same exclusion")
+	}
 	if got := call("bravo", "GET", presets+"?owner_id=1", "", 200); got != before {
 		t.Fatal("another account changed the catalog")
 	}

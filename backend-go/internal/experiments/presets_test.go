@@ -60,7 +60,8 @@ func TestPresetPreferences(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			seen := map[string]bool{}
-			for _, p := range suggestions(tc.pref) {
+			options := suggestions(tc.pref)
+			for _, p := range options.Available {
 				if seen[p.Habit] || strings.TrimSpace(p.Reason) == "" {
 					t.Errorf("duplicate or unexplained option %+v", p)
 				}
@@ -77,6 +78,11 @@ func TestPresetPreferences(t *testing.T) {
 			for _, habit := range tc.exclude {
 				if seen[habit] {
 					t.Errorf("unexpected %s", habit)
+				}
+			}
+			for _, reason := range options.Excluded {
+				if strings.TrimSpace(reason) == "" || strings.Contains(strings.ToLower(reason), "alcohol") {
+					t.Errorf("unexpected explanation: %q", reason)
 				}
 			}
 		})

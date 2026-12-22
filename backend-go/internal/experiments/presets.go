@@ -35,36 +35,51 @@ func findPreset(habit string) (preset, bool) {
 	return preset{}, false
 }
 
-func (p preset) matches(pref profile.Preferences) bool {
+func (p preset) exclusion(pref profile.Preferences) string {
 	goal := func(name string) bool {
 		return pref.Goals == nil || slices.Contains(pref.Goals, name)
 	}
-	switch p.Habit {
-	case "walk":
-		return pref.Mobility != "seated" && goal("walking")
-	case "cycle":
-		return pref.Mobility != "seated" && goal("endurance") && slices.Contains(pref.Devices, "bike")
-	case "stretch":
-		return goal("mobility")
-	case "co2":
-		return slices.Contains(pref.Devices, "co2_monitor")
-	case "yogurt":
-		return pref.Diet != "vegan" && !slices.Contains(pref.Exclusions, "dairy")
-	case "caffeine":
-		return !slices.Contains(pref.Exclusions, "caffeine")
-	case "alcohol_free":
-		return pref.Alcohol == "limit"
-	default:
-		return true
+	switch {
+	case p.Habit == "walk" && pref.Mobility == "seated":
+		return "Walking is hidden because you chose seated movement."
+	case p.Habit == "walk" && !goal("walking"):
+		return "Walking is outside your selected goals."
+	case p.Habit == "cycle" && pref.Mobility == "seated":
+		return "Cycling is hidden because you chose seated movement."
+	case p.Habit == "cycle" && !goal("endurance"):
+		return "Cycling requires an endurance goal."
+	case p.Habit == "cycle" && !slices.Contains(pref.Devices, "bike"):
+		return "Cycling requires a bicycle in your equipment list."
+	case p.Habit == "stretch" && !goal("mobility"):
+		return "Seated stretches require a mobility goal."
+	case p.Habit == "co2" && !slices.Contains(pref.Devices, "co2_monitor"):
+		return "The CO₂ check requires a monitor in your equipment list."
+	case p.Habit == "yogurt" && pref.Diet == "vegan":
+		return "Dairy yogurt is outside your vegan diet."
+	case p.Habit == "yogurt" && slices.Contains(pref.Exclusions, "dairy"):
+		return "Yogurt is hidden because you excluded dairy."
+	case p.Habit == "caffeine" && slices.Contains(pref.Exclusions, "caffeine"):
+		return "Drink timing is hidden because you excluded caffeine."
+	case p.Habit == "alcohol_free" && pref.Alcohol != "limit":
+		return "This routine requires an explicit preference to limit intake."
 	}
+	return ""
 }
 
-func suggestions(pref profile.Preferences) []preset {
-	var matches []preset
+type catalog struct {
+	Available []preset `json:"available"`
+	Excluded  []string `json:"excluded"`
+}
+
+func suggestions(pref profile.Preferences) catalog {
+	result := catalog{Excluded: []string{}}
 	for _, p := range presets {
-		if p.matches(pref) {
-			matches = append(matches, p)
+		if reason := p.exclusion(pref); reason == "" {
+			result.Available = append(result.Available, p)
+		} else if p.Habit != "alcohol_free" {
+			// Even an explanation would introduce an unwanted alcohol prompt.
+			result.Excluded = append(result.Excluded, reason)
 		}
 	}
-	return matches
+	return result
 }

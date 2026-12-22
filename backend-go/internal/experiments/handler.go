@@ -121,8 +121,8 @@ func (h handler) start(w http.ResponseWriter, r *http.Request) {
 		failure(w)
 		return
 	}
-	if !habit.matches(pref) {
-		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "This routine does not match your current preferences. Reload to see available routines.")
+	if reason := habit.exclusion(pref); reason != "" {
+		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, reason+" Reload to see available routines.")
 		return
 	}
 	var coin [1]byte

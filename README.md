@@ -167,7 +167,9 @@ fixed at creation. Use the morning option to rate yesterday’s routine
 before looking at wearable data. The diary does not load sleep scores.
 
 When you open a new plan, `GET /api/experiments/presets` returns the signed-in
-session’s available routines and a brief reason for each. Set preferences in
+session’s selectable routines in `available` with a brief reason for each.
+The `excluded` list explains hidden routines without offering them as choices.
+It omits alcohol-related explanations. Set preferences in
 **Settings → Health profile**. An unspecified goal leaves activities open.
 Choosing no goals hides goal-specific activities. Seated-only movement
 takes precedence over walking goals. Equipment routines require a listed
