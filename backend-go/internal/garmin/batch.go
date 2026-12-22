@@ -119,7 +119,7 @@ func (b *batch) changes(revision int64) []measurements.Sample {
 	var changed []measurements.Sample
 	for _, s := range b.samples {
 		old, ok := b.existing[s.SampleID]
-		if ok && old.Value == s.Value && old.Timezone == s.Timezone && old.ObservedAt.Equal(*s.ObservedAt) &&
+		if ok && old.Value == s.Value && old.Quality == s.Quality && old.Timezone == s.Timezone && old.ObservedAt.Equal(*s.ObservedAt) &&
 			((old.EndedAt == nil && s.EndedAt == nil) || (old.EndedAt != nil && s.EndedAt != nil && old.EndedAt.Equal(*s.EndedAt))) {
 			continue
 		}
@@ -254,7 +254,9 @@ func recordID(kind string, id int64) string {
 func (b *batch) summary() map[string]any {
 	counts := map[string]int{}
 	for _, sample := range b.samples {
-		counts[sample.Metric]++
+		if sample.Quality != "retracted" {
+			counts[sample.Metric]++
+		}
 	}
 	return map[string]any{
 		"days":    int(b.to.Sub(b.from).Round(24*time.Hour)/(24*time.Hour)) + 1,

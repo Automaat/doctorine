@@ -160,3 +160,9 @@ field does not discard the weigh-in. Missing or null fields produce no sample.
   and weight from that response row. Never combine different weigh-ins,
   cached fields or manual weight. Only these two samples have quality
   `derived`. Other scale samples have quality `reported`.
+- If a weight correction lacks a valid fat percentage, the worker retracts
+  the two calculations for that weigh-in. Both API views hide them while
+  retaining earlier revisions and reported percentages. A later complete
+  row restores the calculations. The worker also retracts earlier muscle
+  or bone values that conflict with a corrected weight or component.
+  Replaying a correction adds no revisions.

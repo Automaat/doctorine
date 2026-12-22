@@ -137,7 +137,7 @@ func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics
 		SELECT source_id, profile, priority, sample_id, revision, metric, definition, unit, value,
 			observed_at, ended_at, timezone, quality, room_id, group_id, session_id, local_day
 		FROM measurement_samples m JOIN measurement_sources USING (owner_id, source_id, profile)
-		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3
+		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND m.quality <> 'retracted'
 			AND ($4::text[] IS NULL OR metric = ANY($4)) AND NOT EXISTS (
 			SELECT FROM measurement_samples newer
 			WHERE (newer.owner_id, newer.source_id, newer.profile, newer.sample_id) =

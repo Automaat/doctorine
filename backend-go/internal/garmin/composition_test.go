@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -84,12 +85,17 @@ func TestScaleAssignment(t *testing.T) {
 			{"calendarDate":"2026-03-29","timestampGMT":1774764004000,"weight":80000,"bodyFat":25},
 			{"calendarDate":"2026-03-29","timestampGMT":1774764004000,"weight":79000,"boneMass":3100},
 			{"calendarDate":"2026-03-29","timestampGMT":1774764005000,"weight":80000,"boneMass":3100,"userProfileId":null},
-			{"calendarDate":"2026-03-29","timestampGMT":1774764006000,"weight":80000,"bodyFat":25,"userProfilePk":77,"userProfileId":88}
+			{"calendarDate":"2026-03-29","timestampGMT":1774764006000,"weight":80000,"bodyFat":25,"userProfilePk":77,"userProfileId":88},
+			{"calendarDate":"2026-03-29","timestampGMT":1774764007000,"weight":80000,"unassigned":null},
+			{"calendarDate":"2026-03-29","timestampGMT":1774764008000,"weight":80000,"isUnassigned":0},
+			{"calendarDate":"2026-03-29","timestampGMT":1774764009000,"weight":80000,"unassigned":"true"},
+			{"calendarDate":"2026-03-29","timestampGMT":1774764010000,"weight":22420,"unassigned":false,"muscleMass":20020,"boneMass":2400}
 		]`)
 	}))
 	c.cfg.scopes = map[string]bool{"weight": true}
 	b := newBatch(c.cfg, time.UnixMilli(1774764000000), 1, nil)
-	if err := c.collect(t.Context(), b); err != nil || b.skipped != 8 || len(b.samples) != 0 {
+	if err := c.collect(t.Context(), b); err != nil || b.skipped != 11 || len(b.samples) != 1 ||
+		b.samples[0].Metric != "weight" || b.samples[0].Value != 22.42 {
 		t.Fatal(err, b.summary())
 	}
 }
@@ -147,12 +153,20 @@ func TestScaleCompositionAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, err := c.sync(ctx, pool, true)
-	if err != nil || first.failure != nil || first.batch == nil || len(first.batch.samples) != 6 {
+	if err != nil || first.failure != nil || first.batch == nil {
 		t.Fatal(first, err)
 	}
-	group := first.batch.samples[0].GroupID
+	changes := first.batch.changes(1)
+	if len(changes) != 6 {
+		t.Fatal(changes)
+	}
+	index := slices.IndexFunc(changes, func(s measurements.Sample) bool { return s.Metric == "weight" })
+	if index < 0 {
+		t.Fatal("missing initial weight")
+	}
+	copyOfWeight := changes[index]
+	group := copyOfWeight.GroupID
 	secondary := measurements.Source{SourceID: "scale", Profile: "secondary", Priority: 20}
-	copyOfWeight := first.batch.changes(1)[0]
 	copyOfWeight.Value = 90
 	if err := measurements.NewStore(pool).Import(ctx, owner, secondary, []measurements.Sample{copyOfWeight}, nil); err != nil {
 		t.Fatal(err)
@@ -166,6 +180,65 @@ func TestScaleCompositionAPI(t *testing.T) {
 		}
 	}
 	checkScaleAPI(t, pool, c, at, group)
+}
+
+func TestScaleCorrectionWithoutFat(t *testing.T) {
+	var row atomic.Value
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `[{"calendarDate":"2026-03-29","timestampGMT":1774764000000,%s}]`, row.Load())
+	})
+	const args = "--scope weight --from 2026-03-29 --to 2026-03-29"
+	apply := func(fields string, count, revision int) {
+		t.Helper()
+		row.Store(fields)
+		runHistory(t, c, pool, args+" --apply", nil)
+		checkHistoryRows(t, pool, count, revision)
+		if out := runHistory(t, c, pool, args, nil); !strings.Contains(out, `"changes":0`) {
+			t.Fatal(out)
+		}
+	}
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: c.cfg.owner})
+	store := measurements.NewStore(pool)
+	checkViews := func(want map[string]float64) {
+		t.Helper()
+		for _, handler := range []http.HandlerFunc{store.Read, store.ReadDaily} {
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?from=2026-03-29&to=2026-03-29", http.NoBody)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			var rows []measurements.Reading
+			if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil || rec.Code != http.StatusOK {
+				t.Fatal(err, rec.Code)
+			}
+			got := map[string]float64{}
+			for _, r := range rows {
+				got[r.Metric] = r.Value
+			}
+			if len(rows) != len(want) || !maps.Equal(got, want) {
+				t.Fatalf("got %v, want %v", rows, want)
+			}
+		}
+	}
+	apply(`"weight":80000,"bodyFat":25`, 4, 1)
+	checkViews(map[string]float64{"weight": 80, "body_fat": 25, "fat_mass": 20, "fat_free_mass": 60})
+	apply(`"weight":70000,"bodyFat":null`, 7, 2)
+	checkViews(map[string]float64{"weight": 70, "body_fat": 25})
+	apply(`"weight":70000,"bodyFat":null`, 7, 2)
+	apply(`"weight":70000,"bodyFat":101`, 7, 2)
+	apply(`"weight":70000,"bodyFat":25,"muscleMass":31500,"boneMass":3000`, 11, 3)
+	checkViews(map[string]float64{
+		"weight": 70, "body_fat": 25, "fat_mass": 17.5, "fat_free_mass": 52.5, "skeletal_muscle_mass": 31.5, "bone_mass": 3,
+	})
+	apply(`"weight":31000,"bodyFat":101,"muscleMass":31500`, 15, 4)
+	checkViews(map[string]float64{"weight": 31, "body_fat": 25, "bone_mass": 3})
+	apply(`"weight":31000,"muscleMass":28000`, 17, 5)
+	checkViews(map[string]float64{"weight": 31, "body_fat": 25, "skeletal_muscle_mass": 28})
+	var retained int
+	err := pool.QueryRow(ctx, `SELECT count(*) FROM measurement_samples WHERE owner_id=$1
+		AND revision=1 AND quality='derived' AND ((metric='fat_mass' AND value=20)
+		OR (metric='fat_free_mass' AND value=60))`, c.cfg.owner).Scan(&retained)
+	if err != nil || retained != 2 {
+		t.Fatal(retained, err)
+	}
 }
 
 func checkScaleAPI(t *testing.T, pool *pgxpool.Pool, c *client, at time.Time, group string) {

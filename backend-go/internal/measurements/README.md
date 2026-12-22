@@ -15,6 +15,9 @@ provider payloads or personal names as IDs or quality labels.
   Different content at the same revision returns `ErrConflict` and rolls back
   the batch. A higher revision replaces the entire reading in both views.
   Older revisions stay in storage and cannot resurrect the previous date.
+  To withdraw a reading, submit a higher revision of that sample with
+  quality `retracted`. Both reading views omit it until a later revision
+  supplies a valid reading.
 - Supply absolute instants, an IANA timezone, the metric definition, unit and
   quality label. PostgreSQL stores instants at microsecond precision.
   The local day uses the start for sessions and the wake time for sleep.

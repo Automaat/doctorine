@@ -151,12 +151,12 @@ func (c *client) hrv(ctx context.Context, b *batch) error {
 type weighIn struct {
 	Profile      json.RawMessage `json:"userProfilePk"`
 	User         json.RawMessage `json:"userProfileId"`
-	Guest        bool            `json:"guest"`
-	IsGuest      bool            `json:"isGuest"`
+	Guest        json.RawMessage `json:"guest"`
+	IsGuest      json.RawMessage `json:"isGuest"`
 	Assigned     json.RawMessage `json:"assigned"`
 	IsAssigned   json.RawMessage `json:"isAssigned"`
-	Unassigned   bool            `json:"unassigned"`
-	IsUnassigned bool            `json:"isUnassigned"`
+	Unassigned   json.RawMessage `json:"unassigned"`
+	IsUnassigned json.RawMessage `json:"isUnassigned"`
 	Date         string          `json:"calendarDate"`
 	Timestamp    float64         `json:"timestampGMT"`
 	Weight       json.RawMessage `json:"weight"`
@@ -174,8 +174,12 @@ type weighIn struct {
 func (r weighIn) assignedTo(profile int64) bool {
 	// Account-scoped rows omit profile IDs. An explicit null is ambiguous.
 	id := strconv.FormatInt(profile, 10)
-	return !r.Guest && !r.IsGuest && !r.Unassigned && !r.IsUnassigned &&
-		(r.Assigned == nil || string(r.Assigned) == "true") && (r.IsAssigned == nil || string(r.IsAssigned) == "true") &&
+	for _, flag := range []json.RawMessage{r.Guest, r.IsGuest, r.Unassigned, r.IsUnassigned} {
+		if flag != nil && string(flag) != "false" {
+			return false
+		}
+	}
+	return (r.Assigned == nil || string(r.Assigned) == "true") && (r.IsAssigned == nil || string(r.IsAssigned) == "true") &&
 		(r.Profile == nil || string(r.Profile) == id) && (r.User == nil || string(r.User) == id)
 }
 
@@ -247,7 +251,7 @@ func (c *client) weights(ctx context.Context, b *batch) error {
 	return nil
 }
 
-func componentKg(raw, unit json.RawMessage, weight float64) (float64, bool) {
+func componentGrams(raw, unit json.RawMessage, weight float64) (int64, bool) {
 	grams, err := strconv.ParseInt(string(raw), 10, 32)
 	if err != nil || grams <= 0 {
 		return 0, false
@@ -260,13 +264,26 @@ func componentKg(raw, unit json.RawMessage, weight float64) (float64, bool) {
 	} else if string(unit) != `"g"` {
 		return 0, false
 	}
-	kg := float64(grams) / 1000
-	return kg, kg < weight
+	return grams, float64(grams)/1000 < weight
 }
 
 func percentage(raw json.RawMessage) (float64, bool) {
 	value, err := strconv.ParseFloat(string(raw), 64)
 	return value, err == nil && value >= 0 && value <= 100
+}
+
+func (b *batch) retract(id, metric string) {
+	if previous, found := b.existing[id+"-"+metric]; found {
+		previous.Quality = "retracted"
+		b.samples = append(b.samples, previous)
+	}
+}
+
+func retainedGrams(previous, weight float64) int64 {
+	if previous >= weight {
+		return 0
+	}
+	return int64(math.Round(previous * 1000))
 }
 
 func (r weighIn) addComposition(b *batch, id string, kg float64, at time.Time) {
@@ -275,6 +292,10 @@ func (r weighIn) addComposition(b *batch, id string, kg float64, at time.Time) {
 		fatKg := kg * (fat / 100)
 		b.addWithQuality(id, "fat_mass", "from_weight_and_body_fat", "kg", fatKg, at, nil, "derived")
 		b.addWithQuality(id, "fat_free_mass", "from_weight_and_body_fat", "kg", kg-fatKg, at, nil, "derived")
+	} else if old, ok := b.existing[id+"-weight"]; ok && old.Value != kg {
+		// A correction invalidates calculations based on the superseded weight.
+		b.retract(id, "fat_mass")
+		b.retract(id, "fat_free_mass")
 	}
 	if water, ok := percentage(r.Water); ok {
 		b.add(id, "body_water", "mass_fraction", "percent", water, at, nil)
@@ -282,15 +303,29 @@ func (r weighIn) addComposition(b *batch, id string, kg float64, at time.Time) {
 	if bmi, err := strconv.ParseFloat(string(r.BMI), 64); err == nil && bmi > 0 {
 		b.add(id, "bmi", "body_mass_index", "kg/m2", bmi, at, nil)
 	}
-	muscle, hasMuscle := componentKg(r.Muscle, r.MuscleUnit, kg)
-	bone, hasBone := componentKg(r.Bone, r.BoneUnit, kg)
-	if hasMuscle && hasBone && muscle+bone >= kg {
-		return
+	muscle, hasMuscle := componentGrams(r.Muscle, r.MuscleUnit, kg)
+	bone, hasBone := componentGrams(r.Bone, r.BoneUnit, kg)
+	if hasMuscle && hasBone && float64(muscle+bone)/1000 >= kg {
+		hasMuscle, hasBone = false, false
 	}
+	// A partial correction can also make a previously reported mass impossible.
+	oldMuscle := b.existing[id+"-skeletal_muscle_mass"].Value
+	oldBone := b.existing[id+"-bone_mass"].Value
+	if !hasMuscle {
+		muscle = retainedGrams(oldMuscle, kg)
+	}
+	if !hasBone {
+		bone = retainedGrams(oldBone, kg)
+	}
+	conflict := float64(muscle+bone)/1000 >= kg
 	if hasMuscle {
-		b.add(id, "skeletal_muscle_mass", "garmin_index", "kg", muscle, at, nil)
+		b.add(id, "skeletal_muscle_mass", "garmin_index", "kg", float64(muscle)/1000, at, nil)
+	} else if oldMuscle >= kg || conflict {
+		b.retract(id, "skeletal_muscle_mass")
 	}
 	if hasBone {
-		b.add(id, "bone_mass", "garmin_index", "kg", bone, at, nil)
+		b.add(id, "bone_mass", "garmin_index", "kg", float64(bone)/1000, at, nil)
+	} else if oldBone >= kg || conflict {
+		b.retract(id, "bone_mass")
 	}
 }
