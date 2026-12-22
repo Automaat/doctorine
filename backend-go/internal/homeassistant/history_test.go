@@ -17,13 +17,19 @@ import (
 
 func syntheticConfig(t *testing.T, base string, owner int) *Config {
 	t.Helper()
+	return syntheticConfigWithAutoSync(t, base, owner, "")
+}
+
+func syntheticConfigWithAutoSync(t *testing.T, base string, owner int, autoSync string) *Config {
+	t.Helper()
 	cfg, err := LoadConfig(func(key string) string {
 		return map[string]string{
-			"DOCTORINE_HA_URL":      base,
-			"DOCTORINE_HA_TOKEN":    "synthetic-only",
-			"DOCTORINE_HA_OWNER_ID": strconv.Itoa(owner),
-			"DOCTORINE_HA_TIMEZONE": "Europe/Warsaw",
-			"DOCTORINE_HA_SENSORS":  `{"east":"sensor.east","west":"sensor.west"}`,
+			"DOCTORINE_HA_URL":       base,
+			"DOCTORINE_HA_TOKEN":     "synthetic-only",
+			"DOCTORINE_HA_OWNER_ID":  strconv.Itoa(owner),
+			"DOCTORINE_HA_TIMEZONE":  "Europe/Warsaw",
+			"DOCTORINE_HA_SENSORS":   `{"east":"sensor.east","west":"sensor.west"}`,
+			"DOCTORINE_HA_AUTO_SYNC": autoSync,
 		}[key]
 	})
 	if err != nil {
