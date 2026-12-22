@@ -37,6 +37,7 @@
 				{ href: '/supplements', label: 'Supplements', icon: 'tag' },
 				{ href: '/treatments', label: 'Treatments', icon: 'editor' },
 				{ href: '/weights', label: 'Weight', icon: 'sliders' },
+				{ href: '/measurements', label: 'Measurements', short: 'Measures', icon: 'calendar' },
 				{ href: '/blood-pressure', label: 'Pressure', icon: 'gauge' },
 				{ href: '/experiments', label: 'Habits', icon: 'check' }
 			]
