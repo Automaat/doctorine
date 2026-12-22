@@ -75,7 +75,7 @@ func (s Sample) localDay() (string, error) {
 	}
 	at := s.ObservedAt
 	switch s.Metric {
-	case "weight", "steps", "hrv", "sleep", "session":
+	case "weight", "steps", "hrv", "session":
 		if s.RoomID != "" {
 			return "", ErrInvalid
 		}
@@ -93,13 +93,15 @@ func (s Sample) localDay() (string, error) {
 		if s.Definition != "body_mass" || s.Unit != "kg" || s.Value <= 0 || s.Value >= 1000 {
 			return "", ErrInvalid
 		}
-	case "sleep", "session":
+	case "session":
 		if s.EndedAt == nil {
 			return "", ErrInvalid
 		}
-		if s.Metric == "sleep" {
-			at = s.EndedAt
+	case "sleep", "sleep_score", "sleep_awake", "sleep_awakenings", "sleep_heart_rate", "sleep_respiration", "sleep_stress":
+		if s.EndedAt == nil || s.RoomID != "" {
+			return "", ErrInvalid
 		}
+		at = s.EndedAt
 	case "co2":
 		if s.RoomID == "" || s.Unit != "ppm" {
 			return "", ErrInvalid

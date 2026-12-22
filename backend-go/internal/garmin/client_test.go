@@ -187,7 +187,10 @@ func TestPreviewAndMissingFields(t *testing.T) {
 	if err := c.preview(t.Context(), json.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{`"steps":"missing"`, `"hrv":"denied"`, `"sleep":"unsupported"`, `"key_expiring":true`, `"counts":{}`} {
+	for _, part := range []string{
+		`"steps":"missing"`, `"distance":"missing"`, `"hrv":"denied"`, `"sleep":"unsupported"`,
+		`"sleep_score":"unsupported"`, `"sleep_stress":"unsupported"`, `"key_expiring":true`, `"counts":{}`,
+	} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatal(buf.String())
 		}

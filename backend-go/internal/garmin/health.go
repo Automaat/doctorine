@@ -30,6 +30,7 @@ func (id identity) conflicts(profile int64) bool {
 
 type dailySummary struct {
 	identity
+	dailyMetrics
 	Date     string `json:"calendarDate"`
 	Wellness *bool  `json:"includesWellnessData"`
 	Steps    *int32 `json:"totalSteps"`
@@ -71,16 +72,20 @@ func (c *client) daily(ctx context.Context, b *batch) error {
 		if r.Battery != nil && *r.Battery >= 5 && *r.Battery <= 100 {
 			b.add(group, "body_battery", "garmin_at_wake", "score", float64(*r.Battery), at, nil)
 		}
+		r.addDaily(b, group, at)
 	}
 	return nil
 }
 
 type night struct {
 	identity
-	ID      int64           `json:"id"`
-	Start   json.RawMessage `json:"sleepStartTimestampGMT"`
-	End     json.RawMessage `json:"sleepEndTimestampGMT"`
-	Seconds int32           `json:"sleepTimeSeconds"`
+	sleepMetrics
+	ID           int64           `json:"id"`
+	Start        json.RawMessage `json:"sleepStartTimestampGMT"`
+	End          json.RawMessage `json:"sleepEndTimestampGMT"`
+	Seconds      *int32          `json:"sleepTimeSeconds"`
+	Confirmed    *bool           `json:"sleepWindowConfirmed"`
+	Confirmation string          `json:"sleepWindowConfirmationType"`
 }
 
 // The schema specifies date-time, while the field description specifies UTC milliseconds.
@@ -105,11 +110,17 @@ func (c *client) sleep(ctx context.Context, b *batch) error {
 	for _, r := range rows {
 		start, end := sleepTime(r.Start), sleepTime(r.End)
 		if !r.matches(c.cfg.profile, true) || !unique[r.ID] || start.IsZero() || !b.contains(end) ||
-			!end.After(start) || end.Sub(start) > 24*time.Hour || r.Seconds <= 0 || time.Duration(r.Seconds)*time.Second > end.Sub(start)+time.Second {
+			!end.Truncate(time.Microsecond).After(start) || end.Sub(start) > 24*time.Hour ||
+			(r.Confirmed != nil && !*r.Confirmed) || r.Confirmation == "unconfirmed" || r.Confirmation == "off_wrist" ||
+			(r.Seconds != nil && (*r.Seconds <= 0 || time.Duration(*r.Seconds)*time.Second > end.Sub(start)+time.Second)) {
 			b.skipped++
 			continue
 		}
-		b.add(recordID("sleep", r.ID), "sleep", "total", "min", float64(r.Seconds)/60, start, &end)
+		before := len(b.samples)
+		r.addSleep(b, start, end)
+		if len(b.samples) == before {
+			b.skipped++
+		}
 	}
 	return nil
 }
