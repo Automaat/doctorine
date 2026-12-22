@@ -1,10 +1,23 @@
 # Health Auto Export from iPhone
 
-Use a private HTTPS installation of Doctorine with its public HTTPS origin
-configured. Keep the Go backend on the private network. Disable request body
-and authorization header logging at the reverse proxy. Use only a phone with
-your own Apple Health data. The export does not identify an authenticated
-Apple account. The token determines which Doctorine account receives the data.
+Use only a phone with your own Apple Health data. The export does not identify
+an authenticated Apple account. The token determines which Doctorine account
+receives the data.
+
+## Set up HTTPS
+
+- Terminate TLS at a trusted reverse proxy. Reject plain HTTP uploads at the
+  edge without redirecting them. Disable request body and authorization header
+  logging.
+- Allow only the proxy to reach the frontend. Compose binds the frontend to
+  `127.0.0.1:3001` for a proxy on the same host. Keep the Go backend private.
+- Overwrite any client-supplied `X-Forwarded-Proto` with the actual connection
+  scheme (for example, `proxy_set_header X-Forwarded-Proto $scheme;` in nginx).
+  Never append to the incoming header.
+- Once the proxy is in place, set `ORIGIN` to the public HTTPS origin and
+  `PROTOCOL_HEADER=x-forwarded-proto` on the frontend. Restart the frontend.
+  The origin alone does not establish TLS. Uploads return 403 unless the
+  configured proxy reports a single `https` value and the URL is HTTPS.
 
 ## Connect
 

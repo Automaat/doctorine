@@ -36,11 +36,12 @@ services:
     image: ghcr.io/automaat/doctorine-frontend:latest
     container_name: doctorine-frontend
     ports:
-      - '3001:3000'
+      - '127.0.0.1:3001:3000'
     environment:
       - PUBLIC_API_URL=http://backend-go:8000
       - API_PROXY_TARGET=http://backend-go:8000
       - ORIGIN=${ORIGIN:-http://localhost:3001}
+      - PROTOCOL_HEADER=${PROTOCOL_HEADER:-}
       - DOCTORINE_COOKIE_SECURE=${DOCTORINE_COOKIE_SECURE:-true}
     restart: unless-stopped
     depends_on:

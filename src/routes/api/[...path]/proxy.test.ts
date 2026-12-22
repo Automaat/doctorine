@@ -1,15 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import { env } from '$env/dynamic/private';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_PROXY_TARGET: 'http://backend.test' } }));
 
 import { GET, POST } from './+server';
 
-it('requires HTTPS for phone exports and preserves grouping and no-store', async () => {
-	const send = async (protocol: string) => {
+describe('phone export transport', () => {
+	afterEach(() => {
+		delete env.PROTOCOL_HEADER;
+	});
+
+	const send = async (protocol: string, forwarded?: string) => {
 		const url = new URL(protocol + '://frontend.test/api/health-export/daily');
 		const request = new Request(url, {
 			method: 'POST',
 			headers: {
+				...(forwarded && { 'x-forwarded-proto': forwarded }),
 				authorization: 'Bearer dhae_synthetic',
 				'automation-aggregation': 'days',
 				'content-type': 'application/json'
@@ -30,15 +36,34 @@ it('requires HTTPS for phone exports and preserves grouping and no-store', async
 		} as unknown as Parameters<typeof POST>[0]);
 		return { res, fetch };
 	};
-	const insecure = await send('http');
-	expect(insecure.res.status).toBe(403);
-	expect(insecure.fetch).not.toHaveBeenCalled();
-	const secure = await send('https');
-	expect(secure.res.headers.get('cache-control')).toBe('no-store');
-	expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
-	expect(new Headers(secure.fetch.mock.calls[0][1].headers).get('automation-aggregation')).toBe(
-		'days'
+
+	it.each([
+		['https', undefined, false],
+		['https', 'https', false],
+		['https', undefined, true],
+		['https', 'http', true],
+		['https', 'https, http', true],
+		['http', 'https', true]
+	] as const)(
+		'rejects origin %s, forwarded %s, proxy configured %s',
+		async (protocol, value, configured) => {
+			if (configured) env.PROTOCOL_HEADER = 'x-forwarded-proto';
+			const { res, fetch } = await send(protocol, value);
+			expect(res.status).toBe(403);
+			expect(fetch).not.toHaveBeenCalled();
+		}
 	);
+
+	it('preserves grouping and no-store behind the configured TLS proxy', async () => {
+		env.PROTOCOL_HEADER = 'x-forwarded-proto';
+		const secure = await send('https', 'https');
+		expect(secure.res.status).toBe(204);
+		expect(secure.res.headers.get('cache-control')).toBe('no-store');
+		expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
+		expect(new Headers(secure.fetch.mock.calls[0][1].headers).get('automation-aggregation')).toBe(
+			'days'
+		);
+	});
 });
 
 function event(opts: { cookie?: string; authHeader?: string }) {

@@ -8,7 +8,14 @@ function backendURL(path: string, search: string): string {
 
 const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) => {
 	const phone = params.path.startsWith('health-export/');
-	if (phone && url.protocol !== 'https:' && request.method === 'POST') {
+	// adapter-node can infer HTTPS from ORIGIN or its default even on a plain HTTP socket.
+	if (
+		phone &&
+		request.method === 'POST' &&
+		(url.protocol !== 'https:' ||
+			env.PROTOCOL_HEADER?.toLowerCase() !== 'x-forwarded-proto' ||
+			request.headers.get('x-forwarded-proto') !== 'https')
+	) {
 		return new Response('Health Auto Export requires HTTPS', { status: 403 });
 	}
 	const headers = new Headers();
