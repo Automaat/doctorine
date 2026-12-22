@@ -39,10 +39,15 @@ export const series = [
 
 export const scaleMetrics = ['weight', ...composition.map(([metric]) => metric)].join(',');
 
+export function monthError(month: string, current: string) {
+	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '0001-01')
+		return 'Enter a valid month in YYYY-MM format.';
+	return month > current ? 'Choose the current month or an earlier month.' : '';
+}
+
 export function monthRange(month: string | null, today: CalendarDate) {
 	const current = today.toString().slice(0, 7);
-	if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '0001-01' || month > current)
-		month = current;
+	if (!month || monthError(month, current)) month = current;
 	const first = parseDate(month + '-01');
 	const length = month === current ? today.day : first.calendar.getDaysInMonth(first);
 	const days = Array.from({ length }, (_, i) => first.add({ days: length - i - 1 }).toString());
@@ -121,7 +126,11 @@ export function valueText(row: Sample) {
 export function stamp(row: Sample) {
 	if (!row.observed_at) return 'Date only';
 	if (!row.timezone) return 'Time zone unavailable';
-	if (row.source_id === 'garmin-personal' && row.metric !== 'weight' && !row.ended_at)
+	if (
+		!row.ended_at &&
+		(row.definition === 'daily_total' ||
+			(row.source_id === 'garmin-personal' && row.metric !== 'weight'))
+	)
 		return 'Daily summary · ' + row.timezone;
 	try {
 		const format = new Intl.DateTimeFormat('en-GB', {

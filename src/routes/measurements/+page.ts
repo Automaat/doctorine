@@ -5,7 +5,8 @@ import type { PageLoad } from './$types';
 
 export const ssr = false;
 
-export const load: PageLoad = async ({ fetch, url }) => {
+export const load: PageLoad = async ({ fetch, url, depends }) => {
+	depends('app:measurements');
 	const range = monthRange(url.searchParams.get('month'), today(getLocalTimeZone()));
 	const metric = url.searchParams.get('metric');
 	const selected = series.find(([key]) => key === metric) ?? series[0];
