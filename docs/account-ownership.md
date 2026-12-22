@@ -94,3 +94,23 @@ and destinations. Keep networking disabled until this is verified.
 - Remove any operator-held integration secrets and revoke provider grants at
   the provider. Erasure does not recall received messages, external copies,
   previously downloaded files or exported reports. Clear those separately.
+
+## Optional health profile
+
+Tern 020 adds an empty table. Existing accounts have no preferences until a
+user saves them in Settings. The profile only records explicit choices.
+Conditions, treatment events and confirmed history stay in their existing
+records. The app does not infer preferences from results or device imports.
+
+- A session can read `GET /api/account/profile` and replace all answers with
+  `POST /api/account/profile` using JSON `{"id":1,"profile":{"alcohol":"abstinent","devices":[]}}`.
+  The ID must match the signed-in user. Send an empty profile object to clear
+  the row. Personal access tokens cannot read or change these settings.
+- For server-side habit filtering, call `profile.Load(ctx, pool)` with the
+  authenticated request context. No row returns a zero-value `Preferences`.
+  Propagate errors. An empty string or a null list means unspecified. An
+  empty array means the person explicitly selected none. Exclusions apply
+  independently of diet. Movement needs are self-reported constraints.
+- Account exports include `health_profiles.jsonl`. Deleting the account
+  cascades to its profile. Clearing the profile leaves medical and experiment
+  history intact.

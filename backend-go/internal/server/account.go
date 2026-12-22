@@ -162,7 +162,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"withings_connections":      "SELECT profile,last_update,incomplete,denied FROM withings_connections WHERE owner_id=$1",
 		"garmin_personal":           "SELECT profile,enabled,backfill,next_sync,revision FROM garmin_personal WHERE owner_id=$1",
 	}
-	for _, table := range []string{"illnesses", "supplements", "examinations", "examination_results", "result_definitions", "test_orders", "weight_entries", "measurement_sources", "measurement_samples", "measurement_health", "blood_pressure_entries", "home_assistant", "home_assistant_rooms"} {
+	for _, table := range []string{"health_profiles", "illnesses", "supplements", "examinations", "examination_results", "result_definitions", "test_orders", "weight_entries", "measurement_sources", "measurement_samples", "measurement_health", "blood_pressure_entries", "home_assistant", "home_assistant_rooms"} {
 		sets[table] = "SELECT * FROM " + table + " WHERE owner_id=$1"
 	}
 	for _, table := range []string{"treatment_events", "habit_experiments", "telegram_preferences", "telegram_deliveries"} {
