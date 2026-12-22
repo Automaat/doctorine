@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
@@ -55,6 +57,90 @@ func TestLocalSchedule(t *testing.T) {
 		if err != nil || !got.Equal(next) {
 			t.Fatalf("before deadline: %s, %v", got, err)
 		}
+	}
+}
+
+func TestWaitAcrossSuspend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		deadline := start.UTC().Add(24 * time.Hour)
+		waitUntil(t.Context(), deadline, func() time.Time {
+			now := time.Now()
+			if now.After(start) {
+				return now.Add(24 * time.Hour)
+			}
+			return now
+		})
+		if elapsed := time.Since(start); elapsed != time.Minute {
+			t.Fatalf("rechecked wall clock after %s", elapsed)
+		}
+	})
+}
+
+func TestAutoSyncRun(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		t.Cleanup(server.Close)
+		synctest.Test(t, func(t *testing.T) {
+			f := setup(t, server.URL)
+			f.config.autoSync = true
+			f.check(t, "POST", "/connect", `{"room_id":"east"}`, 204)
+			due := time.Date(2000, 1, 1, 10, 0, 0, 0, f.config.zone)
+			if late {
+				time.Sleep(time.Until(due.Add(65 * time.Minute)))
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan struct{})
+			run := func() {
+				defer close(done)
+				f.config.Run(ctx, f.pool, slog.New(slog.DiscardHandler))
+			}
+			check := func(at time.Time, want int32) {
+				t.Helper()
+				time.Sleep(time.Until(at))
+				synctest.Wait()
+				if calls.Load() != want {
+					t.Fatalf("at %s got %d requests, want %d", at, calls.Load(), want)
+				}
+			}
+			if late {
+				tx, err := f.pool.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Rollback(ctx)
+				if err := (handler{f.pool, f.config}).lock(ctx, tx, f.owner); err != nil {
+					t.Fatal(err)
+				}
+				go run()
+				check(due.Add(65*time.Minute+time.Second), 0)
+				if err := tx.Rollback(ctx); err != nil {
+					t.Fatal(err)
+				}
+				check(due.Add(67*time.Minute), 1)
+				check(due.Add(3*time.Hour), 1)
+			} else {
+				go run()
+				check(due.Add(-time.Second), 0)
+				check(due.Add(time.Second), 1)
+				check(due.Add(time.Hour-time.Second), 1)
+				check(due.Add(time.Hour+time.Second), 2)
+				check(due.AddDate(0, 0, 1).Add(time.Second), 3)
+			}
+			cancel()
+			synctest.Wait()
+			select {
+			case <-done:
+			default:
+				t.Fatal("scheduler ignored cancellation while waiting")
+			}
+		})
 	}
 }
 

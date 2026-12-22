@@ -321,7 +321,8 @@ and restart it. The default is `false`. This setting never connects an account.
   status in **Settings**, correct the connection or sensor configuration
   and choose **Sync history** to retry immediately. Outages longer than
   eight days can leave gaps.
-- Only one sync runs at a time. **Disconnect** waits for an active import
+- Only one sync runs at a time. If the connection is busy, the scheduler
+  checks again once after a minute. **Disconnect** waits for an active import
   and prevents further requests, including pending retries. To return to
   manual sync, set the flag to `false` and restart the backend.
 

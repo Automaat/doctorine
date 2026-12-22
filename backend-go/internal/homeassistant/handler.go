@@ -56,6 +56,11 @@ func Register(r chi.Router, pool *pgxpool.Pool, c *Config) {
 
 type action func(*http.Request, pgx.Tx, int) (any, error)
 
+func lockBusy(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
+}
+
 func (h handler) serve(fn action) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := auth.UserFrom(r.Context())
@@ -73,11 +78,10 @@ func (h handler) serve(fn action) http.HandlerFunc {
 			result, err = fn(r, tx, user.ID)
 			return err
 		})
-		var pgErr *pgconn.PgError
 		switch {
 		case errors.Is(err, errSelection):
 			httputil.WriteDetailError(w, http.StatusBadRequest, "Check the room and dates (1 to 31 days)")
-		case errors.Is(err, errDisconnected), errors.Is(err, pgx.ErrNoRows), errors.As(err, &pgErr) && pgErr.Code == "55P03":
+		case errors.Is(err, errDisconnected), errors.Is(err, pgx.ErrNoRows), lockBusy(err):
 			httputil.WriteDetailError(w, http.StatusConflict, "Connection unavailable or busy")
 		case err != nil:
 			httputil.WriteDetailError(w, http.StatusInternalServerError, "Cannot access room history")
