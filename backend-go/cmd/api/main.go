@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -160,13 +161,11 @@ func run() int {
 			return 2
 		}
 		deps.Pool = pool
+		var workers sync.WaitGroup
+		defer func() { stop(); workers.Wait() }()
+		workers.Go(func() { cfg.HomeAssistant.Run(ctx, pool, logger) })
 		if remindersEnabled {
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				bot.Run(ctx, pool, logger)
-			}()
-			defer func() { stop(); <-done }()
+			workers.Go(func() { bot.Run(ctx, pool, logger) })
 		}
 	} else {
 		logger.Warn("no DB config; DB-backed endpoints disabled")

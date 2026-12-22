@@ -123,15 +123,17 @@ func (h handler) status(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 		return nil, err
 	}
 	health, err := measurements.NewTxStore(tx).Health(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
+	s.Health = syncHealth(health)
+	return s, err
+}
+
+func syncHealth(health []measurements.Health) *measurements.Report {
 	for _, item := range health {
 		if item.SourceID == sourceID && item.Profile == profile && item.Metric == "co2" {
-			s.Health = &item.Report
+			return &item.Report
 		}
 	}
-	return s, nil
+	return nil
 }
 
 func (h handler) connect(r *http.Request, tx pgx.Tx, owner int) (any, error) {
@@ -188,7 +190,14 @@ func (h handler) sync(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 	if err := h.lock(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	now := time.Now().In(h.config.zone)
+	_, err := h.refresh(ctx, tx, time.Now)
+	return nil, err
+}
+
+// Both paths hold the connected owner's row lock until the import commits.
+func (h handler) refresh(ctx context.Context, tx pgx.Tx, clock func() time.Time) (measurements.Report, error) {
+	owner := h.config.owner
+	now := clock().In(h.config.zone)
 	samples, result := h.config.history(ctx, now)
 	store := measurements.NewTxStore(tx)
 	if len(samples) > 0 {
@@ -196,13 +205,13 @@ func (h handler) sync(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 		today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 		existing, err := store.List(ctx, owner, today.AddDate(0, 0, -8), today)
 		if err != nil {
-			return nil, err
+			return measurements.Report{}, err
 		}
 		samples = changes(samples, existing)
 	}
 	source := measurements.Source{SourceID: sourceID, Profile: profile, Priority: 1}
-	reports := []measurements.Report{{Metric: "co2", State: result, CheckedAt: time.Now()}}
-	return nil, store.Import(ctx, owner, source, samples, reports)
+	report := measurements.Report{Metric: "co2", State: result, CheckedAt: clock()}
+	return report, store.Import(ctx, owner, source, samples, []measurements.Report{report})
 }
 
 func (h handler) disconnect(r *http.Request, tx pgx.Tx, owner int) (any, error) {

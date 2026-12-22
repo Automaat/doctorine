@@ -21,6 +21,7 @@ type Config struct {
 	rooms       map[string]string
 	zone        *time.Location
 	id          string
+	autoSync    bool
 }
 
 var (
@@ -65,7 +66,10 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	if err != nil {
 		return nil, errConfig
 	}
-	return &Config{owner: owner, base: base, token: token, rooms: rooms, zone: loc, id: digest(base, tz, string(mapping))}, nil
+	return &Config{
+		owner: owner, base: base, token: token, rooms: rooms, zone: loc,
+		id: digest(base, tz, string(mapping)), autoSync: getenv("DOCTORINE_HA_AUTO_SYNC") == "true",
+	}, nil
 }
 
 func digest(fields ...string) string {

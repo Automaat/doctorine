@@ -286,7 +286,7 @@ Deleting a document keeps its digest and page on confirmed results.
 ## Home Assistant room CO₂
 
 The optional connector reads [local history](https://developers.home-assistant.io/docs/api/rest/#get-apihistoryperiodtimestamp)
-only when the configured owner chooses **Sync history** in **Settings**.
+for the connected owner. By default, only **Sync history** in **Settings** starts a refresh.
 Set all five backend variables together. Leave them empty to disable access.
 
 - `DOCTORINE_HA_OWNER_ID` is the numeric Doctorine user ID.
@@ -302,12 +302,28 @@ Set all five backend variables together. Leave them empty to disable access.
 Sign in with a browser session to manage the connection. Select the initial
 sleeping room and choose **Connect**, then **Sync history**.
 Each sync reads the preceding eight local days in daily requests with a
-32 MiB limit per response. A failed request cancels the import. Room changes apply from the
+32 MiB limit per response and a 20-second budget for the entire fetch.
+A failed request cancels the import. Room changes apply from the
 selected wake date until the next change. **Disconnect** keeps saved readings.
 **Remove imported data** also clears saved selections and sync health. Restore
 the original configuration or remove its data before changing the mapping,
 origin or zone. This keeps readings from different configurations separate.
 Token rotation leaves the mapping intact.
+
+To enable daily refresh, set `DOCTORINE_HA_AUTO_SYNC=true` on the backend
+and restart it. The default is `false`. This setting never connects an account.
+
+- The backend checks at 10:00 in `DOCTORINE_HA_TIMEZONE`, including across
+  daylight saving changes. A restart after 10:00 catches up for today only.
+  The latest manual or scheduled check since 10:00 counts for that day.
+- A failed check between 10:00 and 11:00 gets one retry an hour later.
+  Missing readings and access denials wait until the next day. Check the
+  status in **Settings**, correct the connection or sensor configuration
+  and choose **Sync history** to retry immediately. Outages longer than
+  eight days can leave gaps.
+- Only one sync runs at a time. **Disconnect** waits for an active import
+  and prevents further requests, including pending retries. To return to
+  manual sync, set the flag to `false` and restart the backend.
 
 `GET /api/home-assistant/nights?from=2026-03-24&to=2026-03-30` returns up to
 31 days inclusive. It uses sleep by wake date, preferring the highest-priority
