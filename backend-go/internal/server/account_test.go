@@ -18,6 +18,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/testorders"
 )
 
 func accountDB(t *testing.T) *pgxpool.Pool {
@@ -145,6 +146,22 @@ func TestAccountBoundaries(t *testing.T) {
 	call("alice", "DELETE", "documents/2", "", 404)
 	call("alice", "DELETE", "examinations/2", "", 404)
 	call("alice", "DELETE", "test-orders/2", "", 404)
+	for _, path := range []string{"treatment-events", "treatment-events/1/corrections"} {
+		fields := `{"name":"test","kind":"start","instructions":"test","effective_on":null,`
+		if strings.HasSuffix(path, "/corrections") {
+			fields += `"revision":1,`
+		}
+		for _, id := range []string{"2", "2147483647"} {
+			body := fields + `"document_id":` + id + "}"
+			if got := call("alice", "POST", path, body, 422); strings.TrimSpace(got) != `{"detail":"Document not found"}` {
+				t.Fatalf("%s: %s", path, got)
+			}
+		}
+	}
+	var events int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM treatment_events").Scan(&events); err != nil || events != 2 {
+		t.Fatalf("unexpected treatment history: %d, %v", events, err)
+	}
 	call("alice", "POST", "documents/2/confirm", `{"exam_date":"2026-01-03","sha256_hex":"`+strings.Repeat("a", 64)+`","results":[{"test_key":"x","name":"x","value":"1","page":1,"confirmed":true}]}`, 422)
 	if _, err := pool.Exec(t.Context(), "UPDATE treatment_events SET document_id=2 WHERE user_id=1"); err == nil {
 		t.Fatal("cross-account document link")
@@ -180,6 +197,83 @@ func TestAccountBoundaries(t *testing.T) {
 	checkArchive(t, []byte(call("bravo", "GET", "account/export", "", 200)), "bravo", "alice")
 	if got := call("bravo", "POST", "history/query", query, 200); !strings.Contains(got, `"document_id":2`) {
 		t.Fatal(got)
+	}
+}
+
+func blockedSession(t *testing.T, ctx context.Context, pool *pgxpool.Pool, blocker uint32) uint32 {
+	t.Helper()
+	for {
+		var pid uint32
+		err := pool.QueryRow(ctx, `SELECT COALESCE(max(pid),0) FROM pg_stat_activity
+			WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid))`, blocker).Scan(&pid)
+		if err != nil {
+			t.Fatalf("waiting for session blocked by %d: %v", blocker, err)
+		}
+		if pid != 0 {
+			return pid
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestAccountDeletionDuringRecurringCompletion(t *testing.T) {
+	for _, mode := range []string{"automatic", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			pool := accountDB(t)
+			dir := t.TempDir()
+			seedAccounts(t, pool, dir)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if _, err := pool.Exec(ctx, `UPDATE test_orders SET cadence_months=6,
+				requested_on='2026-01-01', requirements='[["same"]]' WHERE id=1`); err != nil {
+				t.Fatal(err)
+			}
+			// Pause the audit trigger after locking the order, before inserting its successor.
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if _, err := tx.Exec(ctx, "LOCK TABLE test_order_history IN SHARE MODE"); err != nil {
+				t.Fatal(err)
+			}
+			store := testorders.NewStore(pool)
+			completed := make(chan error, 1)
+			go func() {
+				ctx := auth.WithUser(ctx, &auth.User{ID: 1})
+				if mode == "automatic" {
+					_, err := store.CompleteMatching(ctx, 1, []string{"same"})
+					completed <- err
+					return
+				}
+				status := testorders.StatusCompleted
+				_, err := store.Update(ctx, 1, testorders.UpdateParams{Status: &status})
+				completed <- err
+			}()
+			pid := blockedSession(t, ctx, pool, tx.Conn().PgConn().PID())
+			handler, _ := New(Config{UploadDir: dir}, nil, Deps{Pool: pool})
+			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/account",
+				strings.NewReader(`{"id":1,"confirm":"DELETE alice"}`))
+			req.Header.Set("Authorization", "Bearer alice")
+			req.Header.Set("Content-Type", "application/json")
+			deleted := make(chan int, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				deleted <- w.Code
+			}()
+			blockedSession(t, ctx, pool, pid)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err, code := <-completed, <-deleted; err != nil || code != http.StatusNoContent {
+				t.Fatalf("completion: %v, deletion: %d", err, code)
+			}
+			var remaining int
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM test_orders WHERE owner_id=1").Scan(&remaining); err != nil || remaining != 0 {
+				t.Fatalf("remaining orders: %d, %v", remaining, err)
+			}
+		})
 	}
 }
 

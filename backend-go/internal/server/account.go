@@ -44,6 +44,17 @@ func (a Account) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		// Follow matching's lock order. Recurring completions need a key-share
+		// lock on the user when they insert the next cycle.
+		if _, err := tx.Exec(ctx, "SELECT id FROM examinations WHERE owner_id=$1 ORDER BY exam_date,id FOR UPDATE", user.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock('test_orders'::regclass::bigint)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT id FROM test_orders WHERE owner_id=$1 ORDER BY id FOR UPDATE", user.ID); err != nil {
+			return err
+		}
 		var admin bool
 		if err := tx.QueryRow(ctx, "SELECT is_admin FROM users WHERE id=$1 AND username=$2 FOR UPDATE", user.ID, user.Username).Scan(&admin); err != nil {
 			return err
