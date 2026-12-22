@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"math/big"
 	"strconv"
 	"time"
 )
@@ -149,12 +150,49 @@ func (c *client) hrv(ctx context.Context, b *batch) error {
 
 type weighIn struct {
 	identity
-	Date      string  `json:"calendarDate"`
-	Timestamp float64 `json:"timestampGMT"`
-	Weight    float64 `json:"weight"`
-	Fat       float64 `json:"bodyFat"`
-	Water     float64 `json:"bodyWater"`
-	BMI       float64 `json:"bmi"`
+	Date       string          `json:"calendarDate"`
+	Timestamp  float64         `json:"timestampGMT"`
+	Weight     json.RawMessage `json:"weight"`
+	Unit       json.RawMessage `json:"unit"`
+	WeightUnit json.RawMessage `json:"weightUnit"`
+	Fat        float64         `json:"bodyFat"`
+	Water      float64         `json:"bodyWater"`
+	BMI        float64         `json:"bmi"`
+}
+
+func (r weighIn) kilograms() (float64, bool) {
+	const minKg, maxKg, gramsPerKg = 10, 250, 1000
+	// Bound decimal parsing, including exponents, before exact conversion.
+	if len(r.Weight) > 64 {
+		return 0, false
+	}
+	raw := string(r.Weight)
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || value < minKg || value > maxKg*gramsPerKg {
+		return 0, false
+	}
+	// Round only once so fractional grams and equivalent legacy kg compare
+	// identically when replaying a sample.
+	mass, ok := new(big.Rat).SetString(raw)
+	if !ok {
+		return 0, false
+	}
+	unit := "kg"
+	if value >= minKg*gramsPerKg {
+		unit = "g"
+		mass.Quo(mass, big.NewRat(gramsPerKg, 1))
+	}
+	for _, hint := range []json.RawMessage{r.Unit, r.WeightUnit} {
+		var declared string
+		if hint != nil && string(hint) != "null" && (json.Unmarshal(hint, &declared) != nil || declared != unit) {
+			return 0, false
+		}
+	}
+	if mass.Cmp(big.NewRat(minKg, 1)) < 0 || mass.Cmp(big.NewRat(maxKg, 1)) > 0 {
+		return 0, false
+	}
+	kg, _ := mass.Float64()
+	return kg, true
 }
 
 func (r weighIn) millis() int64 {
@@ -177,12 +215,12 @@ func (c *client) weights(ctx context.Context, b *batch) error {
 		key := r.millis()
 		at := time.UnixMilli(key).UTC()
 		id := groups[key]
-		if !r.matches(c.cfg.profile, false) || id == "" || !b.contains(at) || at.In(c.cfg.zone).Format(time.DateOnly) != r.Date ||
-			r.Weight <= 0 || r.Weight >= 1000 {
+		kg, ok := r.kilograms()
+		if !ok || !r.matches(c.cfg.profile, false) || id == "" || !b.contains(at) || at.In(c.cfg.zone).Format(time.DateOnly) != r.Date {
 			b.skipped++
 			continue
 		}
-		b.add(id, "weight", "body_mass", "kg", r.Weight, at, nil)
+		b.add(id, "weight", "body_mass", "kg", kg, at, nil)
 		if r.Fat > 0 && r.Fat <= 100 {
 			b.add(id, "body_fat", "mass_fraction", "percent", r.Fat, at, nil)
 		}

@@ -59,6 +59,16 @@ worker using your private environment or secret manager.
    database, owner ID and profile ID. They wait for any active sync, invalidate
    pending retries and leave other sources alone.
 
+## Recover missed weigh-ins
+
+After upgrading a worker that skipped gram values, keep the same profile
+and enable the `weight` scope. The next due sync repairs the last seven
+local dates. To recover the full 30-day window, stop the worker, run
+`api garmin preview` and check the counts. Run `api garmin disconnect`,
+then `api garmin connect` and restart the worker. Disconnect retains history.
+Connecting an already enabled profile keeps its schedule. Do not use
+`delete` for repair. The worker does not recover dates outside this window.
+
 ## Data semantics
 
 - The worker verifies the display name and time zone every run and checks
@@ -74,7 +84,16 @@ worker using your private environment or secret manager.
   measured minutes excluding naps. The range limit is 31 days. Activity search
   uses 50-row pages. Training minutes are top-level session duration in seconds
   divided by 60. No route, FIT file, free text or raw payload is stored.
-- The all-weights endpoint accepts up to 364 days. Weight is in kilograms.
+- The all-weights endpoint accepts up to 364 days. The adapter accepts JSON
+  numbers up to 64 bytes long. It treats 10,000–250,000 as grams and
+  10–250 as legacy kilograms, including both endpoints. These disjoint
+  ranges are import limits. Values outside them, strings and conflicting or
+  unsupported `unit` or `weightUnit` fields skip the entire weigh-in. A null
+  unit counts as absent. Each supplied unit must match the range exactly
+  (`g` or `kg`).
+  Only body mass is converted. For example, `72500.0` becomes 72.5 kg and
+  `72500.2` becomes 72.5002 kg. Equivalent representations at the same
+  instant do not create a revision.
   [Index composition](https://www8.garmin.com/manuals/webhelp/indexscale/EN-GB/GUID-CB348359-1E39-491B-86B5-79CB12FB6A8C.html)
   includes BMI and body fat and water percentages when present. Bone and
   muscle mass units are unspecified in the API schema and are omitted.
