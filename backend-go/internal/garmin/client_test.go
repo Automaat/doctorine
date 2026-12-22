@@ -107,9 +107,9 @@ func TestPersonalReplay(t *testing.T) {
 			}
 			fmt.Fprintf(w, `[{"calendarDate":"2026-03-29","timestampGMT":1774764000000,"weight":%d,"bodyFat":19},
     {"calendarDate":"2026-03-29","timestampGMT":1774764001000,"weight":72},
-    {"calendarDate":"2026-03-29","timestampGMT":1774764002000,"guest":true,"weight":70},
-    {"calendarDate":"2026-03-29","timestampGMT":1774764003000,"userProfilePk":88,"weight":70},
-    {"calendarDate":"2026-03-29","timestampGMT":1774764004000,"weight":61},
+    {"calendarDate":"2026-03-29","timestampGMT":1774764002000,"guest":true,"weight":70000},
+    {"calendarDate":"2026-03-29","timestampGMT":1774764003000,"userProfilePk":88,"weight":70000},
+    {"calendarDate":"2026-03-29","timestampGMT":1774764004000,"weight":61000},
     {"calendarDate":"2026-03-29","timestampGMT":1774764004000,"weight":64}]`, weight)
 		case "/sleep-service/sleep/dailySleepSummariesByDate":
 			if q.Get("startDate") != "2026-02-28" || q.Get("endDate") != "2026-03-29" {
@@ -268,16 +268,84 @@ func TestNumberWeightTimestamp(t *testing.T) {
 	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[{"calendarDate":"2026-03-29","timestampGMT":1774764000000.0,"weight":70},
 			{"calendarDate":"2026-03-29","timestampGMT":1.774764001E12,"weight":71},
-			{"calendarDate":"2026-03-29","timestampGMT":1774764002000.5,"weight":72}]`)
+			{"calendarDate":"2026-03-29","timestampGMT":1774764002000.5,"weight":72000},
+			{"calendarDate":"2026-03-28","timestampGMT":1774764003000,"weight":72000}]`)
 	}))
 	c.cfg.scopes = map[string]bool{"weight": true}
 	b := newBatch(c.cfg, time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), 7, nil)
-	if err := c.collect(t.Context(), b); err != nil || len(b.samples) != 2 || b.skipped != 1 {
+	if err := c.collect(t.Context(), b); err != nil || len(b.samples) != 2 || b.skipped != 2 {
 		t.Fatal(b.summary(), err)
 	}
 	for i, s := range b.samples {
 		if s.ObservedAt == nil || s.ObservedAt.UnixMilli() != 1774764000000+int64(i)*1000 {
 			t.Fatal("timestamp changed")
 		}
+	}
+}
+
+func TestWeightAmbiguousReplacement(t *testing.T) {
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"calendarDate":"2026-03-29","timestampGMT":1774764001000,"weight":72500}]`)
+	}))
+	c.cfg.scopes = map[string]bool{"weight": true}
+	at := time.UnixMilli(1774764000000)
+	b := newBatch(c.cfg, at, 7, []measurements.Reading{{
+		Source: c.cfg.source,
+		Sample: measurements.Sample{SampleID: "old-weight", GroupID: "old", Metric: "weight", ObservedAt: &at, Value: 72.5},
+	}})
+	if err := c.collect(t.Context(), b); err != nil || len(b.samples) != 0 || b.skipped != 1 {
+		t.Fatal(b.summary(), err)
+	}
+}
+
+func TestWeightUnits(t *testing.T) {
+	for _, tc := range []struct {
+		fields string
+		want   float64
+	}{
+		{"72500", 72.5},
+		{"72500.0", 72.5},
+		{"72500." + strings.Repeat("0", 58), 72.5},
+		{"72500." + strings.Repeat("0", 59), 0},
+		{"72500.2", 72.5002},
+		{"7.25002e4", 72.5002},
+		{"72.5002", 72.5002},
+		{"10", 10},
+		{"250", 250},
+		{"10000", 10},
+		{"250000", 250},
+		{`72500,"weightUnit":"g"`, 72.5},
+		{`72.5,"unit":"kg"`, 72.5},
+		{`72500.0,"unit":null`, 72.5},
+		{`72500.0,"weightUnit":null`, 72.5},
+		{`72,"unit":null`, 72},
+		{`72,"weightUnit":null`, 72},
+		{`72,"unit":null,"weightUnit":"g"`, 0},
+		{`72,"unit":""`, 0},
+		{"0", 0},
+		{"-72500", 0},
+		{"9.99", 0},
+		{"250.01", 0},
+		{"999", 0},
+		{"1000", 0},
+		{"9999.99", 0},
+		{"250000.01", 0},
+		{"250.000000000000001", 0},
+		{"1e400", 0},
+		{"null", 0},
+		{`"72500"`, 0},
+		{`72,"unit":"lb"`, 0},
+		{`72,"weightUnit":"g"`, 0},
+		{`72500,"weightUnit":"g","unit":"kg"`, 0},
+	} {
+		t.Run(tc.fields, func(t *testing.T) {
+			var row weighIn
+			if err := json.Unmarshal([]byte(`{"weight":`+tc.fields+`}`), &row); err != nil {
+				t.Fatal(err)
+			}
+			if kg, ok := row.kilograms(); kg != tc.want || ok != (tc.want > 0) {
+				t.Fatalf("got %v, accepted %t, want %v kg", kg, ok, tc.want)
+			}
+		})
 	}
 }
