@@ -39,6 +39,7 @@ export interface TreatmentEvent {
 }
 
 export interface Supplement {
+	history: import('./supplements').Revision[];
 	id: number;
 	name: string;
 	value: string;

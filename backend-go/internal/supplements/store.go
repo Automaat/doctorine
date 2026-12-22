@@ -21,8 +21,19 @@ func NewStore(pool *pgxpool.Pool) *Store {
 
 func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, name, value_text, frequency, notes, created_at, updated_at
-		FROM supplements WHERE owner_id=$1
+		SELECT id, name, value_text, frequency, notes, created_at, updated_at,
+			COALESCE((
+				SELECT jsonb_agg(jsonb_build_object(
+					'revision', v.revision, 'effective_on', v.effective_on,
+					'recorded_at', v.recorded_at, 'action', v.action, 'plan', v.plan,
+					'result_ids', ARRAY(SELECT l.result_id FROM supplement_evidence l
+						JOIN examination_results r ON (r.owner_id,r.id)=(l.owner_id,l.result_id)
+						WHERE (l.owner_id,l.supplement_id,l.revision)=(v.owner_id,v.supplement_id,v.revision)
+						AND `+confirmedResult+` ORDER BY l.result_id)
+				) ORDER BY v.revision)
+				FROM supplement_revisions v WHERE v.owner_id=s.owner_id AND v.supplement_id=s.id
+			), '[]'::jsonb)
+		FROM supplements s WHERE owner_id=$1
 		ORDER BY name, created_at DESC
 	`, auth.OwnerID(ctx))
 	if err != nil {
@@ -42,12 +53,26 @@ func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 }
 
 func (s *Store) Create(ctx context.Context, params CreateParams) (Supplement, error) {
-	row := s.pool.QueryRow(ctx, `
+	var item Supplement
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
 		INSERT INTO supplements (name, value_text, frequency, notes, owner_id)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, name, value_text, frequency, notes, created_at, updated_at
+		RETURNING id, name, value_text, frequency, notes, created_at, updated_at, '[]'::jsonb
 	`, params.Name, params.Value, params.Frequency, params.Notes, auth.OwnerID(ctx))
-	return scanSupplement(row)
+		var err error
+		item, err = scanSupplement(row)
+		if err != nil || params.Start == nil {
+			return err
+		}
+		v, err := insertRevision(ctx, tx, item.ID, 1, *params.Start)
+		if err != nil {
+			return err
+		}
+		item.History = append(item.History, v)
+		return nil
+	})
+	return item, err
 }
 
 func scanSupplement(row pgx.Row) (Supplement, error) {
@@ -62,6 +87,7 @@ func scanSupplement(row pgx.Row) (Supplement, error) {
 		&item.Notes,
 		&createdAt,
 		&updatedAt,
+		&item.History,
 	); err != nil {
 		return Supplement{}, fmt.Errorf("scan supplement: %w", err)
 	}
