@@ -127,12 +127,12 @@ func TestCompletionAndStop(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	p := setup{Habit: "reading", Outcome: "energy", Threshold: 0.1}
-	if !p.valid() {
+	if !p.validRating() {
 		t.Fatal("valid plan")
 	}
 	for _, threshold := range []float64{-1, 0, 0.01, 9.1} {
 		p.Threshold = threshold
-		if p.valid() {
+		if p.validRating() {
 			t.Errorf("accepted threshold %g", threshold)
 		}
 	}

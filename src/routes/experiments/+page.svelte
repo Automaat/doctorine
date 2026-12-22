@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { api, ApiError } from '$lib/apiClient';
 	import { page } from '$app/state';
-	import { dayOfPlan, experimentDays, habits, outcomes, type Experiment } from '$lib/experiments';
+	import {
+		dayOfPlan,
+		experimentDays,
+		habits,
+		outcomes,
+		type Experiment,
+		type Preset
+	} from '$lib/experiments';
 	import { Plus } from 'lucide-svelte';
 	import CheckIn from './CheckIn.svelte';
 	import Results from './Results.svelte';
@@ -28,6 +35,26 @@
 		plan && experimentDays(plan).map((day) => ({ ...day, entry: current.entries[day.date] }))
 	);
 	let creating = $state(false);
+	let presets = $state<Preset[]>();
+	let habit = $state<Preset['habit']>();
+	const routine = $derived(presets?.find((p) => p.habit === habit));
+	$effect(() => {
+		if (!creating && current) return;
+		const controller = new AbortController();
+		presets = undefined;
+		habit = undefined;
+		api
+			.get<Preset[]>('/api/experiments/presets', { signal: controller.signal })
+			.then((options) => {
+				if (controller.signal.aborted) return;
+				presets = options;
+				habit = options[0]?.habit;
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) presets = [];
+			});
+		return () => controller.abort();
+	});
 	let saving = $state(false);
 	let stopping = $state(false);
 	let error = $state('');
@@ -65,10 +92,11 @@
 
 	function start(event: SubmitEvent) {
 		event.preventDefault();
+		if (!routine) return;
 		const form = new FormData(event.currentTarget as HTMLFormElement);
 		void save(
 			{
-				habit: form.get('habit'),
+				habit: routine.habit,
 				outcome: form.get('outcome'),
 				threshold: Number(form.get('threshold')),
 				previous_day: previous,
@@ -101,14 +129,31 @@
 			<h2 class="section-title">Plan four weeks</h2>
 			<p>
 				Compare your usual routine (A) with one change (B). We’ll randomly assign ABBA or BAAB, one
-				week at a time. Leave medication changes out of this experiment.
+				week at a time. Leave medication and supplement doses out of the experiment.
 			</p>
 			<label class="label"
 				><span>Routine B</span>
-				<select class="select" name="habit">
-					{#each Object.entries(habits) as [key, label]}<option value={key}>{label}</option>{/each}
+				<select
+					class="select"
+					name="habit"
+					bind:value={habit}
+					disabled={!presets?.length}
+					aria-describedby="routine-reason"
+				>
+					{#each presets ?? [] as option}
+						<option value={option.habit}>{habits[option.habit]}</option>
+					{/each}
 				</select>
 			</label>
+			<p id="routine-reason" class="text-sm text-surface-700" aria-live="polite">
+				{#if routine}
+					{routine.reason}
+				{:else if presets}
+					Cannot load routines. Reload to try again.
+				{:else}
+					Loading routines…
+				{/if}
+			</p>
 			<label class="label"
 				><span>Primary outcome · 1 low to 10 high</span>
 				<select class="select" name="outcome">
@@ -138,8 +183,10 @@
 				<span class="break-all">{timeZone}</span>.
 			</p>
 			<div class="flex gap-2">
-				<button class="btn min-h-11 preset-filled-primary-500" type="submit" disabled={saving}
-					>Start experiment</button
+				<button
+					class="btn min-h-11 preset-filled-primary-500"
+					type="submit"
+					disabled={saving || !routine}>Start experiment</button
 				>
 				{#if current}<button
 						class="btn"

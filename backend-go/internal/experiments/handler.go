@@ -14,6 +14,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
+	"github.com/Automaat/doctorine/backend-go/internal/profile"
 )
 
 type handler struct {
@@ -23,7 +24,9 @@ type handler struct {
 func Register(r chi.Router, pool *pgxpool.Pool) {
 	h := handler{pool}
 	r.Get("/api/experiments", h.list)
-	r.Post("/api/experiments", h.start)
+	// Both the choices and the result of trying a choice reveal private preferences.
+	r.With(auth.RequireSession).Get("/api/experiments/presets", h.presets)
+	r.With(auth.RequireSession).Post("/api/experiments", h.start)
 	r.Post("/api/experiments/{id}", h.update)
 }
 
@@ -81,19 +84,45 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, reports)
 }
 
+func (h handler) presets(w http.ResponseWriter, r *http.Request) {
+	if _, ok := owner(w, r); !ok {
+		return
+	}
+	pref, err := profile.Load(r.Context(), h.pool)
+	if err != nil {
+		failure(w)
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, suggestions(pref))
+}
+
 func (h handler) start(w http.ResponseWriter, r *http.Request) {
 	user, ok := owner(w, r)
 	if !ok {
 		return
 	}
 	var req setup
-	if httputil.DecodeJSON(r, &req) != nil || !req.valid() || req.TimeZone == "" || req.TimeZone == "Local" || len(req.TimeZone) > 100 {
+	if httputil.DecodeJSON(r, &req) != nil || !req.validRating() || req.TimeZone == "" || req.TimeZone == "Local" || len(req.TimeZone) > 100 {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Select a habit, outcome, threshold and time zone")
+		return
+	}
+	habit, ok := findPreset(req.Habit)
+	if !ok {
+		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Select a listed routine")
 		return
 	}
 	today, err := localDate(time.Now(), req.TimeZone)
 	if err != nil {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Unknown time zone")
+		return
+	}
+	pref, err := profile.Load(r.Context(), h.pool)
+	if err != nil {
+		failure(w)
+		return
+	}
+	if !habit.matches(pref) {
+		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "This routine does not match your current preferences. Reload to see available routines.")
 		return
 	}
 	var coin [1]byte

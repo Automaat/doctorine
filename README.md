@@ -166,6 +166,20 @@ time zone. The order, primary 1–10 rating and minimum improvement are
 fixed at creation. Use the morning option to rate yesterday’s routine
 before looking at wearable data. The diary does not load sleep scores.
 
+When you open a new plan, `GET /api/experiments/presets` returns the signed-in
+session’s available routines and a brief reason for each. Set preferences in
+**Settings → Health profile**. An unspecified goal leaves activities open.
+Choosing no goals hides goal-specific activities. Seated-only movement
+takes precedence over walking goals. Equipment routines require a listed
+device. Food exclusions apply alongside the selected diet. The alcohol-free
+drink option appears only for people who explicitly limit alcohol.
+
+`POST /api/experiments` checks the current profile again and returns 422 for
+unavailable routines. Both listing presets and starting a plan require a
+session because either response can reveal private preferences. Profile read
+errors block suggestions and new plans. Existing plans, diary entries and
+decisions remain available independently.
+
 The authenticated `GET /api/experiments` returns the current user’s reports,
 newest first. The shared `Experiment` type in `src/lib/experiments.ts` defines
 the response. Entries are keyed by routine date, including next-morning
