@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Field, FormError, Plate } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
 
@@ -89,134 +90,129 @@
 	}
 </script>
 
-<section
-	class="space-y-4 rounded-md border border-surface-200 bg-white p-4"
-	aria-label="Health Auto Export"
->
-	<h2 class="font-semibold">Health Auto Export</h2>
-	{#if settings}
-		{#if !origin.startsWith('https://')}
-			<p role="alert">Open Doctorine over HTTPS to create a token or send health data.</p>
-		{/if}
-		<p class="text-sm text-surface-700">
-			Connect Apple Health using a write-only token. Choose only the metrics you want to send.
-		</p>
-		{#if settings.expires_at}
-			<p class="text-sm">
-				{settings.active
-					? 'Token expires ' + new Date(settings.expires_at).toLocaleString()
-					: 'Token expired or revoked'} · Last phone sync {settings.last_sync
-					? new Date(settings.last_sync).toLocaleString()
-					: 'never'}
+<Plate title="Health Auto Export" aria-label="Health Auto Export"
+	><div class="space-y-4">
+		{#if settings}
+			{#if !origin.startsWith('https://')}
+				<p role="alert">Open Doctorine over HTTPS to create a token or send health data.</p>
+			{/if}
+			<p class="text-sm text-secondary">
+				Connect Apple Health using a write-only token. Choose only the metrics you want to send.
 			</p>
-		{/if}
-		<form
-			class="space-y-3"
-			onsubmit={(e) => {
-				e.preventDefault();
-				change('issue');
-			}}
-		>
-			<fieldset class="grid gap-2 sm:grid-cols-2" disabled={busy}>
-				<legend class="mb-2 text-sm font-semibold">Allowed metrics</legend>
-				{#each options as [key, label] (key)}
-					<label class="flex items-center gap-2 text-sm"
-						><input type="checkbox" value={key} bind:group={selected} />{label}</label
-					>
-				{/each}
-			</fieldset>
-			<label class="label"
-				><span>IANA timezone</span>
-				<input
-					class="input"
+			{#if settings.expires_at}
+				<p class="text-sm">
+					{settings.active
+						? 'Token expires ' + new Date(settings.expires_at).toLocaleString()
+						: 'Token expired or revoked'} · Last phone sync {settings.last_sync
+						? new Date(settings.last_sync).toLocaleString()
+						: 'never'}
+				</p>
+			{/if}
+			<form
+				class="space-y-3"
+				onsubmit={(e) => {
+					e.preventDefault();
+					change('issue');
+				}}
+			>
+				<fieldset class="grid gap-2 sm:grid-cols-2" disabled={busy}>
+					<legend class="mb-2 text-sm font-semibold">Allowed metrics</legend>
+					{#each options as [key, label] (key)}
+						<label class="flex items-center gap-2 text-sm"
+							><input
+								class="group-check"
+								type="checkbox"
+								value={key}
+								bind:group={selected}
+							/>{label}</label
+						>
+					{/each}
+				</fieldset>
+				<Field
+					label="IANA timezone"
 					required
-					maxlength="100"
+					maxlength={100}
 					bind:value={zone}
 					readonly={!!settings.expires_at}
 				/>
-			</label>
-			<button
-				class="btn preset-filled-primary-500"
-				disabled={busy || !selected.length || !origin.startsWith('https://')}
-			>
-				{settings.active ? 'Replace phone token' : 'Create phone token'} (90 days)
-			</button>
-			{#if settings.active}
-				<p class="text-sm">
-					Replacing the token stops the old one immediately. Update both automations after any
-					change.
-				</p>
-			{/if}
-		</form>
-		{#if token}
-			<div class="space-y-2 rounded-md bg-surface-100 p-3">
-				<label class="label"
-					><span>Authorization header · copy now, shown once</span>
-					<input
-						class="input font-mono"
+				<Button
+					disabled={busy || !selected.length || !origin.startsWith('https://')}
+					type="submit"
+					tone="signal"
+				>
+					{settings.active ? 'Replace phone token' : 'Create phone token'} (90 days)
+				</Button>
+				{#if settings.active}
+					<p class="text-sm">
+						Replacing the token stops the old one immediately. Update both automations after any
+						change.
+					</p>
+				{/if}
+			</form>
+			{#if token}
+				<div class="space-y-2 rounded-md bg-inset p-3">
+					<Field
+						label="Authorization header · copy now, shown once"
 						readonly
 						value={'Bearer ' + token}
 						onfocus={(e) => e.currentTarget.select()}
 					/>
-				</label>
-				<button class="btn preset-tonal" onclick={() => (token = '')}>Hide token</button>
-			</div>
-		{/if}
-		<details class="space-y-2 text-sm" open={!!token}>
-			<summary class="cursor-pointer font-semibold">Set up and retry phone sync</summary>
-			<p>
-				Use Health Auto Export → REST API → Health Metrics → JSON v2. Use HTTPS and set
-				Authorization to the copied value. Send only enabled metrics. Set Date Range to Yesterday.
-			</p>
-			<p>Steps, energy, exercise and sleep · Summarize Data on, group by day.</p>
-			<code class="break-all">{origin}{base}/daily</code>
-			<p>Weight and blood pressure · Summarize Data off, use a separate automation.</p>
-			<code class="break-all">{origin}{base}/individual</code>
-			<p>
-				iOS can delay background runs. Unlock your iPhone and run the automation manually for missed
-				dates. Repeated readings are safe to send.
-			</p>
-		</details>
-		{#if settings.expires_at}
-			<details class="space-y-2 text-sm">
-				<summary class="cursor-pointer font-semibold">Repair daily totals</summary>
+					<Button onclick={() => (token = '')}>Hide token</Button>
+				</div>
+			{/if}
+			<details class="space-y-2 text-sm" open={!!token}>
+				<summary class="cursor-pointer font-semibold">Set up and retry phone sync</summary>
 				<p>
-					Choose a Health Auto Export JSON file containing only completed daily summaries. This
-					replaces matching days for the included metrics. Check the file before importing.
+					Use Health Auto Export → REST API → Health Metrics → JSON v2. Use HTTPS and set
+					Authorization to the copied value. Send only enabled metrics. Set Date Range to Yesterday.
 				</p>
-				<input
-					class="input"
-					aria-label="Daily JSON file"
-					type="file"
-					accept=".json,application/json"
-					bind:files
-				/>
-				<button
-					class="btn preset-tonal"
-					disabled={busy || !files?.length || !origin.startsWith('https://')}
-					onclick={() => change('repair')}>Import daily corrections</button
-				>
+				<p>Steps, energy, exercise and sleep · Summarize Data on, group by day.</p>
+				<code class="break-all">{origin}{base}/daily</code>
+				<p>Weight and blood pressure · Summarize Data off, use a separate automation.</p>
+				<code class="break-all">{origin}{base}/individual</code>
+				<p>
+					iOS can delay background runs. Unlock your iPhone and run the automation manually for
+					missed dates. Repeated readings are safe to send.
+				</p>
 			</details>
-			<div class="flex flex-wrap gap-2">
-				{#if settings.active}
-					<button class="btn preset-tonal" disabled={busy} onclick={() => change('token')}
-						>Revoke phone token</button
+			{#if settings.expires_at}
+				<details class="space-y-2 text-sm">
+					<summary class="cursor-pointer font-semibold">Repair daily totals</summary>
+					<p>
+						Choose a Health Auto Export JSON file containing only completed daily summaries. This
+						replaces matching days for the included metrics. Check the file before importing.
+					</p>
+					<input
+						class="native-field"
+						aria-label="Daily JSON file"
+						type="file"
+						accept=".json,application/json"
+						bind:files
+					/>
+					<Button
+						disabled={busy || !files?.length || !origin.startsWith('https://')}
+						onclick={() => change('repair')}>Import daily corrections</Button
 					>
-				{/if}
-				{#if deleting}
-					<p>Delete all phone imports, sync history and the token? This cannot be undone.</p>
-					<button class="btn preset-tonal-error" disabled={busy} onclick={() => change('settings')}
-						>Confirm deletion</button
-					>
-					<button class="btn preset-tonal" onclick={() => (deleting = false)}>Cancel</button>
-				{:else}
-					<button class="btn preset-tonal-error" disabled={busy} onclick={() => (deleting = true)}
-						>Delete phone source</button
-					>
-				{/if}
-			</div>
+				</details>
+				<div class="flex flex-wrap gap-2">
+					{#if settings.active}
+						<Button disabled={busy} onclick={() => change('token')}>Revoke phone token</Button>
+					{/if}
+					{#if deleting}
+						<p>Delete all phone imports, sync history and the token? This cannot be undone.</p>
+						<Button disabled={busy} onclick={() => change('settings')} tone="stop-quiet"
+							>Confirm deletion</Button
+						>
+						<Button onclick={() => (deleting = false)}>Cancel</Button>
+					{:else}
+						<Button disabled={busy} onclick={() => (deleting = true)} tone="stop-quiet"
+							>Delete phone source</Button
+						>
+					{/if}
+				</div>
+			{/if}
 		{/if}
-	{/if}
-	{#if error}<p role="alert" class="text-sm text-error-700">{error}</p>{/if}
-	{#if message}<p role="status" class="text-sm">{message}</p>{/if}
-</section>
+		{#if error}<FormError message={error} />{/if}
+		{#if message}<p role="status" class="text-sm">{message}</p>{/if}
+	</div></Plate
+>

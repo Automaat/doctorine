@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, FormError, PageHeader, Section } from '@smykla-skalski/sui';
 	import { api, ApiError } from '$lib/apiClient';
 
 	type Result = {
@@ -71,92 +72,86 @@
 <svelte:head><title>History · Doctorine</title></svelte:head>
 
 <div class="max-w-3xl space-y-5 text-sm wrap-anywhere">
-	<header class="space-y-2">
-		<h1 class="page-title">Ask about your history</h1>
-		<p>
-			Answers come from saved records on your Doctorine server. No external model is used. This tool
-			cannot diagnose, recommend treatment or doses, or make emergency decisions.
-		</p>
-	</header>
+	<PageHeader
+		title="Ask about your history"
+		description="Answers come from saved records on your Doctorine server. No external model is used. This tool cannot diagnose, recommend treatment or doses, or make emergency decisions."
+	/>
 
-	<fieldset disabled={busy} class="dashboard-panel min-w-0 space-y-4">
+	<fieldset disabled={busy} class="panel min-w-0 space-y-4">
 		<legend class="sr-only">Choose a history question</legend>
 		<div class="flex flex-wrap gap-2">
-			<button class="btn min-h-11 preset-tonal-primary" onclick={() => ask('tests')}
-				>Choose a test</button
-			>
-			<button
-				class="btn min-h-11 preset-tonal-primary whitespace-normal"
-				onclick={() => ask('events')}
-			>
-				What treatment events were recorded recently?
-			</button>
+			<Button onclick={() => ask('tests')}>Choose a test</Button>
+			<Button onclick={() => ask('events')}>What treatment events were recorded recently?</Button>
 		</div>
 		{#if keys.length}
-			<label class="label">
+			<label class="field-label">
 				<span>Confirmed test</span>
-				<select class="select w-full" bind:value={testKey} onchange={() => (answer = undefined)}>
+				<select
+					class="native-field w-full"
+					bind:value={testKey}
+					onchange={() => (answer = undefined)}
+				>
 					{#each keys as key}
 						<option value={key}>{key}</option>
 					{/each}
 				</select>
 			</label>
 			<div class="flex flex-wrap gap-2">
-				<button
-					class="btn min-h-11 preset-filled-primary whitespace-normal"
-					onclick={() => ask('latest')}>What was my latest result?</button
-				>
-				<button
-					class="btn min-h-11 preset-filled-primary whitespace-normal"
-					onclick={() => ask('trend')}>How did the last two results compare?</button
+				<Button onclick={() => ask('latest')} tone="signal">What was my latest result?</Button>
+				<Button onclick={() => ask('trend')} tone="signal"
+					>How did the last two results compare?</Button
 				>
 			</div>
 		{/if}
 	</fieldset>
 
-	{#if error}<p role="alert">{error}</p>{/if}
+	{#if error}<FormError message={error} />{/if}
 	<div aria-live="polite">
 		{#if busy}
 			<p>Checking records…</p>
 		{:else if answer}
-			<section class="dashboard-panel space-y-3">
-				<h2 class="section-title">{heading}</h2>
-				<p>{answer.message}</p>
-				{#each answer.results ?? [] as result}
-					<article class="space-y-1 rounded-md bg-surface-50 p-3">
-						<p class="font-semibold tabular-nums">
-							{result.date} ·
-							{#if result.number !== undefined}
-								{result.prefix}{result.number}
-							{:else}
-								<bdi>{result.text || 'Value missing'}</bdi>
+			<Section title={heading}
+				><div class="space-y-3">
+					<p>{answer.message}</p>
+					{#each answer.results ?? [] as result}
+						<article class="space-y-1 rounded-md bg-canvas p-3">
+							<p class="font-semibold tabular-nums">
+								{result.date} ·
+								{#if result.number !== undefined}
+									{result.prefix}{result.number}
+								{:else}
+									<bdi>{result.text || 'Value missing'}</bdi>
+								{/if}
+								<bdi>{result.unit}</bdi>
+							</p>
+							{#if result.number !== undefined && result.text}
+								<p>Recorded text: <bdi>{result.text}</bdi></p>
 							{/if}
-							<bdi>{result.unit}</bdi>
-						</p>
-						{#if result.number !== undefined && result.text}
-							<p>Recorded text: <bdi>{result.text}</bdi></p>
-						{/if}
-						<p>
-							Exam #{result.exam_id} · Result #{result.id}
-							{#if result.page}
-								· {result.document_id ? `Document #${result.document_id}` : 'Document unavailable'},
-								page {result.page}
-							{:else}
-								· No source page recorded
-							{/if}
-						</p>
-					</article>
-				{/each}
-				{#each answer.events ?? [] as event}
-					<article class="space-y-1 rounded-md bg-surface-50 p-3">
-						<p class="font-semibold">
-							{event.effective_on ?? 'Effective date unknown'} · {event.kind} ·
-							<bdi>{event.name}</bdi>
-						</p>
-						<p>Event #{event.id} · Revision {event.revision} · Recorded {event.recorded_on} UTC</p>
-					</article>
-				{/each}
-			</section>
+							<p>
+								Exam #{result.exam_id} · Result #{result.id}
+								{#if result.page}
+									· {result.document_id
+										? `Document #${result.document_id}`
+										: 'Document unavailable'}, page {result.page}
+								{:else}
+									· No source page recorded
+								{/if}
+							</p>
+						</article>
+					{/each}
+					{#each answer.events ?? [] as event}
+						<article class="space-y-1 rounded-md bg-canvas p-3">
+							<p class="font-semibold">
+								{event.effective_on ?? 'Effective date unknown'} · {event.kind} ·
+								<bdi>{event.name}</bdi>
+							</p>
+							<p>
+								Event #{event.id} · Revision {event.revision} · Recorded {event.recorded_on} UTC
+							</p>
+						</article>
+					{/each}
+				</div></Section
+			>
 		{/if}
 	</div>
 </div>

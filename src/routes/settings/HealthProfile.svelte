@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Link, Section } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
 
@@ -125,61 +126,59 @@
 	}
 </script>
 
-<section class="card space-y-4 p-5">
-	<h2 class="h4">Health profile</h2>
-	<p class="text-sm text-surface-700">
-		These optional preferences describe which habits fit your routine. Leave an answer unspecified
-		if you are unsure. Manage <a class="underline" href="/illnesses">conditions</a>,
-		<a class="underline" href="/treatments">treatments</a> and
-		<a class="underline" href="/history">confirmed history</a> separately.
-	</p>
-	{#if profile}
-		<form
-			autocomplete="off"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void save();
-			}}
-		>
-			<fieldset disabled={saving} class="min-w-0 space-y-5" onchange={() => (message = '')}>
-				<div class="grid gap-4 sm:grid-cols-2">
-					{#each fields as field}
-						<label class="label min-w-0">
-							<span class="text-sm font-semibold">{choices[field][0]}</span>
-							<select class="select w-full" bind:value={profile[field]}>
-								<option value="">Not specified</option>
-								{#each Object.entries(choices[field][1]) as [value, label]}
-									<option {value}>{label}</option>
+<Section title="Health profile"
+	><div class="space-y-4">
+		<p class="text-sm text-secondary">
+			These optional preferences describe which habits fit your routine. Leave an answer unspecified
+			if you are unsure. Manage <Link href="/illnesses">conditions</Link>,
+			<Link href="/treatments">treatments</Link> and
+			<Link href="/history">confirmed history</Link> separately.
+		</p>
+		{#if profile}
+			<form
+				autocomplete="off"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<fieldset disabled={saving} class="min-w-0 space-y-5" onchange={() => (message = '')}>
+					<div class="grid gap-4 sm:grid-cols-2">
+						{#each fields as field}
+							<label class="field-label min-w-0">
+								<span class="text-sm font-semibold">{choices[field][0]}</span>
+								<select class="native-field w-full" bind:value={profile[field]}>
+									<option value="">Not specified</option>
+									{#each Object.entries(choices[field][1]) as [value, label]}
+										<option {value}>{label}</option>
+									{/each}
+								</select>
+							</label>
+						{/each}
+					</div>
+					{#each lists as group}
+						<fieldset class="min-w-0">
+							<legend class="text-sm font-semibold">{groups[group][0]}</legend>
+							<div class="mt-2 flex flex-wrap gap-2">
+								{#each [['unknown', 'Not specified'], ['none', 'None'], ...Object.entries(groups[group][1])] as [value, label]}
+									<Button
+										type="button"
+										aria-pressed={pressed(profile[group], value)}
+										onclick={() => toggle(group, value)}
+										tone={pressed(profile[group], value) ? 'signal' : 'default'}>{label}</Button
+									>
 								{/each}
-							</select>
-						</label>
+							</div>
+						</fieldset>
 					{/each}
-				</div>
-				{#each lists as group}
-					<fieldset class="min-w-0">
-						<legend class="text-sm font-semibold">{groups[group][0]}</legend>
-						<div class="mt-2 flex flex-wrap gap-2">
-							{#each [['unknown', 'Not specified'], ['none', 'None'], ...Object.entries(groups[group][1])] as [value, label]}
-								<button
-									type="button"
-									class="btn min-h-11 border border-surface-300 aria-pressed:border-primary-800 aria-pressed:bg-primary-800 aria-pressed:text-white"
-									aria-pressed={pressed(profile[group], value)}
-									onclick={() => toggle(group, value)}>{label}</button
-								>
-							{/each}
-						</div>
-					</fieldset>
-				{/each}
-				<div class="flex flex-wrap gap-2">
-					<button class="btn preset-filled-primary-500" type="submit"
-						>{saving ? 'Saving…' : 'Save profile'}</button
-					>
-					<button class="btn preset-tonal-error-500" type="button" onclick={() => save(true)}
-						>Clear profile</button
-					>
-				</div>
-			</fieldset>
-		</form>
-	{/if}
-	<p class="text-sm" role="status">{message || (profile ? '' : 'Loading profile…')}</p>
-</section>
+					<div class="flex flex-wrap gap-2">
+						<Button type="submit" tone="signal">{saving ? 'Saving…' : 'Save profile'}</Button>
+						<Button type="button" onclick={() => save(true)} tone="stop-quiet">Clear profile</Button
+						>
+					</div>
+				</fieldset>
+			</form>
+		{/if}
+		<p class="text-sm" role="status">{message || (profile ? '' : 'Loading profile…')}</p>
+	</div></Section
+>

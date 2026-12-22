@@ -42,8 +42,7 @@
 	"dependencies": {
 		"@internationalized/date": "^3.10.1",
 		"@pdf-lib/fontkit": "^1.1.1",
-		"@skeletonlabs/skeleton": "^5.0.0",
-		"@skeletonlabs/skeleton-svelte": "^5.0.0",
+		"@smykla-skalski/sui": "^0.3.1",
 		"dejavu-fonts-ttf": "^2.37.3",
 		"echarts": "^6.0.0",
 		"lucide-svelte": "^1.0.1",

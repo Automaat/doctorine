@@ -1,0 +1,107 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const pages = [
+	['/', 'Dashboard'],
+	['/weekly', 'Weekly review'],
+	['/history', 'Ask about your history'],
+	['/documents', 'Documents'],
+	['/examinations', 'Examinations'],
+	['/visit', 'Visit summary'],
+	['/illnesses', 'Illnesses'],
+	['/supplements', 'Supplements'],
+	['/treatments', 'Treatment history'],
+	['/weights', 'Weight'],
+	['/blood-pressure', 'Blood pressure'],
+	['/experiments', 'Habit experiments'],
+	['/settings', 'Settings']
+];
+
+test('phone drawer returns focus and closes after navigation', async ({ page }) => {
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto('/');
+	const menu = page.getByRole('button', { name: 'Menu', exact: true });
+	await menu.click();
+	const drawer = page.getByRole('dialog');
+	await expect(drawer.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeFocused();
+	await menu.click();
+	await drawer.getByRole('link', { name: 'Treatments' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Treatment history');
+	await expect(drawer).toBeHidden();
+	await menu.click();
+	await expect(drawer.getByRole('link', { name: 'Treatments' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(drawer.getByRole('button', { name: 'Logout' })).toBeVisible();
+});
+
+test('keyboard users can skip the navigation and fold the sidebar', async ({ page }) => {
+	await page.goto('/');
+	const skip = page.getByRole('link', { name: 'Skip to content' });
+	await skip.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('main')).toBeFocused();
+	await page.getByRole('button', { name: 'Collapse' }).click();
+	await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible();
+	await page.getByRole('link', { name: 'Exams', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examinations');
+	await expect(page.getByRole('link', { name: 'Exams', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+});
+
+async function checkLayout(page: Page, width: number, colorScheme: 'light' | 'dark') {
+	await page.setViewportSize({ width, height: 812 });
+	await page.emulateMedia({ colorScheme });
+	await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme);
+	await page.evaluate(() => document.fonts.ready);
+	const overflow = await page
+		.getByRole('main')
+		.evaluate((main) =>
+			Math.max(
+				main.scrollWidth - main.clientWidth,
+				document.documentElement.scrollWidth - document.documentElement.clientWidth
+			)
+		);
+	expect.soft(overflow, `${width}px, ${colorScheme}`).toBeLessThanOrEqual(1);
+}
+
+for (const [path, title] of pages) {
+	test(`${title} fits phone, tablet and desktop layouts`, async ({ page }) => {
+		await page.goto(path);
+		await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(title);
+		await checkLayout(page, 320, 'light');
+		await checkLayout(page, 768, 'dark');
+		await checkLayout(page, 1440, 'light');
+	});
+}
+
+test('a structured exam keeps its result and the parent navigation on the details page', async ({
+	page
+}) => {
+	const title = 'Synthetic exam ' + crypto.randomUUID();
+	await page.goto('/examinations');
+	await page.getByLabel('Title', { exact: true }).fill(title);
+	await page.getByLabel('Exam date').fill('2026-03-10');
+	await page.getByRole('button', { name: 'Add result' }).click();
+	await page.getByRole('combobox', { name: 'Result', exact: true }).fill('Synthetic marker');
+	await page.getByLabel('Value', { exact: true }).fill('<5,0');
+	await page.getByRole('button', { name: 'Add examination' }).click();
+	await page.getByRole('link', { name: title }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+	await expect(page.getByRole('link', { name: 'Exams', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(page.getByText('Synthetic marker', { exact: true })).toBeVisible();
+	await expect(page.getByText('<5,0', { exact: true })).toBeVisible();
+	await checkLayout(page, 320, 'dark');
+	await page.getByRole('link', { name: 'Back' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examinations');
+});

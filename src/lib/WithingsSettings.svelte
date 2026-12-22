@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, FormError, Plate } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
 
@@ -61,65 +62,58 @@
 </script>
 
 {#if settings?.available || settings?.connected || error || notice}
-	<section
-		class="space-y-3 rounded-md border border-surface-200 bg-white p-4"
-		aria-label="Withings blood pressure"
-	>
-		<h2 class="font-semibold">Withings blood pressure</h2>
-		{#if settings?.connected}
-			{#if settings.denied}
-				<p>Access denied. Disconnect and reconnect to authorize Withings again.</p>
-			{:else if !settings.available}
-				<p>Withings sync is disabled on this server.</p>
-			{:else}
-				<p class="text-sm text-surface-700">
-					{#if settings.more}
-						Progress saved. Continue syncing to import the rest of your readings.
-					{:else if settings.last_update}
-						Last sync on {new Date(settings.last_update * 1000).toLocaleString()}
-					{:else}
-						Connected. Sync to import your blood pressure history.
+	<Plate title="Withings blood pressure" aria-label="Withings blood pressure"
+		><div class="space-y-3">
+			{#if settings?.connected}
+				{#if settings.denied}
+					<p>Access denied. Disconnect and reconnect to authorize Withings again.</p>
+				{:else if !settings.available}
+					<p>Withings sync is disabled on this server.</p>
+				{:else}
+					<p class="text-sm text-secondary">
+						{#if settings.more}
+							Progress saved. Continue syncing to import the rest of your readings.
+						{:else if settings.last_update}
+							Last sync on {new Date(settings.last_update * 1000).toLocaleString()}
+						{:else}
+							Connected. Sync to import your blood pressure history.
+						{/if}
+					</p>
+					{#if settings.retry_at}
+						<p>Retry after {new Date(settings.retry_at).toLocaleString()}.</p>
 					{/if}
-				</p>
-				{#if settings.retry_at}
-					<p>Retry after {new Date(settings.retry_at).toLocaleString()}.</p>
 				{/if}
-			{/if}
-			{#if settings.incomplete}
-				<p role="status">Last sync skipped {settings.incomplete} incomplete or invalid groups.</p>
-			{/if}
-			{#if confirmRemoval}
-				<p>Remove all blood pressure readings imported from Withings? Manual entries will stay.</p>
-				<button class="btn preset-filled-error-500" disabled={busy} onclick={() => change('remove')}
-					>Disconnect and remove readings</button
-				>
-				<button class="btn" disabled={busy} onclick={() => (confirmRemoval = false)}>Cancel</button>
-			{:else}
-				{#if settings.available && !settings.denied}
-					<button
-						class="btn preset-filled-primary-500"
-						disabled={busy}
-						onclick={() => change('sync')}
-						>{settings.more ? 'Continue sync' : 'Sync blood pressure'}</button
+				{#if settings.incomplete}
+					<p role="status">Last sync skipped {settings.incomplete} incomplete or invalid groups.</p>
+				{/if}
+				{#if confirmRemoval}
+					<p>
+						Remove all blood pressure readings imported from Withings? Manual entries will stay.
+					</p>
+					<Button disabled={busy} onclick={() => change('remove')} tone="stop"
+						>Disconnect and remove readings</Button
+					>
+					<Button disabled={busy} onclick={() => (confirmRemoval = false)}>Cancel</Button>
+				{:else}
+					{#if settings.available && !settings.denied}
+						<Button disabled={busy} onclick={() => change('sync')} tone="signal"
+							>{settings.more ? 'Continue sync' : 'Sync blood pressure'}</Button
+						>
+					{/if}
+					<Button disabled={busy} onclick={() => (confirmRemoval = true)}
+						>Disconnect Withings</Button
 					>
 				{/if}
-				<button
-					class="btn preset-tonal-primary-500"
-					disabled={busy}
-					onclick={() => (confirmRemoval = true)}>Disconnect Withings</button
+			{:else if settings?.available}
+				<p class="text-sm text-secondary">
+					Connect your account, then sync on demand to import paired blood pressure readings.
+				</p>
+				<Button disabled={busy} onclick={() => change('connect')} tone="signal"
+					>Connect Withings</Button
 				>
 			{/if}
-		{:else if settings?.available}
-			<p class="text-sm text-surface-700">
-				Connect your account, then sync on demand to import paired blood pressure readings.
-			</p>
-			<button
-				class="btn preset-filled-primary-500"
-				disabled={busy}
-				onclick={() => change('connect')}>Connect Withings</button
-			>
-		{/if}
-		{#if notice}<p role="status">{notice}</p>{/if}
-		{#if error}<p role="alert">{error}</p>{/if}
-	</section>
+			{#if notice}<p role="status">{notice}</p>{/if}
+			{#if error}<FormError message={error} />{/if}
+		</div></Plate
+	>
 {/if}

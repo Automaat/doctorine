@@ -1,7 +1,16 @@
 <script lang="ts">
+	import {
+		Button,
+		Field,
+		FormError,
+		IconButton,
+		PageHeader,
+		TextInput,
+		Textarea
+	} from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import type { ResultDefinition } from '$lib/types';
-	import { Plus, Trash2 } from 'lucide-svelte';
+	import { Plus } from 'lucide-svelte';
 	import type { PageData } from './$types';
 
 	type ResultDraft = {
@@ -322,73 +331,65 @@
 </script>
 
 <section class="space-y-6">
-	<div>
-		<h1 class="page-title">Examinations</h1>
-		<p class="text-sm text-surface-700">Lab work, imaging, consultations, and result status.</p>
-	</div>
+	<PageHeader
+		title="Examinations"
+		description="Lab work, imaging, consultations, and result status."
+	/>
 
 	<form
-		class="grid gap-4 rounded-md border border-surface-200 bg-white p-4 md:grid-cols-2"
+		class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-2"
 		onsubmit={createExamination}
 	>
-		<label class="label">
-			<span class="text-sm font-semibold">Title</span>
-			<input name="title" class="input" maxlength="200" required />
-		</label>
-		<label class="label">
+		<Field label="Title" name="title" maxlength={200} required />
+		<label class="field-label">
 			<span class="text-sm font-semibold">Exam date</span>
-			<input name="exam_date" type="date" class="input" required />
+			<input name="exam_date" type="date" class="native-field" required />
 		</label>
-		<label class="label">
-			<span class="text-sm font-semibold">Category</span>
-			<input name="category" class="input" value="general" maxlength="80" />
-		</label>
-		<label class="label">
-			<span class="text-sm font-semibold">Facility</span>
-			<input name="facility" class="input" maxlength="200" />
-		</label>
-		<label class="label">
+		<Field label="Category" name="category" value="general" maxlength={80} />
+		<Field label="Facility" name="facility" maxlength={200} />
+		<label class="field-label">
 			<span class="text-sm font-semibold">Result status</span>
-			<select name="result_status" class="select">
+			<select name="result_status" class="native-field">
 				<option value="unknown">Unknown</option>
 				<option value="normal">Normal</option>
 				<option value="attention">Attention</option>
 				<option value="urgent">Urgent</option>
 			</select>
 		</label>
-		<label class="label md:col-span-2">
+		<label class="field-label md:col-span-2">
 			<span class="text-sm font-semibold">Summary</span>
-			<textarea name="summary" class="textarea" rows="3"></textarea>
+			<Textarea name="summary" rows={3} />
 		</label>
-		<label class="label md:col-span-2">
+		<label class="field-label md:col-span-2">
 			<span class="text-sm font-semibold">Notes</span>
-			<textarea name="notes" class="textarea" rows="3"></textarea>
+			<Textarea name="notes" rows={3} />
 		</label>
-		<div class="space-y-3 border-t border-surface-200 pt-4 md:col-span-2">
+		<div class="space-y-3 border-t border-line pt-4 md:col-span-2">
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<h2 class="section-title">Structured results</h2>
-				<button type="button" class="btn preset-tonal-primary-500" onclick={addResultRow}>
-					<Plus size={18} />
+				<Button type="button" onclick={addResultRow}>
+					{#snippet icon()}<Plus size={18} />{/snippet}
 					<span>Add result</span>
-				</button>
+				</Button>
 			</div>
 			{#if resultDrafts.length > 0}
 				<div class="space-y-3">
 					{#each resultDrafts as result (result.id)}
-						{@const matchingDefinitions = filteredDefinitions(result)}
-						<div class="grid gap-3 border-t border-surface-200 pt-3 md:grid-cols-12">
-							<div class="label md:col-span-5">
-								<span class="text-sm font-semibold">Result</span>
+						{const matchingDefinitions = $derived(filteredDefinitions(result))}
+						<div class="grid gap-3 border-t border-line pt-3 md:grid-cols-12">
+							<div class="field-label md:col-span-5">
+								<label for={`result-name-${result.id}`}>Result</label>
 								<div class="autocomplete-field">
 									<input
+										id={`result-name-${result.id}`}
 										value={result.name}
-										class="input"
-										maxlength="200"
+										class="native-field"
+										maxlength={200}
 										placeholder="Start typing"
 										autocomplete="off"
 										role="combobox"
 										aria-autocomplete="list"
-										aria-expanded={activeResultID === result.id}
+										aria-expanded={activeResultID === result.id && matchingDefinitions.length > 0}
 										aria-controls={`result-definition-menu-${result.id}`}
 										onfocus={() => openDefinitionMenu(result)}
 										onblur={closeDefinitionMenu}
@@ -422,18 +423,13 @@
 									{/if}
 								</div>
 							</div>
-							<label class="label md:col-span-3">
+							<label class="field-label md:col-span-3">
 								<span class="text-sm font-semibold">Value</span>
-								<input
-									bind:value={result.value}
-									class="input"
-									maxlength="120"
-									placeholder="44 or <5"
-								/>
+								<TextInput bind:value={result.value} maxlength={120} placeholder="44 or <5" />
 							</label>
-							<label class="label md:col-span-3">
+							<label class="field-label md:col-span-3">
 								<span class="text-sm font-semibold">Unit</span>
-								<select bind:value={result.unit} class="select">
+								<select bind:value={result.unit} class="native-field">
 									<option value="">None</option>
 									{#each unitOptions() as unit}
 										<option value={unit}>{unit}</option>
@@ -441,14 +437,12 @@
 								</select>
 							</label>
 							<div class="flex items-end md:col-span-1">
-								<button
+								<IconButton
 									type="button"
-									class="btn preset-tonal-error-500"
-									aria-label="Remove result"
+									label="Remove result"
+									icon="trash"
 									onclick={() => removeResultRow(result.id)}
-								>
-									<Trash2 size={18} />
-								</button>
+								/>
 							</div>
 						</div>
 					{/each}
@@ -456,35 +450,34 @@
 			{/if}
 		</div>
 		<div class="flex items-center gap-3 md:col-span-2">
-			<button type="submit" class="btn preset-filled-primary-500" disabled={saving}>
-				<Plus size={18} />
+			<Button type="submit" disabled={saving} tone="signal">
+				{#snippet icon()}<Plus size={18} />{/snippet}
 				<span>{saving ? 'Saving...' : 'Add examination'}</span>
-			</button>
+			</Button>
 			{#if error}
-				<p class="text-sm text-error-700" aria-live="polite">{error}</p>
+				<FormError message={error} />
 			{/if}
 		</div>
 	</form>
 
-	<div class="overflow-hidden rounded-md border border-surface-200 bg-white">
+	<div class="overflow-hidden rounded-md border border-line bg-surface">
 		{#if data.examinations.length === 0}
-			<p class="p-4 text-sm text-surface-700">No examinations recorded.</p>
+			<p class="p-4 text-sm text-secondary">No examinations recorded.</p>
 		{:else}
 			{#each data.examinations as examination}
-				<div class="flex items-center gap-3 border-b border-surface-200 last:border-b-0">
+				<div class="flex items-center gap-3 border-b border-line last:border-b-0">
 					<a href={`/examinations/${examination.id}`} class="block min-w-0 flex-1 p-4">
-						<div class="font-semibold text-surface-950">{examination.title}</div>
-						<div class="text-sm text-surface-700">{examinationSummary(examination.summary)}</div>
+						<div class="font-semibold">{examination.title}</div>
+						<div class="text-sm text-secondary">{examinationSummary(examination.summary)}</div>
 					</a>
-					<button
+					<IconButton
+						icon="trash"
 						type="button"
-						class="btn-icon btn-icon-sm mr-3"
-						aria-label="Delete examination"
+						label="Delete examination"
 						disabled={deletingId === examination.id}
 						onclick={() => removeExamination(examination.id, examination.title)}
-					>
-						<Trash2 size={18} />
-					</button>
+						class="mr-3"
+					/>
 				</div>
 			{/each}
 		{/if}

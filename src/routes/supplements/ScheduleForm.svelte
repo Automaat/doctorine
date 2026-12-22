@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Checkbox, Field, FormError, TextInput, Textarea } from '@smykla-skalski/sui';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/apiClient';
 	import type { Supplement } from '$lib/types';
@@ -112,26 +113,25 @@
 </script>
 
 {#snippet amount(q: Quantity, label: string)}
-	<label class="label"
+	<label class="field-label"
 		><span>{label} per serving</span>
-		<input
-			class="input"
+		<TextInput
 			inputmode="decimal"
 			pattern={'[0-9]{1,9}([.][0-9]{1,6})?'}
 			placeholder="Unknown"
 			bind:value={q.amount}
 		/>
 	</label>
-	<label class="label"
+	<label class="field-label"
 		><span>{label} unit</span>
-		<select class="select" bind:value={q.unit}
+		<select class="native-field" bind:value={q.unit}
 			><option value="">Unknown</option>
 			{#each units as unit}<option>{unit}</option>{/each}
 		</select>
 	</label>
 {/snippet}
 
-<form class="space-y-4 rounded-md border border-primary-300 bg-white p-4" onsubmit={save}>
+<form class="space-y-4 rounded-md border border-accent bg-surface p-4" onsubmit={save}>
 	<h2 class="font-semibold">
 		{item
 			? `${correcting ? 'Correct ' + action : action[0].toUpperCase() + action.slice(1)} · ${item.name}`
@@ -139,67 +139,45 @@
 	</h2>
 	{#if !item}
 		<div class="grid gap-3 sm:grid-cols-2">
-			<label class="label"
-				><span>Name</span><input class="input" name="name" maxlength="200" required /></label
-			>
-			<label class="label"
-				><span>Notes</span><textarea class="textarea" name="notes" rows="2"></textarea></label
-			>
+			<Field label="Name" name="name" maxlength={200} required />
+			<label class="field-label"><span>Notes</span><Textarea name="notes" rows={2} /></label>
 		</div>
-		<label class="flex items-center gap-2 text-sm"
-			><input type="checkbox" class="checkbox" bind:checked={textOnly} /> Record as free text</label
-		>
+		<Checkbox bind:checked={textOnly}>Record as free text</Checkbox>
 	{/if}
 	{#if textOnly}
 		<div class="grid gap-3 sm:grid-cols-2">
-			<label class="label"
-				><span>Value</span><input name="value" class="input" maxlength="120" required /></label
-			>
-			<label class="label"
-				><span>How often</span><input
-					name="frequency"
-					class="input"
-					maxlength="120"
-					required
-				/></label
-			>
+			<Field label="Value" name="value" maxlength={120} required />
+			<Field label="How often" name="frequency" maxlength={120} required />
 		</div>
 	{:else}
 		<div class="grid gap-3 sm:grid-cols-2">
-			<label class="label"
+			<label class="field-label"
 				><span>Effective date</span><input
 					type="date"
-					class="input"
+					class="native-field"
 					required
 					min={minimum}
 					bind:value={date}
 				/></label
 			>
 			{#if active}
-				<label class="label"
-					><span>Purpose</span><input
-						class="input"
-						name="purpose"
-						maxlength="1000"
-						value={plan?.purpose ?? ''}
-					/></label
-				>
+				<Field label="Purpose" name="purpose" maxlength={1000} value={plan?.purpose ?? ''} />
 			{/if}
 		</div>
 		{#if active}
 			<fieldset class="space-y-3">
 				<legend class="font-semibold">Schedule</legend>
 				<div class="grid gap-3 sm:grid-cols-2">
-					<label class="label"
-						><span>Repeat</span><select class="select" bind:value={alternating}>
+					<label class="field-label"
+						><span>Repeat</span><select class="native-field" bind:value={alternating}>
 							<option value={false}>Daily</option><option value={true}>Alternate A/B</option>
 						</select></label
 					>
 					{#if alternating}
-						<label class="label"
+						<label class="field-label"
 							><span>Day A anchor</span><input
 								type="date"
-								class="input"
+								class="native-field"
 								required
 								max={date}
 								value={anchor ?? date}
@@ -208,24 +186,22 @@
 						>
 					{/if}
 				</div>
-				<p class="text-sm text-surface-700">
+				<p class="text-sm text-secondary">
 					Enter total servings for each day, regardless of the number of times. Leave unknown
 					amounts blank. Use 0 for a day off.
 				</p>
 				{#each doses.slice(0, alternating ? 2 : 1) as d, i}
 					{const label = $derived(alternating ? (i === 0 ? 'Day A' : 'Day B') : 'Daily')}
 					<div class="grid gap-3 sm:grid-cols-2">
-						<label class="label"
-							><span>{label} servings</span><input
-								class="input"
+						<label class="field-label"
+							><span>{label} servings</span><TextInput
 								inputmode="decimal"
 								placeholder="Unknown"
 								bind:value={d.servings}
 							/></label
 						>
-						<label class="label"
-							><span>{label} times (optional)</span><input
-								class="input"
+						<label class="field-label"
+							><span>{label} times (optional)</span><TextInput
 								placeholder="08:00, 18:00"
 								bind:value={d.times}
 							/></label
@@ -236,37 +212,34 @@
 			<fieldset class="space-y-3">
 				<legend class="font-semibold">Product and active ingredients</legend>
 				<div class="grid grid-cols-2 gap-3">{@render amount(product, 'Product')}</div>
-				<p class="text-sm text-surface-700">
+				<p class="text-sm text-secondary">
 					Record each active ingredient separately, including EPA and DHA. Mark elemental amounts
 					only when specified on the label.
 				</p>
 				{#each components as component, i}
-					<div class="grid grid-cols-2 gap-3 rounded-md bg-surface-50 p-3 md:grid-cols-3">
-						<label class="label col-span-2 md:col-span-1"
-							><span>Ingredient {i + 1}</span><input
-								class="input"
-								maxlength="120"
+					<div class="grid grid-cols-2 gap-3 rounded-md bg-canvas p-3 md:grid-cols-3">
+						<label class="field-label col-span-2 md:col-span-1"
+							><span>Ingredient {i + 1}</span><TextInput
+								maxlength={120}
 								bind:value={component.name}
 								required
 							/></label
 						>
 						{@render amount(component, `Ingredient ${i + 1}`)}
-						<label class="flex items-center gap-2 text-sm"
-							><input type="checkbox" class="checkbox" bind:checked={component.elemental} /> Elemental</label
-						>
-						<button
+						<Checkbox bind:checked={component.elemental}>Elemental</Checkbox>
+						<Button
 							type="button"
-							class="justify-self-end text-sm font-semibold text-error-700 md:col-span-2"
-							onclick={() => components.splice(i, 1)}>Remove ingredient</button
+							onclick={() => components.splice(i, 1)}
+							class="justify-self-end md:col-span-2"
+							tone="stop-quiet">Remove ingredient</Button
 						>
 					</div>
 				{/each}
-				<button
+				<Button
 					type="button"
-					class="btn preset-outlined-surface-300"
 					disabled={components.length >= 50}
 					onclick={() => components.push({ name: '', elemental: false, amount: '', unit: '' })}
-					>Add ingredient</button
+					>Add ingredient</Button
 				>
 			</fieldset>
 		{/if}
@@ -278,26 +251,21 @@
 				<div class="mt-2 max-h-48 space-y-2 overflow-auto">
 					{#each evidence as result}
 						<label class="flex items-center gap-2 text-sm"
-							><input type="checkbox" class="checkbox" value={result.id} bind:group={selected} />
+							><input type="checkbox" class="group-check" value={result.id} bind:group={selected} />
 							{result.exam_date} · {result.name} ({result.test_key}) · Exam #{result.examination_id}</label
 						>
 					{/each}
 				</div>
 			</details>
 		{:else}
-			<p class="text-sm text-surface-700">No confirmed results available to link.</p>
+			<p class="text-sm text-secondary">No confirmed results available to link.</p>
 		{/if}
 	{/if}
 	<div class="flex flex-wrap gap-3">
-		<button class="btn preset-filled-primary-500" type="submit" disabled={saving}
-			>{saving ? 'Saving…' : item ? 'Save revision' : 'Add supplement'}</button
+		<Button type="submit" disabled={saving} tone="signal"
+			>{saving ? 'Saving…' : item ? 'Save revision' : 'Add supplement'}</Button
 		>
-		<button
-			class="btn preset-outlined-surface-300"
-			type="button"
-			onclick={() => close(false)}
-			disabled={saving}>Cancel</button
-		>
+		<Button type="button" onclick={() => close(false)} disabled={saving}>Cancel</Button>
 	</div>
-	{#if error}<p role="alert" class="text-sm text-error-700">{error}</p>{/if}
+	{#if error}<FormError message={error} />{/if}
 </form>

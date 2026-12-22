@@ -9,7 +9,7 @@ Private health status and medical document manager.
 - Frontend: SvelteKit 2 + Svelte 5 + TypeScript 6
 - Backend: Go + chi + pgx
 - Database: PostgreSQL 18
-- UI: Tailwind CSS + Skeleton
+- UI: [SUI](https://github.com/smykla-skalski/sui) + Tailwind CSS
 - Deployment: Docker Compose
 
 Exact versions live in `package.json` and `backend-go/go.mod`.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Field, FormError, IconButton, PageHeader, Section } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import ReminderSettings from '$lib/ReminderSettings.svelte';
 	import WithingsSettings from '$lib/WithingsSettings.svelte';
@@ -12,7 +13,7 @@
 		scopeLabel
 	} from '$lib/tokens';
 	import type { CreatedToken } from '$lib/types';
-	import { Copy, KeyRound, Plus, Trash2 } from 'lucide-svelte';
+	import { Copy, KeyRound, Plus } from 'lucide-svelte';
 	import type { PageData } from './$types';
 	import AccountData from './AccountData.svelte';
 	import HealthProfile from './HealthProfile.svelte';
@@ -75,120 +76,114 @@
 </script>
 
 <section class="space-y-6">
-	<div>
-		<h1 class="page-title">Settings</h1>
-	</div>
+	<PageHeader title="Settings" />
 	{#if data.user}
 		{#key data.user.id}
 			<HealthProfile userId={data.user.id} />
 		{/key}
 	{/if}
-	<div>
-		<h2 class="h4">API tokens</h2>
-		<p class="text-sm text-surface-700">
-			Manage long-lived API tokens for service integrations (e.g. the coaching loop). A token never
-			expires unless you set a date and stays valid until revoked.
-		</p>
-	</div>
-
-	<form
-		class="grid gap-4 rounded-md border border-surface-200 bg-white p-4 md:grid-cols-3"
-		onsubmit={submitToken}
-	>
-		<label class="label">
-			<span class="text-sm font-semibold">Name</span>
-			<input
-				name="name"
-				type="text"
-				class="input"
-				maxlength="120"
-				placeholder="coaching loop"
-				required
-			/>
-		</label>
-		<label class="label">
-			<span class="text-sm font-semibold">Scope</span>
-			<select name="scope" class="select">
-				<option value="full">Full access</option>
-				<option value="read">Read-only</option>
-			</select>
-		</label>
-		<label class="label">
-			<span class="text-sm font-semibold">Expires (optional)</span>
-			<input name="expires_at" type="date" class="input" min={today} />
-		</label>
-		<div class="flex items-center gap-3 md:col-span-3">
-			<button type="submit" class="btn preset-filled-primary-500" disabled={saving}>
-				<Plus size={18} />
-				<span>{saving ? 'Creating...' : 'Create token'}</span>
-			</button>
-			{#if error}
-				<p class="text-sm text-error-700" aria-live="polite">{error}</p>
-			{/if}
-		</div>
-	</form>
-
-	{#if created}
-		<div class="space-y-2 rounded-md border border-primary-300 bg-primary-50 p-4">
-			<p class="text-sm font-semibold text-primary-900">
-				Copy your new token now — it will not be shown again.
+	<Section title="API tokens"
+		><div class="space-y-4">
+			<p class="text-sm text-secondary">
+				Manage long-lived API tokens for service integrations (e.g. the coaching loop). A token
+				never expires unless you set a date and stays valid until revoked.
 			</p>
-			<div class="flex items-center gap-2">
-				<code class="flex-1 overflow-x-auto rounded bg-white px-3 py-2 text-sm"
-					>{created.token}</code
-				>
-				<button type="button" class="btn preset-tonal-primary-500" onclick={copyToken}>
-					<Copy size={18} />
-					<span>{copied ? 'Copied' : 'Copy'}</span>
-				</button>
+
+			<form
+				class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-3"
+				onsubmit={submitToken}
+			>
+				<Field
+					label="Name"
+					name="name"
+					type="text"
+					maxlength={120}
+					placeholder="coaching loop"
+					required
+				/>
+				<label class="field-label">
+					<span class="text-sm font-semibold">Scope</span>
+					<select name="scope" class="native-field">
+						<option value="full">Full access</option>
+						<option value="read">Read-only</option>
+					</select>
+				</label>
+				<label class="field-label">
+					<span class="text-sm font-semibold">Expires (optional)</span>
+					<input name="expires_at" type="date" class="native-field" min={today} />
+				</label>
+				<div class="flex items-center gap-3 md:col-span-3">
+					<Button type="submit" disabled={saving} tone="signal">
+						{#snippet icon()}<Plus size={18} />{/snippet}
+						<span>{saving ? 'Creating...' : 'Create token'}</span>
+					</Button>
+					{#if error}
+						<FormError message={error} />
+					{/if}
+				</div>
+			</form>
+
+			{#if created}
+				<div class="space-y-2 rounded-md border border-accent bg-accent-tint p-4">
+					<p class="text-sm font-semibold text-link">
+						Copy your new token now — it will not be shown again.
+					</p>
+					<div class="flex items-center gap-2">
+						<code class="flex-1 overflow-x-auto rounded bg-surface px-3 py-2 text-sm"
+							>{created.token}</code
+						>
+						<Button type="button" onclick={copyToken}>
+							{#snippet icon()}<Copy size={18} />{/snippet}
+							<span>{copied ? 'Copied' : 'Copy'}</span>
+						</Button>
+					</div>
+				</div>
+			{/if}
+
+			<div class="table-cards overflow-hidden rounded-md border border-line bg-surface">
+				<table class="data-table">
+					<thead>
+						<tr>
+							<th>Name</th>
+							<th>Scope</th>
+							<th>Expires</th>
+							<th>Last used</th>
+							<th class="text-right">Actions</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#if data.tokens.length === 0}
+							<tr>
+								<td colspan="5" class="text-sm text-secondary">
+									<span class="inline-flex items-center gap-2"
+										><KeyRound size={16} /> No API tokens yet.</span
+									>
+								</td>
+							</tr>
+						{:else}
+							{#each data.tokens as token}
+								<tr>
+									<td data-label="Name"><div class="font-semibold">{token.name}</div></td>
+									<td data-label="Scope">{scopeLabel(token.scope)}</td>
+									<td data-label="Expires">{expiryLabel(token)}</td>
+									<td data-label="Last used">{lastUsedLabel(token)}</td>
+									<td data-label="Actions" class="text-right">
+										<IconButton
+											icon="trash"
+											type="button"
+											label={`Revoke ${token.name}`}
+											disabled={revokingId === token.id}
+											onclick={() => revoke(token.id)}
+										/>
+									</td>
+								</tr>
+							{/each}
+						{/if}
+					</tbody>
+				</table>
 			</div>
 		</div>
-	{/if}
-
-	<div class="table-cards overflow-hidden rounded-md border border-surface-200 bg-white">
-		<table class="data-table">
-			<thead>
-				<tr>
-					<th>Name</th>
-					<th>Scope</th>
-					<th>Expires</th>
-					<th>Last used</th>
-					<th class="text-right">Actions</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#if data.tokens.length === 0}
-					<tr>
-						<td colspan="5" class="text-sm text-surface-700">
-							<span class="inline-flex items-center gap-2"
-								><KeyRound size={16} /> No API tokens yet.</span
-							>
-						</td>
-					</tr>
-				{:else}
-					{#each data.tokens as token}
-						<tr>
-							<td data-label="Name"><div class="font-semibold">{token.name}</div></td>
-							<td data-label="Scope">{scopeLabel(token.scope)}</td>
-							<td data-label="Expires">{expiryLabel(token)}</td>
-							<td data-label="Last used">{lastUsedLabel(token)}</td>
-							<td data-label="Actions" class="text-right">
-								<button
-									type="button"
-									class="btn-icon btn-icon-sm preset-tonal-error-500"
-									aria-label={`Revoke ${token.name}`}
-									disabled={revokingId === token.id}
-									onclick={() => revoke(token.id)}
-								>
-									<Trash2 size={18} />
-								</button>
-							</td>
-						</tr>
-					{/each}
-				{/if}
-			</tbody>
-		</table>
-	</div>
+	</Section>
 	<ReminderSettings />
 	<HomeAssistant />
 	<WithingsSettings />

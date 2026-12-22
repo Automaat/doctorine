@@ -23,6 +23,8 @@ function svelteKitCookieV2Compat() {
 }
 
 export default defineConfig({
+	// Keep SUI’s :dir(rtl) selectors in production CSS.
+	build: { cssTarget: ['chrome120', 'edge120', 'firefox115', 'safari16.4'] },
 	plugins: [svelteKitCookieV2Compat(), tailwindcss(), sveltekit()],
 	// Resolve the extensionless font license as a URL during SSR, before Node loads it.
 	ssr: { noExternal: ['dejavu-fonts-ttf'] },

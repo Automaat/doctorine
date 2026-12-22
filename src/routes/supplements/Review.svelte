@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FormError, Link } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import { api } from '$lib/apiClient';
 	import FollowUpItem from '$lib/FollowUpItem.svelte';
@@ -49,7 +50,7 @@
 	}
 </script>
 
-<section class="space-y-2 rounded-md bg-surface-50 p-3 text-sm">
+<section class="space-y-2 rounded-md bg-canvas p-3 text-sm">
 	<h4 class="font-semibold">
 		Reassessment · {elapsed}
 		{elapsed === 1 ? 'day' : 'days'} since {current.plan?.anchor}
@@ -57,14 +58,14 @@
 	<p>Purpose · {current.plan?.purpose || 'Not recorded'}</p>
 	{#if last}
 		<p>
-			Last relevant result · <a class="underline" href={`/examinations/${last.examination_id}`}
-				>{last.exam_date} · {last.name} ({last.test_key})</a
+			Last relevant result · <Link href={`/examinations/${last.examination_id}`}
+				>{last.exam_date} · {last.name} ({last.test_key})</Link
 			>
 		</p>
 	{:else if tests.length}
 		<p>No confirmed results for these tests yet.</p>
 	{/if}
-	{#if failure}<p class="text-error-700" role="alert">{failure}</p>{/if}
+	{#if failure}<FormError message={failure} />{/if}
 	{#if review?.status === 'requested'}
 		<ul><FollowUpItem order={review} {save} {busy} /></ul>
 	{:else}
@@ -74,7 +75,7 @@
 			<p>Review canceled</p>
 		{/if}
 		<details>
-			<summary class="cursor-pointer font-semibold text-primary-700">Plan a review</summary>
+			<summary class="cursor-pointer font-semibold text-link">Plan a review</summary>
 			<ReviewEditor {busy} {save} suggested={linked} />
 		</details>
 	{/if}

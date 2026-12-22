@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Card, Link, PageHeader } from '@smykla-skalski/sui';
 	import { formatBytes, formatDate } from '$lib/format';
 	import FollowUps from '$lib/FollowUps.svelte';
 	import type { ExaminationResult } from '$lib/types';
@@ -151,67 +152,61 @@
 </script>
 
 <section class="space-y-6">
-	<div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-		<div>
-			<h1 class="page-title">Dashboard</h1>
-			<p class="text-sm text-surface-700">Lab trends, flagged results, and recent records.</p>
-		</div>
-		<div class="flex flex-wrap gap-2">
-			<a href="/treatments" class="btn preset-tonal-primary-500">Treatment history</a>
-			<a href="/examinations" class="btn preset-filled-primary-500 w-fit">
-				<Stethoscope size={18} />
-				<span>Add exam</span>
-			</a>
-		</div>
-	</div>
+	<PageHeader title="Dashboard" description="Lab trends, flagged results, and recent records."
+		>{#snippet actions()}<div class="flex flex-wrap gap-2">
+				<Button href="/treatments">Treatment history</Button>
+				<Button href="/examinations" class="w-fit" tone="signal">
+					{#snippet icon()}<Stethoscope size={18} />{/snippet}
+					<span>Add exam</span>
+				</Button>
+			</div>{/snippet}</PageHeader
+	>
 
 	<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 		{#each metrics as metric}
-			<div class="metric-card">
+			<Card>
 				<div class="flex items-start justify-between gap-3">
 					<div>
-						<div class="text-sm text-surface-700">{metric.label}</div>
+						<div class="text-sm text-secondary">{metric.label}</div>
 						<div class="mt-1 text-3xl font-bold">{metric.value}</div>
-						<div class="mt-1 text-xs text-surface-600">{metric.meta}</div>
+						<div class="mt-1 text-xs text-secondary">{metric.meta}</div>
 					</div>
-					<metric.icon class="text-primary-600" size={28} />
+					<metric.icon class="text-link" size={28} />
 				</div>
-			</div>
+			</Card>
 		{/each}
 	</div>
 
 	<FollowUps orders={data.testOrders ?? []} />
 
-	<section class="dashboard-panel">
-		<div class="flex items-start justify-between gap-3">
+	<section class="panel">
+		<div class="flex flex-wrap items-start justify-between gap-3">
 			<div>
 				<div class="flex items-center gap-2">
-					<Weight class="text-primary-600" size={18} />
+					<Weight class="text-link" size={18} />
 					<h2 class="section-title">Weight trend</h2>
 				</div>
-				<div class="text-xs text-surface-600">{weightPoints.length} measurements</div>
+				<div class="text-xs text-secondary">{weightPoints.length} measurements</div>
 			</div>
 			<div class="flex items-center gap-3">
 				{#if latestWeight}
 					<div class="text-right">
 						<div class="text-2xl font-bold">
 							{numberFormat.format(latestWeight.value)}
-							<span class="text-xs font-medium text-surface-600">kg</span>
+							<span class="text-xs font-medium text-secondary">kg</span>
 						</div>
-						<div class="text-xs text-surface-600">{deltaLabel(weightPoints)}</div>
+						<div class="text-xs text-secondary">{deltaLabel(weightPoints)}</div>
 					</div>
 				{/if}
-				<a href="/weights" class="btn preset-tonal-primary w-fit"><span>Log weight</span></a>
+				<Button href="/weights" class="w-fit"><span>Log weight</span></Button>
 			</div>
 		</div>
 		{#if weightPoints.length === 0}
 			<div
-				class="mt-3 rounded-md border border-dashed border-surface-300 bg-white p-6 text-sm text-surface-700"
+				class="mt-3 rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
 			>
 				No weight recorded yet.
-				<a href="/weights" class="font-semibold text-primary-700 hover:underline"
-					>Add your first measurement.</a
-				>
+				<Link href="/weights">Add your first measurement.</Link>
 			</div>
 		{:else}
 			<svg
@@ -239,7 +234,7 @@
 					</a>
 				{/each}
 			</svg>
-			<div class="flex items-center justify-between text-xs text-surface-600">
+			<div class="flex items-center justify-between text-xs text-secondary">
 				<span>{formatDate(weightPoints[0]?.date)}</span>
 				<span>{formatDate(weightPoints[weightPoints.length - 1]?.date)}</span>
 			</div>
@@ -250,34 +245,38 @@
 		<section class="space-y-3">
 			<div class="flex items-center justify-between gap-3">
 				<h2 class="section-title">Result trends</h2>
-				<TrendingUp class="text-surface-500" size={18} />
+				<TrendingUp class="text-muted" size={18} />
 			</div>
 			{#if trendCards.length === 0}
 				<div
-					class="rounded-md border border-dashed border-surface-300 bg-white p-6 text-sm text-surface-700"
+					class="rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
 				>
 					No numeric lab results yet.
 				</div>
 			{:else}
 				<div class="grid gap-3 lg:grid-cols-2">
 					{#each trendCards as trend}
-						{@const latest = latestPoint(trend.points)}
-						{@const minLine = latest ? referenceLine(trend.points, latest.referenceMin) : null}
-						{@const maxLine = latest ? referenceLine(trend.points, latest.referenceMax) : null}
-						{@const bounds = trendBounds(trend.points)}
-						<div class="dashboard-panel">
+						{const latest = $derived(latestPoint(trend.points))}
+						{const minLine = $derived(
+							latest ? referenceLine(trend.points, latest.referenceMin) : null
+						)}
+						{const maxLine = $derived(
+							latest ? referenceLine(trend.points, latest.referenceMax) : null
+						)}
+						{const bounds = $derived(trendBounds(trend.points))}
+						<div class="panel">
 							<div class="flex items-start justify-between gap-3">
 								<div>
 									<h3 class="text-sm font-bold">{trend.label}</h3>
-									<div class="text-xs text-surface-600">{trend.points.length} records</div>
+									<div class="text-xs text-secondary">{trend.points.length} records</div>
 								</div>
 								{#if latest}
 									<div class="text-right">
 										<div class="text-lg font-bold">
 											{numberFormat.format(latest.value)}
-											<span class="text-xs font-medium text-surface-600">{latest.unit ?? ''}</span>
+											<span class="text-xs font-medium text-secondary">{latest.unit ?? ''}</span>
 										</div>
-										<div class="text-xs text-surface-600">{deltaLabel(trend.points)}</div>
+										<div class="text-xs text-secondary">{deltaLabel(trend.points)}</div>
 									</div>
 								{/if}
 							</div>
@@ -312,7 +311,7 @@
 									</a>
 								{/each}
 							</svg>
-							<div class="flex items-center justify-between text-xs text-surface-600">
+							<div class="flex items-center justify-between text-xs text-secondary">
 								<span>{formatDate(trend.points[0]?.date)}</span>
 								<span>{formatDate(trend.points[trend.points.length - 1]?.date)}</span>
 							</div>
@@ -323,13 +322,13 @@
 		</section>
 
 		<aside class="space-y-4">
-			<section class="dashboard-panel">
+			<section class="panel">
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<h2 class="section-title">Exam activity</h2>
-					<CalendarDays class="text-surface-500" size={18} />
+					<CalendarDays class="text-muted" size={18} />
 				</div>
 				{#if yearlyBuckets.length === 0}
-					<p class="text-sm text-surface-700">No examinations recorded.</p>
+					<p class="text-sm text-secondary">No examinations recorded.</p>
 				{:else}
 					<div class="space-y-3">
 						{#each yearlyBuckets as bucket}
@@ -345,42 +344,42 @@
 										style={`width: ${bucketWidth(bucket.flagged, maxBucketTotal())}`}
 									></span>
 								</div>
-								<div class="text-right text-surface-700">{bucket.total}</div>
+								<div class="text-right text-secondary">{bucket.total}</div>
 							</div>
 						{/each}
 					</div>
 				{/if}
 			</section>
 
-			<section class="dashboard-panel">
+			<section class="panel">
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<div>
 						<h2 class="section-title">Flagged mix</h2>
-						<div class="text-xs text-surface-600">Since {formatDate(recentFlaggedCutoff)}</div>
+						<div class="text-xs text-secondary">Since {formatDate(recentFlaggedCutoff)}</div>
 					</div>
-					<Gauge class="text-surface-500" size={18} />
+					<Gauge class="text-muted" size={18} />
 				</div>
 				{#if flaggedByTest.length === 0}
-					<p class="text-sm text-surface-700">No flagged results in the last year.</p>
+					<p class="text-sm text-secondary">No flagged results in the last year.</p>
 				{:else}
 					<div class="space-y-3">
 						{#each flaggedByTest as item}
 							<div>
 								<div class="flex items-center justify-between gap-3 text-sm">
 									<span class="font-semibold">{item.name}</span>
-									<span class="text-surface-700">{item.count}</span>
+									<span class="text-secondary">{item.count}</span>
 								</div>
-								<div class="mt-1 flex h-2 overflow-hidden rounded-sm bg-surface-100">
+								<div class="mt-1 flex h-2 overflow-hidden rounded-sm bg-inset">
 									<span
-										class="bg-red-600"
+										class="bg-danger"
 										style={`width: ${Math.round((item.high / item.count) * 100)}%`}
 									></span>
 									<span
-										class="bg-amber-500"
+										class="bg-warning"
 										style={`width: ${Math.round((item.low / item.count) * 100)}%`}
 									></span>
 								</div>
-								<div class="mt-1 text-xs text-surface-600">
+								<div class="mt-1 text-xs text-secondary">
 									{item.high} high, {item.low} low {item.unit ? `(${item.unit})` : ''}
 								</div>
 							</div>
@@ -392,18 +391,18 @@
 	</div>
 
 	<div class="grid gap-4 lg:grid-cols-2">
-		<section class="dashboard-panel">
+		<section class="panel">
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<div>
 					<h2 class="section-title">Recent flagged results</h2>
-					<div class="text-xs text-surface-600">Since {formatDate(recentFlaggedCutoff)}</div>
+					<div class="text-xs text-secondary">Since {formatDate(recentFlaggedCutoff)}</div>
 				</div>
-				<AlertTriangle class="text-surface-500" size={18} />
+				<AlertTriangle class="text-muted" size={18} />
 			</div>
 			{#if recentFlaggedRows.length === 0}
-				<p class="text-sm text-surface-700">No flagged results in the last year.</p>
+				<p class="text-sm text-secondary">No flagged results in the last year.</p>
 			{:else}
-				<div class="table-cards overflow-hidden rounded-md border border-surface-200">
+				<div class="table-cards overflow-hidden rounded-md border border-line">
 					<table class="data-table compact-table">
 						<thead>
 							<tr>
@@ -417,12 +416,9 @@
 							{#each recentFlaggedRows as row}
 								<tr class="result-row-abnormal">
 									<td data-label="Result">
-										<a
-											href={`/examinations/${row.examination.id}`}
-											class="font-semibold hover:underline"
-										>
+										<Link href={`/examinations/${row.examination.id}`}>
 											{row.result.name}
-										</a>
+										</Link>
 									</td>
 									<td data-label="Value">
 										{resultValue(row.result)}
@@ -439,29 +435,29 @@
 			{/if}
 		</section>
 
-		<section class="dashboard-panel">
+		<section class="panel">
 			<div class="mb-3 flex items-center justify-between gap-3">
 				<h2 class="section-title">Latest numeric results</h2>
-				<Activity class="text-surface-500" size={18} />
+				<Activity class="text-muted" size={18} />
 			</div>
 			{#if latestResults.length === 0}
-				<p class="text-sm text-surface-700">No numeric lab results.</p>
+				<p class="text-sm text-secondary">No numeric lab results.</p>
 			{:else}
-				<div class="divide-y divide-surface-200">
+				<div class="divide-y divide-line">
 					{#each latestResults as row}
 						<a
 							href={`/examinations/${row.examination.id}`}
-							class="grid grid-cols-[1fr_auto] gap-3 py-2 text-sm hover:bg-surface-50"
+							class="grid grid-cols-[1fr_auto] gap-3 py-2 text-sm hover:bg-canvas"
 						>
 							<span class="min-w-0">
 								<span class="block truncate font-semibold">{row.result.name}</span>
-								<span class="block text-xs text-surface-600"
+								<span class="block text-xs text-secondary"
 									>{formatDate(row.examination.exam_date)}</span
 								>
 							</span>
 							<span class="text-right font-semibold">
 								{resultValue(row.result)}
-								<span class="text-xs font-medium text-surface-600">{row.result.unit ?? ''}</span>
+								<span class="text-xs font-medium text-secondary">{row.result.unit ?? ''}</span>
 							</span>
 						</a>
 					{/each}
@@ -473,19 +469,17 @@
 	<section class="space-y-3">
 		<div class="flex items-center justify-between gap-3">
 			<h2 class="section-title">Recent documents</h2>
-			<a href="/documents" class="text-sm font-semibold text-primary-700 hover:underline">
-				All documents
-			</a>
+			<Link href="/documents">All documents</Link>
 		</div>
 
 		{#if data.overview.recent_documents.length === 0}
 			<div
-				class="rounded-md border border-dashed border-surface-300 bg-white p-6 text-sm text-surface-700"
+				class="rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
 			>
 				No documents uploaded.
 			</div>
 		{:else}
-			<div class="table-cards overflow-hidden rounded-md border border-surface-200 bg-white">
+			<div class="table-cards overflow-hidden rounded-md border border-line bg-surface">
 				<table class="data-table">
 					<thead>
 						<tr>
@@ -499,12 +493,9 @@
 						{#each data.overview.recent_documents as document}
 							<tr>
 								<td data-label="Title">
-									<a
-										href={`/api/documents/${document.id}/download`}
-										class="font-semibold text-primary-700 hover:underline"
-									>
+									<Link href={`/api/documents/${document.id}/download`}>
 										{document.title}
-									</a>
+									</Link>
 								</td>
 								<td data-label="Issued">{formatDate(document.issued_at)}</td>
 								<td data-label="Type">{document.document_type}</td>

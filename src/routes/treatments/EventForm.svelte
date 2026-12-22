@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Checkbox, Field, FormError, Textarea } from '@smykla-skalski/sui';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/apiClient';
 	import type { TreatmentEvent } from '$lib/types';
@@ -48,29 +49,26 @@
 </script>
 
 <form
-	class="grid gap-4 rounded-md border border-surface-200 bg-white p-4 sm:grid-cols-2"
+	class="grid gap-4 rounded-md border border-line bg-surface p-4 sm:grid-cols-2"
 	onsubmit={save}
 >
 	<h2 class="font-semibold sm:col-span-2">
 		{original ? `Correct version ${original.revision}` : 'New event'}
 	</h2>
-	<label class="label">
-		<span>Treatment name</span>
-		<input class="input" name="name" value={original?.name ?? ''} required maxlength="200" />
-	</label>
-	<label class="label">
+	<Field label="Treatment name" name="name" value={original?.name ?? ''} required maxlength={200} />
+	<label class="field-label">
 		<span>Event type</span>
-		<select class="select" name="kind" value={original?.kind ?? 'start'}>
+		<select class="native-field" name="kind" value={original?.kind ?? 'start'}>
 			<option value="start">Start</option>
 			<option value="change">Change</option>
 			<option value="stop">Stop</option>
 		</select>
 	</label>
 	<div class="space-y-2">
-		<label class="label">
+		<label class="field-label">
 			<span>Effective date</span>
 			<input
-				class="input"
+				class="native-field"
 				type="date"
 				name="effective_on"
 				value={original?.effective_on ?? ''}
@@ -78,36 +76,32 @@
 				disabled={unknownDate}
 			/>
 		</label>
-		<label class="flex items-center gap-2 text-sm">
-			<input type="checkbox" class="checkbox" bind:checked={unknownDate} /> Date unknown
-		</label>
+		<Checkbox bind:checked={unknownDate}>Date unknown</Checkbox>
 	</div>
-	<label class="label">
+	<label class="field-label">
 		<span>Linked document (optional)</span>
-		<select class="select" name="document_id" value={original?.document_id ?? ''}>
+		<select class="native-field" name="document_id" value={original?.document_id ?? ''}>
 			<option value="">None</option>
 			{#each documents as document}
 				<option value={document.id}>{document.title} (#{document.id})</option>
 			{/each}
 		</select>
 	</label>
-	<label class="label sm:col-span-2">
+	<label class="field-label sm:col-span-2">
 		<span>Recorded instructions</span>
-		<textarea
-			class="textarea"
+		<Textarea
 			name="instructions"
 			value={original?.instructions ?? ''}
 			required
-			maxlength="4000"
-			rows="3"></textarea>
+			maxlength={4000}
+			rows={3}
+		/>
 	</label>
 	<div class="flex flex-wrap items-center gap-3 sm:col-span-2">
-		<button class="btn preset-filled-primary-500" type="submit" disabled={saving}
-			>{original ? 'Save correction' : 'Save event'}</button
+		<Button type="submit" disabled={saving} tone="signal"
+			>{original ? 'Save correction' : 'Save event'}</Button
 		>
-		<button class="btn preset-tonal-surface" type="button" disabled={saving} onclick={() => close()}
-			>Cancel</button
-		>
-		{#if error}<p class="text-sm text-error-700" role="alert">{error}</p>{/if}
+		<Button type="button" disabled={saving} onclick={() => close()}>Cancel</Button>
+		{#if error}<FormError message={error} />{/if}
 	</div>
 </form>

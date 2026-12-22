@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { PageHeader } from '@smykla-skalski/sui';
 	import { page } from '$app/stores';
 </script>
 
 <section class="space-y-3">
-	<h1 class="page-title">Something failed</h1>
-	<p class="text-surface-700">{$page.error?.message ?? 'Unexpected error'}</p>
+	<PageHeader title="Something failed" />
+	<p class="text-secondary">{$page.error?.message ?? 'Unexpected error'}</p>
 </section>

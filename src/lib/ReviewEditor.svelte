@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Checkbox, TextInput } from '@smykla-skalski/sui';
 	import { localDate } from '$lib/supplements';
 	import { parseRequirements } from '$lib/testOrders';
 	import type { TestOrder } from '$lib/types';
@@ -15,7 +16,7 @@
 		suggested?: string[];
 	} = $props();
 	let interval = $state(false);
-	let days = $state<number>();
+	let days = $state<number | null>(null);
 	let key: string | undefined;
 	let previous: string | undefined;
 
@@ -46,39 +47,38 @@
 </script>
 
 <form class="mt-3 grid min-w-0 gap-3 text-sm sm:grid-cols-2" onsubmit={submit}>
-	<label class="label sm:col-span-2"
+	<label class="field-label sm:col-span-2"
 		>Required test keys
-		<input
-			class="input"
+		<TextInput
 			required
 			name="tests"
 			value={order?.requirements.map((g) => g.join('|')).join(', ') ?? suggested.join(', ')}
 		/>
-		<span class="text-xs text-surface-600"
+		<span class="text-xs text-secondary"
 			>Separate tests with commas and alternatives with |. Only new, confirmed results can complete
 			a review.</span
 		>
 	</label>
-	<label class="label"
+	<label class="field-label"
 		>Review timing
-		<select class="select" bind:value={interval}>
+		<select class="native-field" bind:value={interval}>
 			<option value={false}>On a date</option>
 			<option value={true}>After an interval</option>
 		</select>
 	</label>
 	{#if interval}
-		<label class="label"
+		<label class="field-label"
 			>Days from today
-			<input type="number" class="input" min="1" max="36500" step="1" required bind:value={days} />
+			<TextInput type="number" min="1" max="36500" step="1" required bind:value={days} />
 			{#if days && days > 0 && days <= 36500 && Number.isInteger(days)}<span
 					>Due {afterDays(days)}</span
 				>{/if}
 		</label>
 	{:else}
-		<label class="label"
+		<label class="field-label"
 			>Review date
 			<input
-				class="input"
+				class="native-field"
 				type="date"
 				name="date"
 				required
@@ -87,20 +87,14 @@
 			/>
 		</label>
 	{/if}
-	<label class="flex items-start gap-2 sm:col-span-2">
-		<input
-			class="checkbox"
-			type="checkbox"
-			name="digest"
-			checked={order?.supplement_digest ?? false}
-		/>
+	<Checkbox name="digest" checked={order?.supplement_digest ?? false} class="sm:col-span-2">
 		Include this review in the generic Telegram count if reminders are enabled in Settings.
-	</label>
-	<p class="text-xs text-surface-600 sm:col-span-2">
+	</Checkbox>
+	<p class="text-xs text-secondary sm:col-span-2">
 		A change, pause or stop retires this review on its effective date. Results never change your
 		schedule.
 	</p>
-	<button class="btn preset-filled-primary-500 w-fit" type="submit" disabled={busy}
-		>{order ? 'Save review' : 'Schedule review'}</button
+	<Button type="submit" disabled={busy} class="w-fit" tone="signal"
+		>{order ? 'Save review' : 'Schedule review'}</Button
 	>
 </form>
