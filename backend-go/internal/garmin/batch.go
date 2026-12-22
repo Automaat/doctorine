@@ -146,8 +146,12 @@ type endpoint struct {
 func (c *client) endpoints() []endpoint {
 	var enabled []endpoint
 	for _, e := range []endpoint{
-		{"daily", []string{"steps", "resting_heart_rate", "stress", "body_battery"}, c.daily},
-		{"sleep", []string{"sleep"}, c.sleep},
+		{"daily", []string{
+			"steps", "resting_heart_rate", "stress", "body_battery",
+			"moderate_intensity", "vigorous_intensity", "distance", "sedentary_time",
+			"active_energy", "body_battery_high", "body_battery_low",
+		}, c.daily},
+		{"sleep", sleepMetricNames, c.sleep},
 		{"hrv", []string{"hrv"}, c.hrv},
 		{"activities", []string{"session"}, c.activities},
 		{"weight", []string{

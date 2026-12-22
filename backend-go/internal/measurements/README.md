@@ -106,6 +106,8 @@ for the formulas and input checks.
 Use the sleep interval for room alignment and its measured value for
 duration. Awake time can make these differ. Keep the Garmin HRV average
 separate from SDNN and RMSSD. Missing data has no sample.
+See the [Garmin watch mappings](../garmin/README.md#watch-metrics) for sleep
+scores, awakenings, overnight averages, daily activity and Body Battery extrema.
 
 [Health Auto Export](../healthexport/README.md) uses priority 20. Weight,
 daily steps and total sleep share the series above. Its sleep day follows

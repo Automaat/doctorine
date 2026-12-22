@@ -30,12 +30,14 @@ func (id identity) conflicts(profile int64) bool {
 
 type dailySummary struct {
 	identity
-	Date     string `json:"calendarDate"`
-	Wellness *bool  `json:"includesWellnessData"`
-	Steps    *int32 `json:"totalSteps"`
-	Resting  *int32 `json:"restingHeartRate"`
-	Stress   *int32 `json:"averageStressLevel"`
-	Battery  *int32 `json:"bodyBatteryAtWakeTime"`
+	dailyMetrics
+	Date     string           `json:"calendarDate"`
+	Wellness *bool            `json:"includesWellnessData"`
+	Activity watchField[bool] `json:"includesActivityData"`
+	Steps    *int32           `json:"totalSteps"`
+	Resting  *int32           `json:"restingHeartRate"`
+	Stress   *int32           `json:"averageStressLevel"`
+	Battery  *int32           `json:"bodyBatteryAtWakeTime"`
 }
 
 func (c *client) daily(ctx context.Context, b *batch) error {
@@ -54,11 +56,16 @@ func (c *client) daily(ctx context.Context, b *batch) error {
 		if r.Date == "" {
 			continue
 		}
-		if !r.matches(c.cfg.profile, true) || r.Date != date || (r.Wellness != nil && !*r.Wellness) {
+		wellness := r.Wellness == nil || *r.Wellness
+		if !r.matches(c.cfg.profile, true) || r.Date != date || (!wellness && (r.Activity.value == nil || !*r.Activity.value)) {
 			b.skipped++
 			continue
 		}
 		group := opaque("daily", date)
+		r.addActivity(b, group, at)
+		if !wellness {
+			continue
+		}
 		if r.Steps != nil && *r.Steps >= 0 {
 			b.add(group, "steps", "daily_total", "count", float64(*r.Steps), at, nil)
 		}
@@ -71,16 +78,28 @@ func (c *client) daily(ctx context.Context, b *batch) error {
 		if r.Battery != nil && *r.Battery >= 5 && *r.Battery <= 100 {
 			b.add(group, "body_battery", "garmin_at_wake", "score", float64(*r.Battery), at, nil)
 		}
+		r.addWellness(b, group, at)
 	}
 	return nil
 }
 
 type night struct {
 	identity
-	ID      int64           `json:"id"`
-	Start   json.RawMessage `json:"sleepStartTimestampGMT"`
-	End     json.RawMessage `json:"sleepEndTimestampGMT"`
-	Seconds int32           `json:"sleepTimeSeconds"`
+	sleepMetrics
+	ID           int64              `json:"id"`
+	Start        json.RawMessage    `json:"sleepStartTimestampGMT"`
+	End          json.RawMessage    `json:"sleepEndTimestampGMT"`
+	Seconds      *int32             `json:"sleepTimeSeconds"`
+	Confirmed    watchField[bool]   `json:"sleepWindowConfirmed"`
+	Confirmation watchField[string] `json:"sleepWindowConfirmationType"`
+}
+
+func (r night) confirmedWindow() bool {
+	if r.Confirmed.invalid || r.Confirmation.invalid || (r.Confirmed.value != nil && !*r.Confirmed.value) {
+		return false
+	}
+	kind := r.Confirmation.value
+	return kind == nil || (*kind != "unconfirmed" && *kind != "off_wrist")
 }
 
 // The schema specifies date-time, while the field description specifies UTC milliseconds.
@@ -105,11 +124,17 @@ func (c *client) sleep(ctx context.Context, b *batch) error {
 	for _, r := range rows {
 		start, end := sleepTime(r.Start), sleepTime(r.End)
 		if !r.matches(c.cfg.profile, true) || !unique[r.ID] || start.IsZero() || !b.contains(end) ||
-			!end.After(start) || end.Sub(start) > 24*time.Hour || r.Seconds <= 0 || time.Duration(r.Seconds)*time.Second > end.Sub(start)+time.Second {
+			!end.Truncate(time.Microsecond).After(start) || end.Sub(start) > 24*time.Hour ||
+			!r.confirmedWindow() ||
+			(r.Seconds != nil && (*r.Seconds <= 0 || time.Duration(*r.Seconds)*time.Second > end.Sub(start)+time.Second)) {
 			b.skipped++
 			continue
 		}
-		b.add(recordID("sleep", r.ID), "sleep", "total", "min", float64(r.Seconds)/60, start, &end)
+		before := len(b.samples)
+		r.addSleep(b, start, end)
+		if len(b.samples) == before {
+			b.skipped++
+		}
 	}
 	return nil
 }

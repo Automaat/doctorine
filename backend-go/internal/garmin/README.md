@@ -74,8 +74,9 @@ api garmin history --scope watch --from 2023-01-01 --to 2023-12-31
 
 Preview contacts Garmin and reads the database. Check each JSON line for the
 date range, metric states, valid sample counts, skipped records and proposed
-sample changes. A missing metric or a day with no data leaves existing samples
-alone. Weight includes the configured scale metrics. Watch includes every
+sample changes. A gap alone leaves existing samples unchanged. Corrections can
+invalidate related readings as described below. Weight includes the configured
+scale metrics. Watch includes every
 configured scope except weight. An empty selection or unknown scope fails.
 
 To apply the same windows and then verify them, run
@@ -166,3 +167,74 @@ field does not discard the weigh-in. Missing or null fields produce no sample.
   row restores the calculations. The worker also retracts earlier muscle
   or bone values that conflict with a corrected weight or component.
   Replaying a correction adds no revisions.
+
+## Watch metrics
+
+The `sleep` and `daily` scopes use the same fields for scheduled sync and
+historical import. The tables map the Personal API [OpenAPI schema](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/)
+to the authenticated [measurement reads](../measurements/README.md).
+Each metric has its own sample ID and coverage state. Values are reported by
+Garmin. Missing, null, malformed or out-of-range optional values leave gaps.
+An explicit zero is valid for counts, awake time, daily activity durations,
+distance, energy, sleep score and stress.
+
+### Sleep
+
+Each `DailySleepDTO` uses the confirmed GMT start and end, with the local
+wake date as its day. The samples share the group of the provider sleep ID.
+We skip duplicate IDs, explicitly unconfirmed or off-wrist windows, intervals
+over 24 hours and intervals that collapse at database precision. A reported
+sleep total must be positive and fit the window within one second. A missing
+total leaves other valid readings available. We never infer durations from
+the interval, sleep stages or naps. A malformed confirmation flag or type
+skips only that night.
+
+On an unchanged interval, missing fields retain their earlier readings.
+When Garmin corrects the interval or the profile time zone changes, both
+measurement views hide omitted readings from the old window. If the corrected
+window has no usable measurements, this requires `sleepWindowConfirmed: true`.
+The worker keeps earlier revisions and restores readings if Garmin reports
+them again.
+
+| Provider field              | Metric              | Definition       | Unit    |
+| --------------------------- | ------------------- | ---------------- | ------- |
+| `sleepScores.overall.value` | `sleep_score`       | `garmin_overall` | `score` |
+| `awakeSleepSeconds`         | `sleep_awake`       | `awake_duration` | `min`   |
+| `awakeCount`                | `sleep_awakenings`  | `awake_count`    | `count` |
+| `avgHeartRate`              | `sleep_heart_rate`  | `average`        | `bpm`   |
+| `averageRespirationValue`   | `sleep_respiration` | `average`        | `brpm`  |
+| `avgSleepStress`            | `sleep_stress`      | `garmin_average` | `score` |
+
+Only the overall score and [stress](https://support.garmin.com/en-IE/?faq=WT9BmhjacO4ZpxbCc0EKn9)
+use the 0–100 scale here. Heart rate and [respiration](https://support.garmin.com/en-GB/?faq=2yEgS0Pax53UDqUH7q4WC6)
+must be positive, in beats and breaths per minute respectively. Awake time
+is omitted if it and measured sleep exceed the window by more than one
+second. Score components, feedback and notes are ignored.
+
+### Daily activity
+
+Each `UserDailySummaryDto` uses the local summary date at midnight and the
+same group as steps. Daily durations must fit the local day, including
+daylight saving changes. Intensity minutes stay separate, with no doubling
+of vigorous minutes. Distance already includes activity and step distance.
+We never add session totals to these summaries.
+
+When `includesWellnessData` is false and `includesActivityData` is true, the
+worker imports only reported distance, active energy and intensity minutes.
+Without either kind of data it skips the summary.
+
+| Provider field             | Metric               | Definition         | Unit    |
+| -------------------------- | -------------------- | ------------------ | ------- |
+| `moderateIntensityMinutes` | `moderate_intensity` | `daily_total`      | `min`   |
+| `vigorousIntensityMinutes` | `vigorous_intensity` | `daily_total`      | `min`   |
+| `totalDistanceMeters`      | `distance`           | `daily_total`      | `m`     |
+| `sedentarySeconds`         | `sedentary_time`     | `daily_total`      | `min`   |
+| `activeKilocalories`       | `active_energy`      | `daily_total`      | `kcal`  |
+| `bodyBatteryHighestValue`  | `body_battery_high`  | `garmin_daily_max` | `score` |
+| `bodyBatteryLowestValue`   | `body_battery_low`   | `garmin_daily_min` | `score` |
+
+Active energy excludes basal calories and shares the Health Auto Export
+series, so the daily view selects one source. The adapter uses the same
+[5–100 range](https://support.garmin.com/en-GB/?faq=VOFJAsiXut9K19k1qEn5W5)
+as Body Battery at wake. A single valid extreme can stand alone. If both
+are in range and the high is below the low, both are omitted.
