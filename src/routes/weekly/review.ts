@@ -1,4 +1,9 @@
-import { parseDate, type CalendarDate } from '@internationalized/date';
+import {
+	fromAbsolute,
+	parseDate,
+	toCalendarDate,
+	type CalendarDate
+} from '@internationalized/date';
 import type { Night } from '$lib/homeAssistant';
 
 export interface Reading {
@@ -126,13 +131,24 @@ export function format(value: number | null, unit: string) {
 	);
 }
 
+function deviceDayInProgress(row: Reading, instant: number) {
+	if (!row.timezone) return false;
+	try {
+		return row.day >= toCalendarDate(fromAbsolute(instant, row.timezone)).toString();
+	} catch (error) {
+		// Browser time zone data can lag the device. Keep the browser-day exclusion.
+		if (error instanceof RangeError) return false;
+		throw error;
+	}
+}
+
 export function reviewSeries(
 	days: string[],
 	daily: Reading[],
 	samples: Reading[],
 	nights: Night[],
 	choices: Record<string, string>,
-	today: string
+	{ today, instant }: { today: string; instant: number }
 ) {
 	return metrics
 		.map(([label, metric, definition, unit]) => {
@@ -168,18 +184,23 @@ export function reviewSeries(
 						: mean(values).value;
 				return { day, rows, options, value, changed };
 			});
-			const values = points.map((p) => p.value);
 			const cumulative = metric === 'steps' || metric === 'session';
-			const periodDays = cumulative && days[13] === today ? 6 : 7;
-			const current = mean(values.slice(7, 7 + periodDays));
-			const prior = mean(values.slice(0, periodDays));
+			const week = points.slice(7).map(({ day, rows, value }, i) => {
+				const incomplete =
+					cumulative && (day === today || rows.some((row) => deviceDayInProgress(row, instant)));
+				return { day, value, before: points[i].value, incomplete };
+			});
+			const excludedDays = week.filter((p) => p.incomplete).map((p) => p.day);
+			const included = week.filter((p) => !p.incomplete);
+			const periodDays = included.length;
+			const current = mean(included.map((p) => p.value));
+			const prior = mean(included.map((p) => p.before));
 			const change = mean(
-				points.slice(7).map(({ day, value }, i) => {
-					const before = values[i];
+				included.map(({ day, value, before }) => {
 					return day === today || value === null || before === null ? null : value - before;
 				})
 			);
-			return { label, metric, unit, points, periodDays, current, prior, change };
+			return { label, metric, unit, points, periodDays, excludedDays, current, prior, change };
 		})
 		.filter(
 			(s) =>

@@ -90,20 +90,86 @@ const fixtures: Record<string, unknown[]> = {
 	]
 };
 
-test('never falls back to legacy orders when plan ownership is ambiguous', async ({ page }) => {
-	const paths: string[] = [];
-	await page.route('**/api/**', (route) => {
-		const path = new URL(route.request().url()).pathname;
-		paths.push(path);
-		if (path === '/api/weekly/plan') return route.fulfill({ status: 403 });
-		if (path === '/api/test-orders') return route.fulfill({ json: fixtures['/api/weekly/plan'] });
-		return route.fulfill({ json: path === '/api/measurements/daily' ? [weight] : [] });
+for (const [status, message] of [
+	[403, 'Follow-up ownership cannot be verified for this account.'],
+	[503, 'Could not load follow-ups. Please try again.']
+] as const) {
+	test(`handles plan error ${status} without requesting legacy orders`, async ({ page }) => {
+		const paths: string[] = [];
+		await page.route('**/api/**', (route) => {
+			const path = new URL(route.request().url()).pathname;
+			paths.push(path);
+			if (path === '/api/weekly/plan')
+				return route.fulfill({ status, json: { detail: 'Synthetic private detail' } });
+			return route.fulfill({ json: path === '/api/measurements/daily' ? [weight] : [] });
+		});
+		await page.goto('/weekly?end=' + day);
+		const main = page.getByRole('main');
+		await expect(main).toContainText(message);
+		await expect(main).not.toContainText('Synthetic private detail');
+		await expect(main).not.toContainText('No open follow-ups');
+		await expect(page.locator('#day-' + day)).toContainText('Weight · 70 kg');
+		expect(paths).toContain('/api/weekly/plan');
+		expect(paths).not.toContain('/api/test-orders');
 	});
-	await page.goto('/weekly?end=' + day);
-	await expect(page.getByRole('main')).toContainText('Follow-ups unavailable.');
-	await expect(page.locator('#day-' + day)).toContainText('Weight · 70 kg');
-	expect(paths).toContain('/api/weekly/plan');
-	expect(paths).not.toContain('/api/test-orders');
+}
+
+test.describe('browser ahead of the device', () => {
+	test.use({ timezoneId: 'Pacific/Kiritimati' });
+
+	test('keeps Warsaw records but compares only finished weekdays', async ({ page }) => {
+		await page.clock.setFixedTime(new Date('2026-03-29T11:00:00Z'));
+		const daily = [
+			['2026-03-21', 4000, 20],
+			['2026-03-22', 9000, 90],
+			['2026-03-23', 8000, 80],
+			['2026-03-28', 5000, 30],
+			[day, 600, 5]
+		] as const;
+		const rows = daily.flatMap(([date, steps, minutes]) => {
+			const reading = { ...scale, day: date, observed_at: date + 'T10:15:00Z' };
+			return [
+				{
+					...reading,
+					sample_id: 'steps-' + date,
+					metric: 'steps',
+					definition: 'daily_total',
+					unit: 'count',
+					value: steps
+				},
+				{
+					...reading,
+					sample_id: 'training-' + date,
+					metric: 'session',
+					definition: 'training_duration',
+					unit: 'min',
+					value: minutes,
+					ended_at: new Date(Date.parse(reading.observed_at) + minutes * 60000).toISOString()
+				}
+			];
+		});
+		await page.route('**/api/**', (route) =>
+			route.fulfill({
+				json: new URL(route.request().url()).pathname === '/api/measurements/daily' ? rows : []
+			})
+		);
+		await page.goto('/weekly');
+		await expect(page.getByLabel('Week ending')).toHaveValue('2026-03-30');
+		await expect(page.getByRole('main')).toContainText('No open follow-ups.');
+		const card = (name: string) =>
+			page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+		await expect(card('Steps')).toContainText('5,000 · 1/5 days');
+		await expect(card('Steps')).toContainText('Previous · 4,000 · 1/5 days');
+		await expect(card('Steps')).toContainText('Change +1,000 · 1 paired');
+		await expect(card('Training')).toContainText('30 min · 1/5 days');
+		await expect(card('Training')).toContainText('Previous · 20 min · 1/5 days');
+		await expect(card('Training')).toContainText('Change +10 min · 1 paired');
+		await expect(card('Training')).toContainText(day);
+		const record = page.locator('#day-' + day);
+		await expect(record).toContainText('Steps · 600');
+		await record.getByText(/Sources and gaps/).click();
+		await expect(record).toContainText('Training · 5 min');
+	});
 });
 
 test('preserves the plan and an explicit decision when the integration is unavailable', async ({

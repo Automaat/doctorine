@@ -6,7 +6,7 @@
 
 	let { data }: { data: PageData } = $props();
 	const orders = $derived(
-		[...(data.orders ?? [])].sort(
+		[...(data.plan.orders ?? [])].sort(
 			(a, b) =>
 				Number(nowQueue(b)) - Number(nowQueue(a)) ||
 				(a.due_on ?? '9999').localeCompare(b.due_on ?? '9999')
@@ -22,8 +22,10 @@
 <div class="grid items-start gap-4 lg:grid-cols-2">
 	<Section title="Next actions · current plan"
 		><div class="space-y-3">
-			{#if !data.orders}
-				<p>Follow-ups unavailable.</p>
+			{#if data.plan.unverified}
+				<p>Follow-up ownership cannot be verified for this account.</p>
+			{:else if !data.plan.orders}
+				<p>Could not load follow-ups. Please try again.</p>
 			{:else}
 				{#each orders as order (order.id)}
 					<div class="space-y-1 border-t border-line pt-2">
