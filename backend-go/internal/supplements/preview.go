@@ -128,6 +128,13 @@ func (p *Plan) cycleAverage(q Quantity) string {
 }
 
 func scaled(q Quantity, servings string) string {
+	var amount decimal.Decimal
+	if q.Amount != "" {
+		amount = decimal.RequireFromString(q.Amount)
+		if amount.IsZero() {
+			return "0"
+		}
+	}
 	if servings == "" {
 		return ""
 	}
@@ -138,7 +145,7 @@ func scaled(q Quantity, servings string) string {
 	if q.Amount == "" || q.Unit == "" {
 		return ""
 	}
-	return decimal.RequireFromString(q.Amount).Mul(count).String()
+	return amount.Mul(count).String()
 }
 
 func add(a, b string) string {

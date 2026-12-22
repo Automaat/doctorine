@@ -46,6 +46,31 @@ func TestKnownElementalIntake(t *testing.T) {
 	}
 }
 
+func TestZeroIngredient(t *testing.T) {
+	const date = "2026-03-28"
+	plan := &Plan{
+		Anchor: date, A: &Dose{Servings: "1"}, B: &Dose{},
+		Components: []Component{
+			{Name: "Iron", Quantity: Quantity{"0", ""}},
+			{Name: "Calcium", Quantity: Quantity{"0.000", "mg"}},
+			{Name: "Unknown", Quantity: Quantity{"", "mg"}},
+			{Name: "No unit", Quantity: Quantity{"10", ""}},
+			{Name: "Known", Quantity: Quantity{"10", "mg"}},
+		},
+	}
+	items := []Supplement{{History: []Revision{{Change: Change{Action: "start", EffectiveOn: date, Plan: plan}}}}}
+	local := time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC)
+	for offset, known := range []string{"10", ""} {
+		day := PreviewDay(items, local.AddDate(0, 0, offset))
+		for i, want := range [][2]string{{"0", "0"}, {"0", "0"}, {"", ""}, {"", ""}, {known, ""}} {
+			component := day.Products[0].Components[i]
+			if component.Amount != want[0] || component.CycleAverage != want[1] || day.Totals[i].CycleAverage != want[1] {
+				t.Errorf("%s: %+v, want day and average %q", day.Date, component, want)
+			}
+		}
+	}
+}
+
 func TestTabletHistory(t *testing.T) {
 	local := time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC)
 	start, change, stop := "2026-03-27", "2026-03-28", "2026-03-29"
