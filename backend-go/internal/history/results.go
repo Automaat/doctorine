@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const confirmedResult = `(r.value_numeric IS NOT NULL OR NULLIF(btrim(r.value_text),'') IS NOT NULL)`
+
 type result struct {
 	ID         int      `json:"id"`
 	ExamID     int      `json:"exam_id"`
@@ -34,7 +36,7 @@ func (a *answer) resultHistory(ctx context.Context, tx pgx.Tx, q query) error {
 		FROM (
 			SELECT r.*, e.exam_date, dense_rank() OVER (ORDER BY e.exam_date DESC) AS position
 			FROM examination_results r JOIN examinations e ON r.examination_id = e.id
-			WHERE r.test_key=$1
+			WHERE r.test_key=$1 AND `+confirmedResult+`
 		) dated WHERE position <= $2 ORDER BY exam_date DESC, id LIMIT 21`, q.TestKey, dates)
 	if err != nil {
 		return err

@@ -119,7 +119,9 @@ func (a *answer) recentEvents(ctx context.Context, tx pgx.Tx, userID int) error 
 }
 
 func (a *answer) testKeys(ctx context.Context, tx pgx.Tx) error {
-	rows, err := tx.Query(ctx, `SELECT DISTINCT test_key FROM examination_results ORDER BY test_key`)
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT r.test_key FROM examination_results r
+		WHERE `+confirmedResult+` ORDER BY r.test_key`)
 	if err != nil {
 		return err
 	}

@@ -209,6 +209,49 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 	}
 }
 
+func TestConfirmedResultsBeforeRanking(t *testing.T) {
+	pool := testPool(t)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users (id,username,password_hash,is_admin) VALUES (10,'one','synthetic',true);
+		INSERT INTO examinations(id,title,exam_date) VALUES
+			(1,'first','2026-01-01'),(2,'second','2026-02-01'),(3,'empty','2026-03-01'),(4,'tie','2026-01-01');
+		INSERT INTO examination_results(examination_id,test_key,name,value_numeric,value_text,unit) VALUES
+			(1,'marker','marker',0,NULL,'u'),(2,'marker','marker',1,NULL,'u'),
+			(3,'marker','marker',NULL,'  ','u'),(3,'empty','empty',NULL,NULL,'u'),
+			(3,'text','text',NULL,'negative',NULL)`)
+	read := func(question string) answer {
+		t.Helper()
+		body := ask(t, pool, 10, "synthetic", question, http.StatusOK)
+		var a answer
+		if err := json.Unmarshal([]byte(body), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	if a := read(tests); len(a.Keys) != 2 || a.Keys[0] != "marker" || a.Keys[1] != "text" {
+		t.Error(a)
+	}
+	if a := read(latest); len(a.Results) != 1 || a.Results[0].ExamID != 2 {
+		t.Error(a)
+	}
+	if a := read(`{"question":"latest","test_key":"empty"}`); len(a.Results) != 0 || !strings.Contains(a.Message, "No confirmed") {
+		t.Error(a)
+	}
+	if a := read(trend); len(a.Results) != 2 || !strings.Contains(a.Message, "higher") {
+		t.Error(a)
+	}
+	exec(`INSERT INTO examination_results(examination_id,test_key,name,value_numeric,unit)
+		VALUES (4,'marker','marker',2,'u')`)
+	if a := read(trend); len(a.Results) != 3 || !strings.Contains(a.Message, "Ambiguous") {
+		t.Error(a)
+	}
+}
+
 func TestManyConflictingRecords(t *testing.T) {
 	pool := testPool(t)
 	_, err := pool.Exec(t.Context(), `INSERT INTO users (id,username,password_hash,is_admin) VALUES (10,'one','synthetic',true);
