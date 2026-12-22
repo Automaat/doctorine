@@ -49,6 +49,8 @@ const scheduled = `
  WHERE ` + soleOwner + `
    AND p.chat_id=$1 AND (p.snooze_until IS NULL OR p.snooze_until <= $2::date)
    AND o.status='requested' AND o.due_on IS NOT NULL AND o.requested_on <= $2::date
+   AND (o.supplement_id IS NULL OR (o.supplement_digest AND current_review(o)
+        AND (o.date_source <> 'Deferred' OR o.due_on <= $2::date)))
    AND ((NOT p.mute_dates AND o.due_on - $2::date IN (-7,0,7))
      OR (NOT p.mute_recap AND extract(isodow FROM $2::date)=7 AND o.due_on <= $2::date + 7))
  ORDER BY o.id`

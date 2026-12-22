@@ -15,6 +15,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 )
 
 func database(t *testing.T) *pgxpool.Pool {
@@ -109,6 +110,104 @@ func TestConcurrentRestart(t *testing.T) {
 	checkState(t, pool, "sent")
 	if err := api.bot(t).tick(ctx, pool, monday); err != nil || api.sends.Load() != 1 {
 		t.Fatalf("sent %d: %v", api.sends.Load(), err)
+	}
+}
+
+func reviewDatabase(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := database(t)
+	execSQL(t, pool, `
+ UPDATE test_orders SET status='canceled';
+ INSERT INTO supplements(owner_id,name,value_text,frequency) VALUES(1,'private name','1','daily');
+ INSERT INTO supplement_revisions(owner_id,supplement_id,revision,effective_on,action,plan)
+ VALUES(1,1,1,'2000-01-01','start','{"purpose":"private reason","a":{"servings":"1"}}');
+ INSERT INTO test_orders(owner_id,supplement_id,supplement_revision,supplement_zone,
+ test_keys,reason,requested_on,due_on)
+ VALUES(1,1,1,'UTC','{private_key}','private name','2026-03-01','2026-03-30');`)
+	return pool
+}
+
+func TestSupplementReviewDigestAfterCorrectionAndDeletion(t *testing.T) {
+	pool := reviewDatabase(t)
+	optIn(t, pool)
+	execSQL(t, pool, `INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic','2026-03-02');
+	 UPDATE test_orders SET supplement_digest=true,status='completed',completed_on='2026-03-02',
+	 evidence_ids=ARRAY[1],examination_id=1 WHERE supplement_id=1`)
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 1})
+	_, err := supplements.NewStore(pool).Revise(ctx, 1, 1, supplements.Change{
+		Correction: true, Action: "start", EffectiveOn: "2000-01-01",
+		Plan: &supplements.Plan{Anchor: "2000-01-01", Purpose: "corrected", A: &supplements.Dose{Servings: "1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := fakeAPI{wantCount: 1}
+	bot := api.bot(t)
+	if err := bot.tick(ctx, pool, monday); err != nil || api.sends.Load() != 0 {
+		t.Fatal("completed review sent", err)
+	}
+	execSQL(t, pool, "DELETE FROM examinations WHERE id=1")
+	if err := bot.tick(ctx, pool, monday); err != nil || api.sends.Load() != 1 {
+		t.Fatal("missing reopened review", err)
+	}
+}
+
+func TestSupplementReviewDigest(t *testing.T) {
+	pool := reviewDatabase(t)
+	ctx := t.Context()
+	api := fakeAPI{wantCount: 1}
+	bot := api.bot(t)
+	optIn(t, pool)
+	if err := bot.tick(ctx, pool, monday); err != nil || api.checks.Load() != 0 {
+		t.Fatal("missing review consent", err)
+	}
+	execSQL(t, pool, `DELETE FROM telegram_preferences; UPDATE test_orders SET supplement_digest=true WHERE supplement_id=1`)
+	if err := bot.tick(ctx, pool, monday); err != nil || api.checks.Load() != 0 {
+		t.Fatal("missing global consent", err)
+	}
+	optIn(t, pool)
+	execSQL(t, pool, `UPDATE test_orders SET date_source='Deferred',due_on='2026-04-06' WHERE supplement_id=1`)
+	if err := bot.tick(ctx, pool, monday); err != nil || api.checks.Load() != 0 {
+		t.Fatal("snoozed review", err)
+	}
+	execSQL(t, pool, `UPDATE test_orders SET due_on='2026-03-30' WHERE supplement_id=1`)
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			if err := bot.tick(ctx, pool, monday); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := api.bot(t).tick(ctx, pool, monday); err != nil || api.sends.Load() != 1 {
+		t.Fatal("duplicate or missing generic digest", err)
+	}
+	checkState(t, pool, "sent")
+}
+
+func TestSupplementReviewFinalCheck(t *testing.T) {
+	for name, change := range map[string]string{
+		"revoked": `UPDATE test_orders SET supplement_digest=false WHERE supplement_id=1`,
+		"stop": `INSERT INTO supplement_revisions(owner_id,supplement_id,revision,effective_on,action)
+ VALUES(1,1,2,'2000-01-02','stop')`,
+		"deleted": `DELETE FROM supplements WHERE id=1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := reviewDatabase(t)
+			optIn(t, pool)
+			execSQL(t, pool, `UPDATE test_orders SET supplement_digest=true WHERE supplement_id=1`)
+			api := fakeAPI{verify: func(w http.ResponseWriter) {
+				if _, err := pool.Exec(t.Context(), change); err != nil {
+					t.Error(err)
+				}
+				fmt.Fprint(w, private)
+			}}
+			if err := api.bot(t).tick(t.Context(), pool, monday); err != nil || api.sends.Load() != 0 {
+				t.Fatal("stale send", err)
+			}
+			checkState(t, pool, "canceled")
+		})
 	}
 }
 

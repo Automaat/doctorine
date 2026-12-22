@@ -3,7 +3,7 @@
 	import { CalendarCheck } from 'lucide-svelte';
 	import { api } from '$lib/apiClient';
 	import type { TestOrder } from '$lib/types';
-	import { nowQueue } from '$lib/testOrders';
+	import { nowQueue, updatePath } from '$lib/testOrders';
 	import PlanEditor from '$lib/PlanEditor.svelte';
 	import FollowUpItem from '$lib/FollowUpItem.svelte';
 
@@ -11,7 +11,10 @@
 	let adding = $state(false);
 	let busy = $state(false);
 	let failure = $state('');
-	type Change = Omit<TestOrder, 'candidates' | 'today' | 'requirements'> & { changed_at: string };
+	type Change = Omit<TestOrder, 'candidates' | 'today' | 'requirements'> & {
+		changed_at: string;
+		available_evidence_ids: number[];
+	};
 	let history = $state<Change[] | null>(null);
 	const sorted = $derived(
 		[...orders].sort((a, b) => (a.due_on ?? '9999').localeCompare(b.due_on ?? '9999'))
@@ -26,8 +29,7 @@
 		busy = true;
 		failure = '';
 		try {
-			if (order)
-				await api.patch(`/api/test-orders/${order.id}`, { ...body, revision: order.revision });
+			if (order) await api.patch(updatePath(order), { ...body, revision: order.revision });
 			else await api.post('/api/test-orders', body);
 			history = null;
 			await invalidateAll();
@@ -108,7 +110,11 @@
 						{#if change.completed_on}
 							· Completed {change.completed_on}{/if}
 						{#each change.evidence_ids as id}
-							· <a class="underline" href={`/examinations/${id}`}>Exam #{id}</a>
+							{#if change.available_evidence_ids.includes(id)}
+								· <a class="underline" href={`/examinations/${id}`}>Exam #{id}</a>
+							{:else}
+								· Exam removed
+							{/if}
 						{/each}
 					</div>
 				</li>

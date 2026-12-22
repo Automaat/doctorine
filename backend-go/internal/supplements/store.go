@@ -55,9 +55,13 @@ func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 func (s *Store) Create(ctx context.Context, params CreateParams) (Supplement, error) {
 	var item Supplement
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Account erasure takes the exclusive lock before scanning this owner's products.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared('supplements'::regclass::int,$1)", auth.OwnerID(ctx)); err != nil {
+			return err
+		}
 		row := tx.QueryRow(ctx, `
 		INSERT INTO supplements (name, value_text, frequency, notes, owner_id)
-		VALUES ($1, $2, $3, $4, $5)
+		SELECT $1, $2, $3, $4, id FROM users WHERE id=$5
 		RETURNING id, name, value_text, frequency, notes, created_at, updated_at, '[]'::jsonb
 	`, params.Name, params.Value, params.Frequency, params.Notes, auth.OwnerID(ctx))
 		var err error

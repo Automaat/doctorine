@@ -34,10 +34,10 @@ func (c *Completer) ExaminationCreated(event examinations.ExaminationCreatedEven
 	defer cancel()
 	completed, err := c.store.CompleteMatching(ctx, event.ExaminationID, event.TestKeys)
 	if err != nil {
-		c.logger.Error("auto-complete test orders", "err", err, "examination_id", event.ExaminationID)
+		c.logger.Error("auto-complete test orders failed")
 		return
 	}
 	if completed > 0 {
-		c.logger.Info("auto-completed test orders", "count", completed, "examination_id", event.ExaminationID)
+		c.logger.Info("auto-completed test orders", "count", completed)
 	}
 }

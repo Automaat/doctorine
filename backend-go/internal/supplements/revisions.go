@@ -71,14 +71,55 @@ func (s *Store) Revise(ctx context.Context, id, expected int, c Change) (Revisio
 		} else if c.EffectiveOn < date || !allowed(action, c.Action) {
 			return errConflict
 		}
+		// Examination deletion locks cycles before it removes linked results.
+		if _, err := tx.Exec(ctx, `SELECT id FROM test_orders WHERE owner_id=$1 AND supplement_id=$2
+		    AND status IN ('requested','completed') ORDER BY id FOR UPDATE`, owner, id); err != nil {
+			return err
+		}
 		result, err = insertRevision(ctx, tx, id, rev+1, c)
 		if err != nil {
+			return err
+		}
+		if err = reconcileReviews(ctx, tx, id, result); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE supplements SET updated_at=now() AT TIME ZONE 'utc' WHERE owner_id=$1 AND id=$2`, owner, id)
 		return err
 	})
 	return result, err
+}
+
+func reconcileReviews(ctx context.Context, tx pgx.Tx, id int, v Revision) error {
+	owner := auth.OwnerID(ctx)
+	if v.Correction && v.Plan != nil {
+		// A completed review can reopen on evidence deletion. Carry the latest
+		// cycle with the correction and invalidate a panel that now predates it.
+		if _, err := tx.Exec(ctx, `WITH cycle AS (
+		    SELECT o.id, EXISTS (
+		        SELECT FROM examinations e WHERE e.owner_id=o.owner_id
+		        AND e.id=ANY(o.evidence_ids) AND e.exam_date < $4::text::date
+		    ) AS outdated
+		    FROM test_orders o WHERE o.owner_id=$1 AND o.supplement_id=$2
+		    ORDER BY o.id DESC LIMIT 1
+		)
+		UPDATE test_orders o SET supplement_revision=$3,
+		    requested_on=greatest(o.requested_on,$4::text::date),
+		    status=CASE WHEN cycle.outdated THEN 'requested' ELSE o.status END,
+		    completed_on=CASE WHEN NOT cycle.outdated THEN o.completed_on END,
+		    examination_id=CASE WHEN NOT cycle.outdated THEN o.examination_id END,
+		    evidence_ids=CASE WHEN cycle.outdated THEN '{}' ELSE o.evidence_ids END
+		    FROM cycle WHERE o.id=cycle.id AND o.status IN ('requested','completed')
+		    AND o.supplement_revision=$3-1 AND $4::text::date <= (now() AT TIME ZONE o.supplement_zone)::date`,
+			owner, id, v.Revision, v.EffectiveOn); err != nil {
+			return err
+		}
+	}
+	// Invalidate each remaining pending digest snapshot once under delivery's
+	// row lock. Future transitions are rechecked on the stored local calendar.
+	_, err := tx.Exec(ctx, `UPDATE test_orders SET status=CASE WHEN current_review(test_orders)
+	    THEN status ELSE 'canceled' END
+	    WHERE owner_id=$1 AND supplement_id=$2 AND status='requested' AND supplement_revision<>$3`, owner, id, v.Revision)
+	return err
 }
 
 func insertRevision(ctx context.Context, tx pgx.Tx, id, revision int, c Change) (Revision, error) {

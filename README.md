@@ -159,6 +159,33 @@ unit, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
 can remain available when the full total is unknown. Unparsed treatment
 instructions are never included in the preview.
 
+### Supplement reviews
+
+Choose **Plan a review** on an active product. Pick a date or enter the
+number of days from today and choose the required tests. The product shows
+the days since its schedule anchor, its purpose and the latest relevant
+confirmed result. Older results provide context only. A change, pause or
+stop retires the review when it takes effect. Correcting a plan that remains
+active preserves the latest review. Removing its evidence or moving the
+start date past a selected result reopens that review. Schedule a new
+review after a change or restart if you still need one.
+
+- A signed-in session can create a one-time review with
+  `POST /api/supplements/{id}/reviews`. Send the active schedule `revision`,
+  IANA `zone`, `due_on`, `requirements`, a stable `request_key` and optional
+  `digest` (defaults to false). The interval option calculates a calendar
+  date. The saved zone defines the local day for the schedule and cycle.
+- The follow-up plan shows due reviews and new candidates under **Now**.
+  Confirm one or more matching examinations saved since scheduling and
+  dated within the cycle. Every required group needs a confirmed result.
+  Removing an examination invalidates its match. Results never change doses
+  or stop products.
+- Use `PATCH /api/supplements/reviews/{order_id}` with the order `revision`
+  and a follow-up action. Edit `plan` and optional `digest`, snooze with
+  `defer_until`, cancel, or complete with explicit `evidence_ids`. Snoozing
+  hides the review from Now and digests until that date. Including it in
+  the generic count also requires the private Telegram opt-in in Settings.
+
 ### Treatment history
 
 Open **Treatment history** from the dashboard or Supplements. Each signed-in
@@ -398,7 +425,8 @@ Private project
 
 Use the authenticated test orders API for the dashboard, reminders, weekly
 reviews and visit reports. Templates stay local until the user enables one.
-All dates are calendar dates in UTC. Read the server's `today` value instead
+Dates use UTC except for supplement reviews, which use the saved schedule
+zone. Read the server's `today` value instead
 of comparing dates in the browser's timezone.
 
 - `GET /api/test-orders?status=requested` returns the active cycles. Use

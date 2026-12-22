@@ -6,12 +6,15 @@
 	import type { PageData } from './$types';
 	import ScheduleForm from './ScheduleForm.svelte';
 	import Preview from './Preview.svelte';
+	import Review from './Review.svelte';
 
 	let { data }: { data: PageData } = $props();
 	let editing = $state<{ id: number; action: Revision['action']; correction?: boolean }>();
-	let mounted = $state(false);
+	let today = $state('');
 	onMount(() => {
-		mounted = true;
+		today = localDate();
+		const timer = setInterval(() => (today = localDate()), 30000);
+		return () => clearInterval(timer);
 	});
 	let error = $state('');
 	let results = $derived(new Map(data.evidence.map((e) => [e.id, e])));
@@ -60,7 +63,10 @@
 		<h2 class="font-semibold">Products and history</h2>
 		{#each data.supplements as item (item.id)}
 			{const latest = $derived(item.history.at(-1))}
-			<article class="space-y-3 rounded-md border border-surface-200 bg-white p-4 wrap-anywhere">
+			<article
+				id={`product-${item.id}`}
+				class="scroll-mt-16 space-y-3 rounded-md border border-surface-200 bg-white p-4 wrap-anywhere"
+			>
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<h3 class="font-semibold">{item.name}</h3>
@@ -101,6 +107,23 @@
 								.join(' · ')}
 						{/if}
 					</p>
+					{#if today}
+						{const current = $derived(
+							item.history.findLast(
+								(v, i) => !item.history[i + 1]?.correction && v.effective_on <= today
+							)
+						)}
+						{#if current?.plan}
+							{const review = $derived(
+								data.reviews.find(
+									(o) => o.supplement_id === item.id && o.supplement_revision === current?.revision
+								)
+							)}
+							{#key [item.id, current.revision, review?.id, review?.revision, today].join('-')}
+								<Review id={item.id} {today} {current} {review} evidence={data.evidence} />
+							{/key}
+						{/if}
+					{/if}
 					<details>
 						<summary class="cursor-pointer text-sm font-semibold"
 							>History ({item.history.length})</summary
@@ -114,7 +137,7 @@
 											· Corrects revision {v.revision - 1}{/if}
 										{#if item.history[v.revision]?.correction}
 											· Superseded{/if}
-										{#if mounted}
+										{#if today}
 											· Saved <time datetime={v.recorded_at}
 												>{localDate(new Date(v.recorded_at))}</time
 											>{/if}

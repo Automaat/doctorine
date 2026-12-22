@@ -2,6 +2,7 @@
 	import type { TestOrder } from '$lib/types';
 	import { dueLabel, missing, requirementLabel } from '$lib/testOrders';
 	import PlanEditor from '$lib/PlanEditor.svelte';
+	import ReviewEditor from '$lib/ReviewEditor.svelte';
 	let {
 		order,
 		busy,
@@ -9,6 +10,12 @@
 	}: { order: TestOrder; busy: boolean; save: (body: object) => Promise<void> } = $props();
 	let selected = $state<number[]>([]);
 	let remaining = $derived(missing(order, selected));
+	let unavailable = $derived(
+		missing(
+			order,
+			order.candidates.map((c) => c.id)
+		)
+	);
 </script>
 
 <li
@@ -23,6 +30,17 @@
 			>{dueLabel(order)}</span
 		>
 	</div>
+	{#if order.supplement_id}
+		<div class="flex flex-wrap gap-2">
+			<a href={`/supplements#product-${order.supplement_id}`} class="underline"
+				>Purpose and history</a
+			>
+			<span>Include in digest · {order.supplement_digest ? 'Yes' : 'No'}</span>
+		</div>
+		{#if unavailable.length && order.candidates.length}
+			<p><b>Missing results</b> {requirementLabel(unavailable)}</p>
+		{/if}
+	{/if}
 	<div class="text-xs text-surface-600">
 		{order.source} · Cycle from {order.requested_on} · {order.cadence_months
 			? `Every ${order.cadence_months} months`
@@ -76,11 +94,19 @@
 		<span class="text-surface-600">#{order.id}</span>
 	</div>
 	<details>
-		<summary class="cursor-pointer font-medium">Edit plan</summary>
-		<PlanEditor {order} {busy} {save} />
+		<summary class="cursor-pointer font-medium"
+			>{order.supplement_id ? 'Reschedule or edit review' : 'Edit plan'}</summary
+		>
+		{#if order.supplement_id}
+			<ReviewEditor {order} {busy} {save} />
+		{:else}
+			<PlanEditor {order} {busy} {save} />
+		{/if}
 	</details>
 	<details>
-		<summary class="cursor-pointer font-medium">Defer, complete or cancel</summary>
+		<summary class="cursor-pointer font-medium"
+			>{order.supplement_id ? 'Snooze or cancel review' : 'Defer, complete or cancel'}</summary
+		>
 		<div class="mt-3 grid gap-3 sm:grid-cols-2">
 			<form
 				class="grid gap-2"
@@ -93,38 +119,47 @@
 					>New, later due date<input type="date" class="input" name="date" required /></label
 				>
 				<button disabled={busy} class="btn preset-tonal-primary-500 w-fit" type="submit"
-					>Defer</button
+					>{order.supplement_id ? 'Snooze' : 'Defer'}</button
 				>
 			</form>
-			<form
-				class="grid gap-2"
-				onsubmit={(e) => {
-					e.preventDefault();
-					save({ status: 'completed', completed_on: new FormData(e.currentTarget).get('date') });
-				}}
-			>
-				<label class="label"
-					>Completed without a result link<input
-						type="date"
-						class="input"
-						name="date"
-						min={order.requested_on}
-						max={order.today}
-						required
-					/></label
+			{#if !order.supplement_id}
+				<form
+					class="grid gap-2"
+					onsubmit={(e) => {
+						e.preventDefault();
+						save({ status: 'completed', completed_on: new FormData(e.currentTarget).get('date') });
+					}}
 				>
-				<button disabled={busy} class="btn preset-tonal-primary-500 w-fit" type="submit"
-					>Confirm completion</button
-				>
-			</form>
+					<label class="label"
+						>Completed without a result link<input
+							type="date"
+							class="input"
+							name="date"
+							min={order.requested_on}
+							max={order.today}
+							required
+						/></label
+					>
+					<button disabled={busy} class="btn preset-tonal-primary-500 w-fit" type="submit"
+						>Confirm completion</button
+					>
+				</form>
+			{/if}
 		</div>
 		<button
 			type="button"
 			class="mt-3 btn preset-tonal-error-500"
 			disabled={busy}
 			onclick={() => {
-				if (confirm('Cancel this order and stop future repeats?')) save({ status: 'canceled' });
-			}}>Cancel order</button
+				if (
+					confirm(
+						order.supplement_id
+							? 'Cancel this review? The supplement schedule will stay unchanged.'
+							: 'Cancel this order and stop future repeats?'
+					)
+				)
+					save({ status: 'canceled' });
+			}}>{order.supplement_id ? 'Cancel review' : 'Cancel order'}</button
 		>
 	</details>
 </li>

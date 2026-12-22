@@ -49,7 +49,20 @@ export function missing(order: TestOrder, ids: number[]) {
 }
 
 export function nowQueue(order: TestOrder) {
+	if (
+		order.supplement_id &&
+		order.date_source === 'Deferred' &&
+		order.due_on &&
+		order.due_on > order.today
+	)
+		return false;
 	return order.candidates.length > 0 || (!!order.due_on && order.due_on <= order.today);
+}
+
+export function updatePath(order: TestOrder) {
+	return order.supplement_id
+		? `/api/supplements/reviews/${order.id}`
+		: `/api/test-orders/${order.id}`;
 }
 
 export function dueLabel(order: TestOrder) {
