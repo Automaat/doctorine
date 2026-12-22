@@ -166,9 +166,9 @@ number of days from today and choose the required tests. The product shows
 the days since its schedule anchor, its purpose and the latest relevant
 confirmed result. Older results provide context only. A change, pause or
 stop retires the review when it takes effect. Correcting a plan that remains
-active preserves the open review. Results before a corrected start date
-no longer qualify. Schedule a new review after a change or restart if you
-still need one.
+active preserves the latest review. Removing its evidence or moving the
+start date past a selected result reopens that review. Schedule a new
+review after a change or restart if you still need one.
 
 - A signed-in session can create a one-time review with
   `POST /api/supplements/{id}/reviews`. Send the active schedule `revision`,

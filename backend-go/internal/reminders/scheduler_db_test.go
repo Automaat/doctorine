@@ -15,6 +15,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 )
 
 func database(t *testing.T) *pgxpool.Pool {
@@ -124,6 +125,31 @@ func reviewDatabase(t *testing.T) *pgxpool.Pool {
  test_keys,reason,requested_on,due_on)
  VALUES(1,1,1,'UTC','{private_key}','private name','2026-03-01','2026-03-30');`)
 	return pool
+}
+
+func TestSupplementReviewDigestAfterCorrectionAndDeletion(t *testing.T) {
+	pool := reviewDatabase(t)
+	optIn(t, pool)
+	execSQL(t, pool, `INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic','2026-03-02');
+	 UPDATE test_orders SET supplement_digest=true,status='completed',completed_on='2026-03-02',
+	 evidence_ids=ARRAY[1],examination_id=1 WHERE supplement_id=1`)
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 1})
+	_, err := supplements.NewStore(pool).Revise(ctx, 1, 1, supplements.Change{
+		Correction: true, Action: "start", EffectiveOn: "2000-01-01",
+		Plan: &supplements.Plan{Anchor: "2000-01-01", Purpose: "corrected", A: &supplements.Dose{Servings: "1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := fakeAPI{wantCount: 1}
+	bot := api.bot(t)
+	if err := bot.tick(ctx, pool, monday); err != nil || api.sends.Load() != 0 {
+		t.Fatal("completed review sent", err)
+	}
+	execSQL(t, pool, "DELETE FROM examinations WHERE id=1")
+	if err := bot.tick(ctx, pool, monday); err != nil || api.sends.Load() != 1 {
+		t.Fatal("missing reopened review", err)
+	}
 }
 
 func TestSupplementReviewDigest(t *testing.T) {

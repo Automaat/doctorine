@@ -267,11 +267,21 @@ func TestSupplementReviewCorrection(t *testing.T) {
 	path := fmt.Sprintf("/supplements/reviews/%d", first.ID)
 	c.call("alice", "PATCH", path, `{"revision":1,"status":"completed","evidence_ids":[3]}`, 409)
 	c.call("alice", "PATCH", path, `{"revision":2,"status":"completed","evidence_ids":[3]}`, 200)
+	c.call("alice", "POST", changePath, strings.Replace(correction, `"revision":1`, `"revision":2`, 1), 201)
+	if len(c.active()) != 0 {
+		t.Fatal("correction reopened a valid completion")
+	}
+	c.call("alice", "DELETE", "/examinations/3", "", 204)
+	reopened := c.active()
+	if len(reopened) != 1 || reopened[0].ID != first.ID || *reopened[0].SupplementRevision != 3 || !reopened[0].SupplementDigest || len(reopened[0].EvidenceIDs) != 0 {
+		t.Fatal("review hidden after correction and deletion", reopened)
+	}
+	c.call("alice", "PATCH", path, fmt.Sprintf(`{"revision":%d,"defer_until":"2099-01-02"}`, reopened[0].Revision), 200)
 }
 
 func TestSupplementReviewCorrectedStart(t *testing.T) {
 	c := newReviewClient(t)
-	c.order("POST", reviewPath, createReview)
+	first := c.order("POST", reviewPath, createReview)
 	if _, err := c.pool.Exec(t.Context(), `
  UPDATE test_orders SET requested_on='2000-01-01',created_at='2000-01-01' WHERE supplement_id=1;
  INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic','2000-01-02');
@@ -282,15 +292,93 @@ func TestSupplementReviewCorrectedStart(t *testing.T) {
 	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 1 {
 		t.Fatal(got)
 	}
+	c.call("alice", "PATCH", fmt.Sprintf("/supplements/reviews/%d", first.ID), `{"revision":2,"status":"completed","evidence_ids":[3]}`, 200)
 	correction := strings.NewReplacer(`"revision":0`, `"revision":1,"correction":true`, "2000-01-01", "2000-01-03").Replace(reviewStart)
 	c.call("alice", "POST", changePath, correction, 201)
-	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 0 || got[0].RequestedOn != "2000-01-03" {
+	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 0 || got[0].RequestedOn != "2000-01-03" || got[0].CompletedOn != nil || got[0].ExaminationID != nil || len(got[0].EvidenceIDs) != 0 {
 		t.Fatal(got)
 	}
 	future := strings.NewReplacer(`"revision":1`, `"revision":2`, "2000-01-03", "2099-01-01").Replace(correction)
 	c.call("alice", "POST", changePath, future, 201)
 	if got := c.active(); len(got) != 0 {
 		t.Fatal("future correction kept obsolete review", got)
+	}
+}
+
+func (c *reviewClient) async(ctx context.Context, method, path, body string) <-chan int {
+	ch := make(chan int, 1)
+	go func() {
+		r := httptest.NewRequestWithContext(ctx, method, "/api"+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer alice")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		c.handler.ServeHTTP(w, r)
+		ch <- w.Code
+	}()
+	return ch
+}
+
+func TestSupplementReviewErasureLateProduct(t *testing.T) {
+	c := newReviewClient(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock('test_orders'::regclass::bigint)"); err != nil {
+		t.Fatal(err)
+	}
+	erased := c.async(ctx, "DELETE", "/account", `{"id":1,"confirm":"DELETE alice"}`)
+	deleter := blockedSession(t, ctx, c.pool, tx.Conn().PgConn().PID())
+	created := c.async(ctx, "POST", "/supplements", `{"name":"late","value":"1","frequency":"daily"}`)
+	blockedSession(t, ctx, c.pool, deleter)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-erased, <-created; a != 204 || b != 404 {
+		t.Fatalf("erasure %d, late insertion %d", a, b)
+	}
+	var count int
+	if err := c.pool.QueryRow(ctx, `SELECT count(*) FROM supplements WHERE owner_id=1`).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestSupplementReviewCorrectionDuringExamDeletion(t *testing.T) {
+	c := newReviewClient(t)
+	o := c.order("POST", reviewPath, createReview)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := c.pool.Exec(ctx, `
+ INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic',(now() AT TIME ZONE 'utc')::date);
+ INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric)
+ VALUES(1,3,'private_key','one',1),(1,3,'second','two',1)`); err != nil {
+		t.Fatal(err)
+	}
+	c.call("alice", "PATCH", fmt.Sprintf("/supplements/reviews/%d", o.ID), `{"revision":1,"status":"completed","evidence_ids":[3]}`, 200)
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "LOCK TABLE test_order_history IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	deleted := c.async(ctx, "DELETE", "/examinations/3", "")
+	deleter := blockedSession(t, ctx, c.pool, tx.Conn().PgConn().PID())
+	correction := strings.NewReplacer(`"revision":0`, `"revision":1,"correction":true`, "[1]", "[3]").Replace(reviewStart)
+	corrected := c.async(ctx, "POST", changePath, correction)
+	blockedSession(t, ctx, c.pool, deleter)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-deleted, <-corrected; a != 204 || b != 422 {
+		t.Fatalf("delete %d, correction %d", a, b)
+	}
+	if got := c.active(); len(got) != 1 || got[0].ID != o.ID {
+		t.Fatal(got)
 	}
 }
 
@@ -314,21 +402,9 @@ func TestSupplementReviewErasureDuringWrite(t *testing.T) {
 			if _, err := tx.Exec(ctx, "LOCK TABLE supplement_revisions IN ACCESS EXCLUSIVE MODE"); err != nil {
 				t.Fatal(err)
 			}
-			request := func(method, path, body string) <-chan int {
-				ch := make(chan int, 1)
-				go func() {
-					r := httptest.NewRequestWithContext(ctx, method, "/api"+path, strings.NewReader(body))
-					r.Header.Set("Authorization", "Bearer alice")
-					r.Header.Set("Content-Type", "application/json")
-					w := httptest.NewRecorder()
-					c.handler.ServeHTTP(w, r)
-					ch <- w.Code
-				}()
-				return ch
-			}
-			saved := request("POST", path, body)
+			saved := c.async(ctx, "POST", path, body)
 			writer := blockedSession(t, ctx, c.pool, tx.Conn().PgConn().PID())
-			erased := request("DELETE", "/account", `{"id":1,"confirm":"DELETE alice"}`)
+			erased := c.async(ctx, "DELETE", "/account", `{"id":1,"confirm":"DELETE alice"}`)
 			blockedSession(t, ctx, c.pool, writer)
 			if err := tx.Commit(ctx); err != nil {
 				t.Fatal(err)

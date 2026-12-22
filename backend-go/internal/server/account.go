@@ -49,6 +49,10 @@ func (a Account) Delete(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "SELECT id FROM examinations WHERE owner_id=$1 ORDER BY exam_date,id FOR UPDATE", user.ID); err != nil {
 			return err
 		}
+		// Keep new products out of the gap between the product scan and erasure.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock('supplements'::regclass::int,$1)", user.ID); err != nil {
+			return err
+		}
 		// Review creation and schedule edits lock the product before orders and user FKs.
 		if _, err := tx.Exec(ctx, "SELECT id FROM supplements WHERE owner_id=$1 ORDER BY id FOR UPDATE", user.ID); err != nil {
 			return err
