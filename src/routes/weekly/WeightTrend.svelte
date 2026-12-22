@@ -19,7 +19,7 @@
 			{#each days as point, i}
 				{const x = $derived(25 + i * 50)}
 				{const previous = $derived(days[i - 1]?.value)}
-				<line x1={x} x2={x} y1="4" y2="60" class="stroke-surface-200" />
+				<line x1={x} x2={x} y1="4" y2="60" class="stroke-line" />
 				{#if point.value !== null}
 					{#if previous != null}
 						<line
@@ -27,11 +27,11 @@
 							x2={x}
 							y1={y(previous)}
 							y2={y(point.value)}
-							class="stroke-primary-600"
+							class="stroke-accent"
 							stroke-width="2"
 						/>
 					{/if}
-					<circle cx={x} cy={y(point.value)} r="3" class="fill-primary-700" />
+					<circle cx={x} cy={y(point.value)} r="3" class="fill-accent" />
 				{/if}
 			{/each}
 		</svg>
@@ -43,7 +43,7 @@
 					aria-label={point.day + ' · ' + format(point.value, 'kg')}
 				>
 					<strong>{format(point.value, 'count')}</strong>
-					<span class="block text-surface-600 underline">{point.day.slice(5)}</span>
+					<span class="block text-secondary underline">{point.day.slice(5)}</span>
 				</a>
 			{/each}
 		</div>

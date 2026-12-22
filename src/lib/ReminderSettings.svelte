@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, TextInput, Checkbox, Plate } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
 
@@ -51,67 +52,57 @@
 </script>
 
 {#if settings?.available || settings?.registered || error || notice}
-	<section
-		class="space-y-3 rounded-md border border-surface-200 bg-white p-4"
-		aria-label="Telegram reminders"
-	>
-		<h2 class="font-semibold">Private Telegram reminders</h2>
-		{#if settings?.available && (!settings.registered || settings.enabled)}
-			<p class="text-sm text-surface-700">
-				One daily count and a sign-in link between 09:00 and 21:00 ({settings.timezone}). No test
-				names or results.
-			</p>
-			<form
-				class="grid gap-3"
-				onsubmit={(e) => {
-					e.preventDefault();
-					update(new FormData(e.currentTarget));
-				}}
-			>
-				{#if !settings.enabled}
-					<label class="label">
-						<span>Confirm your verified private chat ID</span>
+	<Plate title="Private Telegram reminders" aria-label="Telegram reminders"
+		><div class="space-y-3">
+			{#if settings?.available && (!settings.registered || settings.enabled)}
+				<p class="text-sm text-secondary">
+					One daily count and a sign-in link between 09:00 and 21:00 ({settings.timezone}). No test
+					names or results.
+				</p>
+				<form
+					class="grid gap-3"
+					onsubmit={(e) => {
+						e.preventDefault();
+						update(new FormData(e.currentTarget));
+					}}
+				>
+					{#if !settings.enabled}
+						<label class="field-label">
+							<span>Confirm your verified private chat ID</span>
+							<TextInput
+								type="password"
+								inputmode="numeric"
+								pattern="[1-9][0-9]*"
+								name="chat_id"
+								autocomplete="off"
+								required
+							/>
+						</label>
+					{/if}
+					<label class="field-label">
+						<span>Snooze until (optional)</span>
 						<input
-							class="input"
-							type="password"
-							inputmode="numeric"
-							pattern="[1-9][0-9]*"
-							name="chat_id"
-							autocomplete="off"
-							required
+							type="date"
+							class="native-field"
+							name="snooze_until"
+							value={settings.snooze_until}
 						/>
 					</label>
-				{/if}
-				<label class="label">
-					<span>Snooze until (optional)</span>
-					<input type="date" class="input" name="snooze_until" value={settings.snooze_until} />
-				</label>
-				<label
-					><input type="checkbox" name="mute_dates" checked={settings.mute_dates} /> Mute due dates and
-					reminders one week before and after</label
-				>
-				<label
-					><input type="checkbox" name="mute_recap" checked={settings.mute_recap} /> Mute Sunday recap</label
-				>
-				<button
-					type="submit"
-					class="btn preset-filled-primary-500 justify-self-start"
-					disabled={busy}
-				>
-					{settings.enabled ? 'Save reminders' : 'Verify and enable reminders'}
-				</button>
-			</form>
-		{:else if settings?.registered}
-			<p>Delivery is paused. Disable reminders before registering a different destination.</p>
-		{/if}
-		{#if settings?.registered}
-			<button
-				class="btn preset-tonal-primary-500"
-				type="button"
-				disabled={busy}
-				onclick={() => update()}>Disable reminders</button
-			>
-		{/if}
-		<p class={error ? 'text-error-700' : ''} role="status">{error || notice}</p>
-	</section>
+					<Checkbox name="mute_dates" checked={settings.mute_dates}>
+						Mute due dates and reminders one week before and after</Checkbox
+					>
+					<Checkbox name="mute_recap" checked={settings.mute_recap}>Mute Sunday recap</Checkbox>
+					<Button type="submit" disabled={busy} tone="signal">
+						{settings.enabled ? 'Save reminders' : 'Verify and enable reminders'}
+					</Button>
+				</form>
+			{:else if settings?.registered}
+				<p>Delivery is paused. Disable reminders before registering a different destination.</p>
+			{/if}
+			{#if settings?.registered}
+				<Button type="button" disabled={busy} onclick={() => update()}>Disable reminders</Button>
+			{/if}
+			<p class={error ? 'text-danger' : ''} role="status">{error || notice}</p>
+		</div></Plate
+	>
 {/if}

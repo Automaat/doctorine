@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, FormError, Link, PageHeader } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import { api } from '$lib/apiClient';
 	import type { TreatmentEvent } from '$lib/types';
@@ -39,19 +40,17 @@
 
 {#snippet details(event: TreatmentEvent)}
 	<div class="min-w-0 space-y-1 wrap-anywhere">
-		<p class="text-sm font-semibold text-primary-700">
+		<p class="text-sm font-semibold text-link">
 			{event.effective_on ?? 'Date unknown'} · {labels[event.kind]}
 		</p>
 		<h3 class="font-semibold">{event.name}</h3>
 		<p class="whitespace-pre-wrap text-sm">{event.instructions}</p>
 		{#if event.document_id !== null}
-			<a
-				class="text-sm text-primary-700 underline"
-				href={`/api/documents/${event.document_id}/download`}
-				>{titles.get(event.document_id) ?? 'Document'} (#{event.document_id})</a
+			<Link href={`/api/documents/${event.document_id}/download`}
+				>{titles.get(event.document_id) ?? 'Document'} (#{event.document_id})</Link
 			>
 		{/if}
-		<p class="text-xs text-surface-600">
+		<p class="text-xs text-secondary">
 			Version {event.revision} · Recorded {new Date(event.recorded_at)
 				.toISOString()
 				.replace('T', ' ')
@@ -61,47 +60,42 @@
 {/snippet}
 
 <section class="space-y-5">
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div>
-			<h1 class="page-title">Treatment history</h1>
-			<p class="text-sm text-surface-700">
-				Add a new event for each change. Use corrections for mistakes.
-			</p>
-		</div>
-		<button
-			class="btn preset-filled-primary-500"
-			onclick={() => (editing = 'new')}
-			disabled={editing !== null}>Add event</button
-		>
-	</div>
+	<PageHeader
+		title="Treatment history"
+		description="Add a new event for each change. Use corrections for mistakes."
+		>{#snippet actions()}<Button
+				onclick={() => (editing = 'new')}
+				disabled={editing !== null}
+				tone="signal">Add event</Button
+			>{/snippet}</PageHeader
+	>
 	{#if editing === 'new'}
 		<EventForm documents={data.documents} {close} />
 	{/if}
-	{#if error}<p class="text-error-700" role="alert">{error}</p>{/if}
+	{#if error}<FormError message={error} />{/if}
 	{#if data.events.length === 0}
-		<p class="text-sm text-surface-700">No treatment events recorded.</p>
+		<p class="text-sm text-secondary">No treatment events recorded.</p>
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 class="font-semibold">Timeline</h2>
-			<button
-				class="btn btn-sm preset-tonal-primary-500"
+			<Button
 				disabled={editing !== null || (!selectedOnly && !selected.length)}
 				onclick={() => (selectedOnly = !selectedOnly)}
 			>
 				{selectedOnly ? 'Show all' : `Show selected (${selected.length})`}
-			</button>
+			</Button>
 		</div>
 		<ol class="space-y-3">
 			{#each visible as event (event.id)}
 				<li
 					id={`event-${event.id}`}
-					class="scroll-mt-16 space-y-3 rounded-md border border-surface-200 bg-white p-4"
+					class="scroll-mt-16 space-y-3 rounded-md border border-line bg-surface p-4"
 				>
 					<div class="flex items-start gap-3">
 						{#if !selectedOnly}
 							<input
 								type="checkbox"
-								class="checkbox mt-1 shrink-0"
+								class="group-check mt-1 shrink-0"
 								bind:group={selected}
 								value={event.id}
 								aria-label={`Select ${event.name}, ${labels[event.kind]}, ${event.effective_on ?? 'date unknown'}`}
@@ -110,17 +104,12 @@
 						{@render details(event)}
 					</div>
 					<div class="flex flex-wrap gap-2">
-						<button
-							class="btn btn-sm preset-tonal-primary-500"
-							disabled={editing !== null}
-							onclick={() => (editing = event)}>Correct event</button
+						<Button disabled={editing !== null} onclick={() => (editing = event)}
+							>Correct event</Button
 						>
 						{#if event.revision > 1}
-							<button
-								class="btn btn-sm preset-tonal-surface"
-								aria-expanded={!!history[event.id]}
-								onclick={() => toggleHistory(event.id)}
-								>{history[event.id] ? 'Hide versions' : 'View versions'}</button
+							<Button aria-expanded={!!history[event.id]} onclick={() => toggleHistory(event.id)}
+								>{history[event.id] ? 'Hide versions' : 'View versions'}</Button
 							>
 						{/if}
 					</div>
@@ -131,7 +120,7 @@
 						{#await history[event.id]}
 							<p>Loading versions…</p>
 						{:then versions}
-							<ol class="space-y-3 border-l-2 border-surface-200 pl-3">
+							<ol class="space-y-3 border-l-2 border-line pl-3">
 								{#each versions ?? [] as version}
 									<li>{@render details(version)}</li>
 								{/each}

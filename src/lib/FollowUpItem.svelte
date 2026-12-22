@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Link } from '@smykla-skalski/sui';
 	import type { TestOrder } from '$lib/types';
 	import { dueLabel, missing, requirementLabel } from '$lib/testOrders';
 	import PlanEditor from '$lib/PlanEditor.svelte';
@@ -20,28 +21,26 @@
 
 <li
 	id={`order-${order.id}`}
-	class="grid min-w-0 scroll-mt-16 gap-2 border-t border-surface-200 py-4 text-sm"
+	class="grid min-w-0 scroll-mt-16 gap-2 border-t border-line py-4 text-sm"
 >
 	<div class="flex flex-wrap justify-between gap-2">
 		<h4 class="break-words font-semibold">
 			{order.reason || requirementLabel(order.requirements)}
 		</h4>
-		<span class={['font-semibold', { 'text-red-700': order.due_on && order.due_on < order.today }]}
+		<span class={['font-semibold', { 'text-danger': order.due_on && order.due_on < order.today }]}
 			>{dueLabel(order)}</span
 		>
 	</div>
 	{#if order.supplement_id}
 		<div class="flex flex-wrap gap-2">
-			<a href={`/supplements#product-${order.supplement_id}`} class="underline"
-				>Purpose and history</a
-			>
+			<Link href={`/supplements#product-${order.supplement_id}`}>Purpose and history</Link>
 			<span>Include in digest · {order.supplement_digest ? 'Yes' : 'No'}</span>
 		</div>
 		{#if unavailable.length && order.candidates.length}
 			<p><b>Missing results</b> {requirementLabel(unavailable)}</p>
 		{/if}
 	{/if}
-	<div class="text-xs text-surface-600">
+	<div class="text-xs text-secondary">
 		{order.source} · Cycle from {order.requested_on} · {order.cadence_months
 			? `Every ${order.cadence_months} months`
 			: 'One-time'}
@@ -62,13 +61,13 @@
 					<div class="flex flex-wrap items-center gap-2">
 						<label class="flex items-center gap-2 break-all"
 							><input
-								class="checkbox"
+								class="group-check"
 								type="checkbox"
 								value={candidate.id}
 								bind:group={selected}
 							/>{candidate.date} · {candidate.keys.join(', ')}</label
 						>
-						<a class="underline" href={`/examinations/${candidate.id}`}>View #{candidate.id}</a>
+						<Link href={`/examinations/${candidate.id}`}>View #{candidate.id}</Link>
 					</div>
 				{/each}
 			</fieldset>
@@ -79,19 +78,20 @@
 				{requirementLabel(remaining)}
 			</p>
 		{:else}
-			<button
+			<Button
 				type="button"
-				class="btn preset-filled-primary-500 w-fit"
 				disabled={busy}
 				onclick={() => save({ status: 'completed', evidence_ids: selected })}
+				class="w-fit"
+				tone="signal"
 			>
 				{selected.length > 1 ? 'Combine and complete' : 'Confirm match'}
-			</button>
+			</Button>
 		{/if}
 	{/if}
 	<div class="flex flex-wrap items-center gap-3">
-		<a href="/examinations" class="underline">Add results</a>
-		<span class="text-surface-600">#{order.id}</span>
+		<Link href="/examinations">Add results</Link>
+		<span class="text-secondary">#{order.id}</span>
 	</div>
 	<details>
 		<summary class="cursor-pointer font-medium"
@@ -115,11 +115,11 @@
 					save({ defer_until: new FormData(e.currentTarget).get('date') });
 				}}
 			>
-				<label class="label"
-					>New, later due date<input type="date" class="input" name="date" required /></label
+				<label class="field-label"
+					>New, later due date<input type="date" class="native-field" name="date" required /></label
 				>
-				<button disabled={busy} class="btn preset-tonal-primary-500 w-fit" type="submit"
-					>{order.supplement_id ? 'Snooze' : 'Defer'}</button
+				<Button disabled={busy} type="submit" class="w-fit"
+					>{order.supplement_id ? 'Snooze' : 'Defer'}</Button
 				>
 			</form>
 			{#if !order.supplement_id}
@@ -130,25 +130,22 @@
 						save({ status: 'completed', completed_on: new FormData(e.currentTarget).get('date') });
 					}}
 				>
-					<label class="label"
+					<label class="field-label"
 						>Completed without a result link<input
 							type="date"
-							class="input"
+							class="native-field"
 							name="date"
 							min={order.requested_on}
 							max={order.today}
 							required
 						/></label
 					>
-					<button disabled={busy} class="btn preset-tonal-primary-500 w-fit" type="submit"
-						>Confirm completion</button
-					>
+					<Button disabled={busy} type="submit" class="w-fit">Confirm completion</Button>
 				</form>
 			{/if}
 		</div>
-		<button
+		<Button
 			type="button"
-			class="mt-3 btn preset-tonal-error-500"
 			disabled={busy}
 			onclick={() => {
 				if (
@@ -159,7 +156,8 @@
 					)
 				)
 					save({ status: 'canceled' });
-			}}>{order.supplement_id ? 'Cancel review' : 'Cancel order'}</button
+			}}
+			tone="stop-quiet">{order.supplement_id ? 'Cancel review' : 'Cancel order'}</Button
 		>
 	</details>
 </li>

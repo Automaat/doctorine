@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { BackLink, Button, FormError, Link, PageHeader } from '@smykla-skalski/sui';
 	import { goto } from '$app/navigation';
 	import { formatDate } from '$lib/format';
 	import type { ExaminationResult } from '$lib/types';
-	import { ArrowLeft, Trash2 } from 'lucide-svelte';
+	import { Trash2 } from 'lucide-svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -68,62 +69,53 @@
 </script>
 
 <section class="space-y-6">
-	<div class="flex flex-wrap items-start justify-between gap-3">
-		<div class="space-y-2">
-			<a href="/examinations" class="btn preset-tonal-surface-500 w-fit">
-				<ArrowLeft size={18} />
-				<span>Back</span>
-			</a>
-			<div>
-				<h1 class="page-title">{data.examination.title}</h1>
-				{#if data.examination.summary}
-					<p class="text-sm text-surface-700">{data.examination.summary}</p>
-				{/if}
-			</div>
-		</div>
-		<button
-			type="button"
-			class="btn preset-tonal-error-500"
-			disabled={deleting}
-			onclick={removeExamination}
-		>
-			<Trash2 size={18} />
-			<span>{deleting ? 'Removing...' : 'Remove'}</span>
-		</button>
-	</div>
+	<PageHeader title={data.examination.title} description={data.examination.summary ?? undefined}
+		>{#snippet kicker()}<BackLink
+				href="/examinations"
+				label="Back"
+			/>{/snippet}{#snippet actions()}<Button
+				type="button"
+				disabled={deleting}
+				onclick={removeExamination}
+				tone="stop-quiet"
+			>
+				{#snippet icon()}<Trash2 size={18} />{/snippet}
+				<span>{deleting ? 'Removing...' : 'Remove'}</span>
+			</Button>{/snippet}</PageHeader
+	>
 
 	{#if error}
-		<p class="text-sm text-error-700" aria-live="polite">{error}</p>
+		<FormError message={error} />
 	{/if}
 
-	<div class="grid gap-4 rounded-md border border-surface-200 bg-white p-4 md:grid-cols-4">
+	<div class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-4">
 		<div>
-			<div class="text-xs font-semibold uppercase text-surface-700">Date</div>
+			<div class="text-xs font-semibold uppercase text-secondary">Date</div>
 			<div>{formatDate(data.examination.exam_date)}</div>
 		</div>
 		<div>
-			<div class="text-xs font-semibold uppercase text-surface-700">Status</div>
+			<div class="text-xs font-semibold uppercase text-secondary">Status</div>
 			<div>{data.examination.result_status}</div>
 		</div>
 		<div>
-			<div class="text-xs font-semibold uppercase text-surface-700">Category</div>
+			<div class="text-xs font-semibold uppercase text-secondary">Category</div>
 			<div>{data.examination.category}</div>
 		</div>
 		<div>
-			<div class="text-xs font-semibold uppercase text-surface-700">Facility</div>
+			<div class="text-xs font-semibold uppercase text-secondary">Facility</div>
 			<div>{data.examination.facility ?? '-'}</div>
 		</div>
 		{#if data.examination.notes}
 			<div class="md:col-span-4">
-				<div class="text-xs font-semibold uppercase text-surface-700">Notes</div>
+				<div class="text-xs font-semibold uppercase text-secondary">Notes</div>
 				<div class="whitespace-pre-wrap">{data.examination.notes}</div>
 			</div>
 		{/if}
 	</div>
 
-	<div class="overflow-x-auto rounded-md border border-surface-200 bg-white">
+	<div class="overflow-x-auto rounded-md border border-line bg-surface">
 		<div
-			class="grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] bg-surface-50 text-sm font-semibold"
+			class="grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] bg-canvas text-sm font-semibold"
 		>
 			<div class="px-3 py-2">Result</div>
 			<div class="px-3 py-2">Value</div>
@@ -132,22 +124,22 @@
 			<div class="px-3 py-2">Flag</div>
 		</div>
 		{#if data.examination.results.length === 0}
-			<div class="px-3 py-2 text-sm text-surface-700">No structured results.</div>
+			<div class="px-3 py-2 text-sm text-secondary">No structured results.</div>
 		{:else}
 			{#each data.examination.results as result}
 				<div
 					class={[
-						'grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] border-t border-surface-200 text-sm',
+						'grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] border-t border-line text-sm',
 						isBeyondNorm(result) ? 'result-row-abnormal' : ''
 					]}
 				>
 					<div class="px-3 py-2">
 						{result.name}
 						{#if result.source_page}
-							<div class="text-xs text-surface-700">
+							<div class="text-xs text-secondary">
 								{#if result.source_document_id}
-									<a class="underline" href={`/api/documents/${result.source_document_id}/download`}
-										>Original PDF</a
+									<Link href={`/api/documents/${result.source_document_id}/download`}
+										>Original PDF</Link
 									>
 								{:else}
 									Removed PDF {result.source_sha256?.slice(0, 10)}

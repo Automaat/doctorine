@@ -24,7 +24,7 @@ it('issues only selected metrics and removes the secret on revocation', async ()
 		.mockResolvedValueOnce({ ...active, active: false });
 	vi.mocked(api.post).mockResolvedValueOnce({ ...active, token: 'synthetic' });
 	render(HealthExportSettings);
-	const issue = await screen.findByText(/Create phone token/);
+	const issue = await screen.findByRole('button', { name: /Create phone token/ });
 	expect(issue.hasAttribute('disabled')).toBe(true);
 	await fireEvent.click(screen.getByLabelText('Step Count'));
 	await fireEvent.click(issue);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
 	import {
 		localDate,
@@ -51,13 +52,13 @@
 	});
 </script>
 
-<section class="space-y-4 rounded-md border border-surface-200 bg-white p-4 wrap-anywhere">
+<section class="space-y-4 rounded-md border border-line bg-surface p-4 wrap-anywhere">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h2 class="font-semibold">Seven-day preview</h2>
-		<label class="flex items-center gap-2 text-sm"
+		<label class="flex items-center gap-2 text-sm whitespace-nowrap"
 			>From
 			<input
-				class="input w-auto"
+				class="native-field w-auto"
 				type="date"
 				bind:value={from}
 				onchange={() => (index = 0)}
@@ -66,11 +67,11 @@
 	</div>
 	{#if error}<p role="alert">Could not load the schedule.</p>
 	{:else if current}
-		<div class="grid grid-cols-3 gap-1 sm:grid-cols-7">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1">
 			{#each days as day, i}
-				<button
+				<Button
 					type="button"
-					class={`rounded-md px-1 py-2 text-sm ${i === index ? 'bg-primary-600 text-white' : 'bg-surface-100 hover:bg-surface-200'}`}
+					tone={i === index ? 'signal' : 'default'}
 					aria-pressed={i === index}
 					onclick={() => (index = i)}
 				>
@@ -84,25 +85,25 @@
 									})}</span
 					>
 					{day.date.slice(5)}
-				</button>
+				</Button>
 			{/each}
 		</div>
 		<h3 class="font-semibold">Planned for {current.date}</h3>
 		{#each current.products as entry}
-			<div class="border-t border-surface-200 pt-2 text-sm">
+			<div class="border-t border-line pt-2 text-sm">
 				<div class="flex flex-wrap justify-between gap-1">
 					<strong>{entry.name} · {entry.phase}</strong><span>{doseText(entry.dose)}</span>
 				</div>
-				<p class="text-surface-700">
+				<p class="text-secondary">
 					Product day total · {quantity(entry.product)} · Cycle average / day ·
 					{quantity({ amount: entry.product_cycle_average, unit: entry.product.unit })}
 				</p>
-				<p class="text-surface-700">
+				<p class="text-secondary">
 					Active ingredients · {ingredientText(entry.components) || 'Unknown'}
 				</p>
 			</div>
 		{:else}
-			<p class="text-sm text-surface-700">No active schedules for this date.</p>
+			<p class="text-sm text-secondary">No active schedules for this date.</p>
 		{/each}
 		{#if current.totals.length}
 			<div class="table-cards">
@@ -124,7 +125,7 @@
 					</tbody>
 				</table>
 			</div>
-			<p class="text-xs text-surface-700">
+			<p class="text-xs text-secondary">
 				Only listed ingredients count. Matching names and compatible units are combined. Cycle
 				averages use the schedules in effect on this date, including days off.
 			</p>

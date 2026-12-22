@@ -1,49 +1,123 @@
 @import 'tailwindcss';
-@import '@skeletonlabs/skeleton';
-@import '@skeletonlabs/skeleton/themes/rose';
 
-@source '../node_modules/@skeletonlabs/skeleton-svelte/dist';
+@theme inline {
+	--font-sans: var(--sui-sans);
+	--font-mono: var(--sui-mono);
+	--color-canvas: var(--sui-canvas);
+	--color-surface: var(--sui-surface-base);
+	--color-inset: var(--sui-surface-inset);
+	--color-line: var(--sui-border-subtle);
+	--color-control: var(--sui-border-control);
+	--color-secondary: var(--sui-text-secondary);
+	--color-muted: var(--sui-text-muted);
+	--color-accent: var(--sui-brand-action);
+	--color-on-accent: var(--sui-on-brand-action);
+	--color-accent-tint: var(--sui-brand-action-tint);
+	--color-link: var(--sui-link);
+	--color-danger: var(--sui-danger);
+	--color-warning: var(--sui-warning);
+	--radius-md: var(--sui-radius-surface);
+}
 
-html,
 body {
-	overflow-x: hidden;
-	color-scheme: light;
-	background: var(--color-surface-50);
+	background: var(--sui-canvas);
+	color: var(--sui-text-primary);
+	font: var(--sui-font-size-body) / var(--sui-leading-body) var(--sui-sans);
+	accent-color: var(--sui-brand-action);
 }
 
-:root {
-	--radius-1: 0.25rem;
-	--radius-2: 0.375rem;
-	--radius-3: 0.5rem;
-	--tap-target-min: 44px;
+#content {
+	--gutter: var(--sui-rhythm-pane-gutter);
+	--sui-local-head-inset: var(--gutter);
+	--sui-local-control-height: var(--sui-control-height);
+	max-width: 75rem;
+	margin-inline: auto;
+	padding: 0 var(--gutter) max(var(--gutter), env(safe-area-inset-bottom));
+	overflow-wrap: anywhere;
 }
 
-.page-title {
-	font-size: 1.5rem;
-	line-height: 2rem;
-	font-weight: 700;
+#content > :first-child > header:first-child {
+	margin-inline: calc(-1 * var(--gutter));
 }
 
 .section-title {
-	font-size: 1rem;
-	line-height: 1.5rem;
+	font-size: var(--sui-font-size-title);
+	line-height: var(--sui-leading-title);
 	font-weight: 700;
 }
 
-.metric-card {
-	border: 1px solid var(--color-surface-200);
-	border-radius: var(--radius-3);
-	background: white;
-	padding: 1rem;
-	box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+.panel {
+	min-width: 0;
+	border: var(--sui-stroke) solid var(--sui-border-subtle);
+	border-radius: var(--sui-radius-surface);
+	background: var(--sui-surface-base);
+	padding: var(--sui-space-4);
 }
 
-.dashboard-panel {
-	border: 1px solid var(--color-surface-200);
-	border-radius: var(--radius-3);
-	background: white;
-	padding: 1rem;
-	box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+.field-label {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	gap: var(--sui-row-copy-gap);
+	color: var(--sui-text-secondary);
+	font: var(--sui-weight-semibold) var(--sui-font-size-control) / var(--sui-row-copy-leading)
+		var(--sui-sans);
+}
+
+.field-label > :is(span, label):first-child {
+	font: inherit;
+	text-box: trim-both cap alphabetic;
+}
+
+/* Native pickers, file uploads and the lab definition combobox. */
+.native-field {
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	min-height: var(--sui-control-height);
+	padding: var(--sui-space-2);
+	border: var(--sui-stroke) solid var(--sui-field-frame);
+	border-bottom-color: var(--sui-field-border);
+	border-radius: var(--sui-radius-control);
+	background: var(--sui-surface-base);
+	color: var(--sui-text-primary);
+	box-shadow: inset 0 var(--sui-stroke) 0 var(--sui-field-recess);
+	font: var(--sui-font-size-input) / var(--sui-leading-input) var(--sui-sans);
+}
+
+.native-field:disabled {
+	opacity: 0.5;
+}
+
+.native-field:focus-visible,
+.autocomplete-option:focus-visible {
+	outline: var(--sui-focus-ring-width) solid var(--sui-focus);
+	outline-offset: var(--sui-focus-ring-offset);
+}
+
+.native-field::file-selector-button {
+	margin-inline-end: var(--sui-space-2);
+	color: var(--sui-link);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+/* SUI 0.3.1 draws the check mark above the native hit target. */
+.sui-checkbox input + [aria-hidden='true'] {
+	pointer-events: none;
+}
+
+.group-check {
+	flex-shrink: 0;
+	width: var(--sui-space-4);
+	height: var(--sui-space-4);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+	.native-field {
+		min-height: var(--sui-touch-target);
+		font-size: 1rem;
+	}
 }
 
 .trend-chart {
@@ -54,40 +128,40 @@ body {
 }
 
 .trend-plot {
-	fill: var(--color-surface-50);
-	stroke: var(--color-surface-200);
+	fill: var(--sui-canvas);
+	stroke: var(--sui-border-subtle);
 	stroke-width: 1;
 }
 
 .trend-reference {
 	fill: none;
-	stroke: var(--color-surface-400);
+	stroke: var(--sui-border-strong);
 	stroke-dasharray: 4 4;
 	stroke-width: 1;
 }
 
 .trend-line {
 	fill: none;
-	stroke: var(--color-primary-600);
+	stroke: var(--sui-brand-action);
 	stroke-linecap: round;
 	stroke-linejoin: round;
 	stroke-width: 3;
 }
 
 .trend-point {
-	fill: white;
-	stroke: var(--color-primary-600);
+	fill: var(--sui-surface-base);
+	stroke: var(--sui-brand-action);
 	stroke-width: 2;
 }
 
 .trend-point-flagged {
-	fill: #dc2626;
-	stroke: #7f1d1d;
+	fill: var(--sui-danger);
+	stroke: var(--sui-danger);
 }
 
 .activity-track {
-	background: var(--color-surface-100);
-	border-radius: var(--radius-1);
+	background: var(--sui-surface-inset);
+	border-radius: var(--sui-radius-chip);
 	display: flex;
 	height: 0.75rem;
 	overflow: hidden;
@@ -100,11 +174,15 @@ body {
 }
 
 .activity-bar-normal {
-	background: var(--color-primary-500);
+	background: var(--sui-brand-action);
 }
 
 .activity-bar-flagged {
-	background: #dc2626;
+	background: var(--sui-danger);
+}
+
+.table-cards {
+	container-type: inline-size;
 }
 
 .data-table {
@@ -115,14 +193,15 @@ body {
 
 .data-table th,
 .data-table td {
-	border-bottom: 1px solid var(--color-surface-200);
+	border-bottom: 1px solid var(--sui-border-subtle);
 	padding: 0.75rem;
 	text-align: left;
 	vertical-align: top;
 }
 
 .data-table th {
-	color: var(--color-surface-700);
+	overflow-wrap: normal;
+	color: var(--sui-text-secondary);
 	font-size: 0.75rem;
 	font-weight: 700;
 	text-transform: uppercase;
@@ -134,15 +213,15 @@ body {
 }
 
 .result-row-abnormal {
-	background: #fee2e2;
-	box-shadow: inset 4px 0 0 #dc2626;
-	color: #7f1d1d;
+	background: var(--sui-danger-tint);
+	box-shadow: inset 4px 0 0 var(--sui-danger);
+	color: var(--sui-danger);
 }
 
 .result-flag-abnormal {
-	border-radius: var(--radius-1);
-	background: #dc2626;
-	color: white;
+	border-radius: var(--sui-radius-chip);
+	background: var(--sui-danger);
+	color: var(--sui-on-danger);
 	display: inline-flex;
 	font-weight: 700;
 	line-height: 1;
@@ -156,10 +235,10 @@ body {
 }
 
 .autocomplete-menu {
-	background: white;
-	border: 1px solid var(--color-surface-200);
-	border-radius: var(--radius-2);
-	box-shadow: 0 16px 36px rgb(15 23 42 / 0.14);
+	background: var(--sui-surface-base);
+	border: 1px solid var(--sui-border-subtle);
+	border-radius: var(--sui-radius-control);
+	box-shadow: var(--sui-shadow-popover);
 	inset-inline: 0;
 	margin-top: 0.25rem;
 	max-height: 14rem;
@@ -171,11 +250,11 @@ body {
 }
 
 .autocomplete-option {
-	border-radius: var(--radius-1);
-	color: var(--color-surface-900);
+	border-radius: var(--sui-radius-chip);
+	color: var(--sui-text-primary);
 	display: grid;
 	gap: 0.15rem;
-	min-height: var(--tap-target-min);
+	min-height: var(--sui-touch-target);
 	padding: 0.5rem 0.625rem;
 	text-align: left;
 	width: 100%;
@@ -184,8 +263,7 @@ body {
 .autocomplete-option:hover,
 .autocomplete-option:focus-visible,
 .autocomplete-option[aria-selected='true'] {
-	background: color-mix(in srgb, var(--color-primary-500) 10%, white);
-	outline: none;
+	background: var(--sui-brand-action-tint);
 }
 
 .autocomplete-option-title {
@@ -195,7 +273,7 @@ body {
 }
 
 .autocomplete-option-meta {
-	color: var(--color-surface-700);
+	color: var(--sui-text-secondary);
 	display: flex;
 	flex-wrap: wrap;
 	font-size: 0.75rem;
@@ -204,6 +282,13 @@ body {
 }
 
 @media (max-width: 767px) {
+	#content {
+		--gutter: var(--sui-space-4);
+	}
+}
+
+/* The sidebar and dashboard columns can leave less room than the viewport suggests. */
+@container (width < 36rem) {
 	.table-cards :is(table, tbody, tr, td) {
 		display: block;
 	}
@@ -213,8 +298,8 @@ body {
 	}
 
 	.table-cards tr {
-		border: 1px solid var(--color-surface-200);
-		border-radius: var(--radius-3);
+		border: 1px solid var(--sui-border-subtle);
+		border-radius: var(--sui-radius-surface);
 		margin-block-end: 0.75rem;
 		padding: 0.5rem 0.75rem;
 	}
@@ -224,13 +309,14 @@ body {
 		display: flex;
 		justify-content: space-between;
 		gap: 1rem;
+		flex-wrap: wrap;
 		padding: 0.35rem 0;
 		text-align: right;
 	}
 
 	.table-cards td[data-label]::before {
 		content: attr(data-label);
-		color: var(--color-surface-700);
+		color: var(--sui-text-secondary);
 		font-weight: 700;
 		text-align: left;
 	}
