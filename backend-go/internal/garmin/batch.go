@@ -98,6 +98,10 @@ func (b *batch) contains(at time.Time) bool {
 }
 
 func (b *batch) add(group, metric, definition, unit string, value float64, at time.Time, end *time.Time) {
+	b.addWithQuality(group, metric, definition, unit, value, at, end, "reported")
+}
+
+func (b *batch) addWithQuality(group, metric, definition, unit string, value float64, at time.Time, end *time.Time, quality string) {
 	// Match PostgreSQL precision before comparing against an earlier import.
 	at = at.Truncate(time.Microsecond)
 	if end != nil {
@@ -106,7 +110,7 @@ func (b *batch) add(group, metric, definition, unit string, value float64, at ti
 	}
 	b.samples = append(b.samples, measurements.Sample{
 		SampleID: group + "-" + metric, GroupID: group, Metric: metric, Definition: definition, Unit: unit,
-		Value: value, ObservedAt: &at, EndedAt: end, Timezone: b.cfg.zone.String(), Quality: "reported",
+		Value: value, ObservedAt: &at, EndedAt: end, Timezone: b.cfg.zone.String(), Quality: quality,
 	})
 	b.states[metric] = "ok"
 }
@@ -146,7 +150,10 @@ func (c *client) endpoints() []endpoint {
 		{"sleep", []string{"sleep"}, c.sleep},
 		{"hrv", []string{"hrv"}, c.hrv},
 		{"activities", []string{"session"}, c.activities},
-		{"weight", []string{"weight", "body_fat", "body_water", "bmi"}, c.weights},
+		{"weight", []string{
+			"weight", "body_fat", "body_water", "bmi",
+			"skeletal_muscle_mass", "bone_mass", "fat_mass", "fat_free_mass",
+		}, c.weights},
 	} {
 		if c.cfg.scopes[e.scope] {
 			enabled = append(enabled, e)

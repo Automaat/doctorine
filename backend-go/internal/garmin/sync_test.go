@@ -23,7 +23,7 @@ import (
 
 func TestWeightBackfillAndRepair(t *testing.T) {
 	ctx := t.Context()
-	recent := time.Now().In(synthetic(t).zone).AddDate(0, 0, -2)
+	recent := time.Now().In(synthetic(t).zone).AddDate(0, 0, -2).Truncate(time.Millisecond)
 	older := recent.AddDate(0, 0, -14)
 	var mass, historicalMass atomic.Value
 	mass.Store("72500.2")
@@ -33,7 +33,8 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 		if !ok {
 			t.Errorf("unexpected scope: %s", r.URL.Path)
 		}
-		fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d.0,"weight":%s,"unit":null,"bodyFat":19.2,"bodyWater":55,"bmi":23.1},
+		fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d.0,"weight":%s,"unit":null,
+			"bodyFat":19.2,"bodyWater":55,"bmi":23.1,"muscleMass":32125,"boneMass":3100},
 			{"calendarDate":%q,"timestampGMT":%d,"weight":1000,"bodyFat":20}`,
 			recent.Format(time.DateOnly), recent.UnixMilli(), mass.Load(), recent.Format(time.DateOnly), recent.UnixMilli()+1)
 		if from, _, _ := strings.Cut(start, "/"); from <= older.Format(time.DateOnly) {
@@ -52,7 +53,10 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 		Skipped int            `json:"skipped"`
 	}
 	if err := json.Unmarshal(preview.Bytes(), &summary); err != nil || summary.Skipped != 2 ||
-		!maps.Equal(summary.Counts, map[string]int{"weight": 1, "body_fat": 1, "body_water": 1, "bmi": 1}) {
+		!maps.Equal(summary.Counts, map[string]int{
+			"weight": 1, "body_fat": 1, "body_water": 1, "bmi": 1,
+			"skeletal_muscle_mass": 1, "bone_mass": 1, "fat_mass": 1, "fat_free_mass": 1,
+		}) {
 		t.Fatal(preview.String(), err)
 	}
 	checkRows := func(want int) {
@@ -74,22 +78,22 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 		}
 		checkRows(want)
 	}
-	run(true, 4, 2)
+	run(true, 8, 2)
 	first := checkWeightGroup(t, pool, c, recent, 72.5002)
 	historicalMass.Store("72500.0")
 	mass.Store("72.5002")
-	run(false, 4, 1)
+	run(false, 8, 1)
 	mass.Store("72600")
-	run(false, 5, 1)
+	run(false, 11, 1)
 	if updated := checkWeightGroup(t, pool, c, recent, 72.6); updated.SampleID != first.SampleID || updated.GroupID != first.GroupID {
 		t.Fatal("correction changed identity")
 	}
-	run(false, 5, 1)
+	run(false, 11, 1)
 	for range 2 {
 		if err := disconnect(ctx, pool, c.cfg, false); err != nil {
 			t.Fatal(err)
 		}
-		run(true, 6, 1)
+		run(true, 12, 1)
 		history, err := measurements.NewStore(pool).List(ctx, c.cfg.owner, older, older)
 		if err != nil || len(history) != 1 || history[0].Value != 72.5 || history[0].Unit != "kg" {
 			t.Fatal(history, err)
@@ -100,13 +104,17 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 func checkWeightGroup(t *testing.T, pool *pgxpool.Pool, c *client, day time.Time, kg float64) measurements.Sample {
 	t.Helper()
 	rows, err := measurements.NewStore(pool).List(t.Context(), c.cfg.owner, day, day)
-	if err != nil || len(rows) != 4 {
+	if err != nil || len(rows) != 8 {
 		t.Fatal(rows, err)
 	}
-	want := map[string]float64{"weight": kg, "body_fat": 19.2, "body_water": 55, "bmi": 23.1}
+	want := map[string]float64{
+		"weight": kg, "body_fat": 19.2, "body_water": 55, "bmi": 23.1,
+		"skeletal_muscle_mass": 32.125, "bone_mass": 3.1, "fat_mass": kg * 0.192, "fat_free_mass": kg - kg*0.192,
+	}
 	var weight measurements.Sample
 	for _, row := range rows {
-		if row.GroupID == "" || row.GroupID != rows[0].GroupID || row.Value != want[row.Metric] {
+		if row.GroupID == "" || row.GroupID != rows[0].GroupID || row.Value != want[row.Metric] ||
+			row.Source != c.cfg.source || !row.ObservedAt.Equal(day) || row.Timezone != c.cfg.zone.String() {
 			t.Fatal(row)
 		}
 		delete(want, row.Metric)

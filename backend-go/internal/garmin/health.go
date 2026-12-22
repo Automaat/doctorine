@@ -149,19 +149,40 @@ func (c *client) hrv(ctx context.Context, b *batch) error {
 }
 
 type weighIn struct {
-	identity
-	Date       string          `json:"calendarDate"`
-	Timestamp  float64         `json:"timestampGMT"`
-	Weight     json.RawMessage `json:"weight"`
-	Unit       json.RawMessage `json:"unit"`
-	WeightUnit json.RawMessage `json:"weightUnit"`
-	Fat        float64         `json:"bodyFat"`
-	Water      float64         `json:"bodyWater"`
-	BMI        float64         `json:"bmi"`
+	Profile      json.RawMessage `json:"userProfilePk"`
+	User         json.RawMessage `json:"userProfileId"`
+	Guest        bool            `json:"guest"`
+	IsGuest      bool            `json:"isGuest"`
+	Assigned     json.RawMessage `json:"assigned"`
+	IsAssigned   json.RawMessage `json:"isAssigned"`
+	Unassigned   bool            `json:"unassigned"`
+	IsUnassigned bool            `json:"isUnassigned"`
+	Date         string          `json:"calendarDate"`
+	Timestamp    float64         `json:"timestampGMT"`
+	Weight       json.RawMessage `json:"weight"`
+	Unit         json.RawMessage `json:"unit"`
+	WeightUnit   json.RawMessage `json:"weightUnit"`
+	Fat          json.RawMessage `json:"bodyFat"`
+	Water        json.RawMessage `json:"bodyWater"`
+	BMI          json.RawMessage `json:"bmi"`
+	Muscle       json.RawMessage `json:"muscleMass"`
+	MuscleUnit   json.RawMessage `json:"muscleMassUnit"`
+	Bone         json.RawMessage `json:"boneMass"`
+	BoneUnit     json.RawMessage `json:"boneMassUnit"`
 }
 
+func (r weighIn) assignedTo(profile int64) bool {
+	// Account-scoped rows omit profile IDs. An explicit null is ambiguous.
+	id := strconv.FormatInt(profile, 10)
+	return !r.Guest && !r.IsGuest && !r.Unassigned && !r.IsUnassigned &&
+		(r.Assigned == nil || string(r.Assigned) == "true") && (r.IsAssigned == nil || string(r.IsAssigned) == "true") &&
+		(r.Profile == nil || string(r.Profile) == id) && (r.User == nil || string(r.User) == id)
+}
+
+const maxKg = 250
+
 func (r weighIn) kilograms() (float64, bool) {
-	const minKg, maxKg, gramsPerKg = 10, 250, 1000
+	const minKg, gramsPerKg = 10, 1000
 	// Bound decimal parsing, including exponents, before exact conversion.
 	if len(r.Weight) > 64 {
 		return 0, false
@@ -216,20 +237,60 @@ func (c *client) weights(ctx context.Context, b *batch) error {
 		at := time.UnixMilli(key).UTC()
 		id := groups[key]
 		kg, ok := r.kilograms()
-		if !ok || !r.matches(c.cfg.profile, false) || id == "" || !b.contains(at) || at.In(c.cfg.zone).Format(time.DateOnly) != r.Date {
+		if !ok || !r.assignedTo(c.cfg.profile) || id == "" || !b.contains(at) || at.In(c.cfg.zone).Format(time.DateOnly) != r.Date {
 			b.skipped++
 			continue
 		}
 		b.add(id, "weight", "body_mass", "kg", kg, at, nil)
-		if r.Fat > 0 && r.Fat <= 100 {
-			b.add(id, "body_fat", "mass_fraction", "percent", r.Fat, at, nil)
-		}
-		if r.Water > 0 && r.Water <= 100 {
-			b.add(id, "body_water", "mass_fraction", "percent", r.Water, at, nil)
-		}
-		if r.BMI > 0 {
-			b.add(id, "bmi", "body_mass_index", "kg/m2", r.BMI, at, nil)
-		}
+		r.addComposition(b, id, kg, at)
 	}
 	return nil
+}
+
+func componentKg(raw, unit json.RawMessage, weight float64) (float64, bool) {
+	grams, err := strconv.ParseInt(string(raw), 10, 32)
+	if err != nil || grams <= 0 {
+		return 0, false
+	}
+	if unit == nil || string(unit) == "null" {
+		// A small integer without a unit could be a legacy kg value.
+		if grams <= maxKg {
+			return 0, false
+		}
+	} else if string(unit) != `"g"` {
+		return 0, false
+	}
+	kg := float64(grams) / 1000
+	return kg, kg < weight
+}
+
+func percentage(raw json.RawMessage) (float64, bool) {
+	value, err := strconv.ParseFloat(string(raw), 64)
+	return value, err == nil && value >= 0 && value <= 100
+}
+
+func (r weighIn) addComposition(b *batch, id string, kg float64, at time.Time) {
+	if fat, ok := percentage(r.Fat); ok {
+		b.add(id, "body_fat", "mass_fraction", "percent", fat, at, nil)
+		fatKg := kg * (fat / 100)
+		b.addWithQuality(id, "fat_mass", "from_weight_and_body_fat", "kg", fatKg, at, nil, "derived")
+		b.addWithQuality(id, "fat_free_mass", "from_weight_and_body_fat", "kg", kg-fatKg, at, nil, "derived")
+	}
+	if water, ok := percentage(r.Water); ok {
+		b.add(id, "body_water", "mass_fraction", "percent", water, at, nil)
+	}
+	if bmi, err := strconv.ParseFloat(string(r.BMI), 64); err == nil && bmi > 0 {
+		b.add(id, "bmi", "body_mass_index", "kg/m2", bmi, at, nil)
+	}
+	muscle, hasMuscle := componentKg(r.Muscle, r.MuscleUnit, kg)
+	bone, hasBone := componentKg(r.Bone, r.BoneUnit, kg)
+	if hasMuscle && hasBone && muscle+bone >= kg {
+		return
+	}
+	if hasMuscle {
+		b.add(id, "skeletal_muscle_mass", "garmin_index", "kg", muscle, at, nil)
+	}
+	if hasBone {
+		b.add(id, "bone_mass", "garmin_index", "kg", bone, at, nil)
+	}
 }
