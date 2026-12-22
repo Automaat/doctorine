@@ -151,11 +151,9 @@ func (c *client) checkHistory(ctx context.Context, pool *pgxpool.Pool, revision 
 }
 
 func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan historyPlan, b *batch, revision int64) (int, error) {
-	previous, err := measurements.NewStore(pool).List(ctx, c.cfg.owner, b.from, b.to)
-	if err != nil {
+	if err := b.loadExisting(ctx, measurements.NewStore(pool)); err != nil {
 		return 0, errStorage
 	}
-	b.remember(previous)
 	if err := c.collectEndpoints(ctx, b, plan.endpoints, true); err != nil {
 		return 0, err
 	}
@@ -165,7 +163,7 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 	}
 	// Fetch without holding the scheduler lock. Never apply IDs or corrections
 	// derived from a snapshot superseded by sync or another backfill.
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		state, err := c.lock(ctx, tx, false)
 		if err != nil {
 			return err

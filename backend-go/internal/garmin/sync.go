@@ -98,11 +98,9 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 		}
 		store := measurements.NewTxStore(tx)
 		b := newBatch(c.cfg, now, days, nil)
-		previous, err := store.List(ctx, c.cfg.owner, b.from, b.to)
-		if err != nil {
+		if err := b.loadExisting(ctx, store); err != nil {
 			return err
 		}
-		b.remember(previous)
 		requestCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		result.failure = c.collect(requestCtx, b)

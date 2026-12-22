@@ -149,6 +149,79 @@ func TestWeightHistory(t *testing.T) {
 	}
 }
 
+func TestHistoryZoneChange(t *testing.T) {
+	var zone atomic.Value
+	at := time.Date(2023, 12, 31, 19, 0, 0, 0, time.UTC)
+	c := fakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		location, ok := zone.Load().(*time.Location)
+		if !ok {
+			t.Error("missing zone")
+			return
+		}
+		switch r.URL.Path {
+		case tokenPath:
+			fmt.Fprint(w, "fake-token")
+		case profilePath:
+			fmt.Fprintf(w, `{"displayName":"synthetic","timeZone":%q,"userProfileId":77}`, location.String())
+		default:
+			fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d,"weight":72000}]`,
+				at.In(location).Format(time.DateOnly), at.UnixMilli())
+		}
+	})
+	pool := database(t, c)
+	if err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
+		_, err := c.lock(t.Context(), tx, true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var original string
+	for i, name := range []string{"Europe/Warsaw", "Asia/Tokyo", "Europe/Warsaw"} {
+		location, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zone.Store(location)
+		c.cfg.zone = location
+		date := at.In(location).Format(time.DateOnly)
+		args := "--scope weight --from " + date + " --to " + date
+		runHistory(t, c, pool, args+" --apply", nil)
+		if out := runHistory(t, c, pool, args, nil); !strings.Contains(out, `"changes":0`) {
+			t.Fatal(out)
+		}
+		var id string
+		if err := pool.QueryRow(t.Context(), "SELECT sample_id FROM measurement_samples WHERE owner_id=$1 AND revision=$2",
+			c.cfg.owner, i+1).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			original = id
+		} else if id != original {
+			t.Fatalf("changed weight identity after move to %s", name)
+		}
+	}
+	checkHistoryRows(t, pool, 3, 3)
+}
+
+func TestHistoryPacing(t *testing.T) {
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	plan, err := c.parseHistory(strings.Fields("--scope weight --from 2024-01-01 --to 2024-01-01"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pace = 40 * time.Millisecond
+	start := time.Now()
+	if err := c.history(t.Context(), pool, plan, json.NewEncoder(io.Discard), pace); err != nil {
+		t.Fatal(err)
+	}
+	// Token, profile and weight requests require two intervals.
+	if elapsed := time.Since(start); elapsed < 2*pace {
+		t.Fatalf("three requests took only %s", elapsed)
+	}
+}
+
 func TestWatchHistoryYear(t *testing.T) {
 	var dates, ranges, pages atomic.Int32
 	c, pool := enabledHistory(t, func(w http.ResponseWriter, r *http.Request) {

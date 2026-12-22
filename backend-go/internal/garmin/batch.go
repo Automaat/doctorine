@@ -61,6 +61,17 @@ func parseDay(date string, zone *time.Location) (time.Time, error) {
 	return day, nil
 }
 
+func (b *batch) loadExisting(ctx context.Context, store *measurements.Store) error {
+	// A stored day uses the zone at import time. The same instant can move
+	// two calendar dates across the date line after a profile zone change.
+	previous, err := store.List(ctx, b.cfg.owner, dayStart(b.from, -2), dayStart(b.to, 2))
+	if err != nil {
+		return err
+	}
+	b.remember(previous)
+	return nil
+}
+
 func (b *batch) remember(previous []measurements.Reading) {
 	for _, r := range previous {
 		if r.Profile == b.cfg.source.Profile && r.SourceID == b.cfg.source.SourceID {
