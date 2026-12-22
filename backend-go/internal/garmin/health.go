@@ -39,11 +39,11 @@ type dailySummary struct {
 }
 
 func (c *client) daily(ctx context.Context, b *batch) error {
-	for at := b.from; !at.After(b.to); at = at.AddDate(0, 0, 1) {
+	for at := b.from; !at.After(b.to); at = dayStart(at, 1) {
 		date := at.Format(time.DateOnly)
 		var r dailySummary
 		if err := c.get(ctx, "/usersummary-service/usersummary/daily?calendarDate="+date, &r); err != nil {
-			if errors.Is(err, errUnsupported) {
+			if errors.Is(err, errNotFound) {
 				continue
 			}
 			return err
@@ -137,7 +137,7 @@ func (c *client) hrv(ctx context.Context, b *batch) error {
 		counts[r.Date]++
 	}
 	for _, r := range response.Summaries {
-		day, err := time.ParseInLocation(time.DateOnly, r.Date, c.cfg.zone)
+		day, err := parseDay(r.Date, c.cfg.zone)
 		if err != nil || !b.contains(day) || !response.matches(c.cfg.profile, true) || counts[r.Date] != 1 ||
 			r.Average <= 0 || r.Status == "INVALID" {
 			b.skipped++

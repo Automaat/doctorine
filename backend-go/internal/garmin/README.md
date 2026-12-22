@@ -33,7 +33,7 @@ worker using your private environment or secret manager.
 | `DOCTORINE_GARMIN_SCOPES`         | Comma-separated subset of `daily,sleep,activities,hrv,weight`. Only these data endpoints are queried. |
 | `DOCTORINE_GARMIN_API_KEY`        | Personal API key from Garmin Connect Web. Keep it out of arguments, logs and source control.          |
 | `DOCTORINE_GARMIN_KEY_EXPIRES_AT` | Key expiry as an RFC 3339 instant with offset.                                                        |
-| `DATABASE_URL`                    | Doctorine PostgreSQL database. Preview works without it.                                              |
+| `DATABASE_URL`                    | Doctorine PostgreSQL database. Only the standalone `garmin preview` works without it.                 |
 
 1. `api garmin preview` verifies the profile and prints 30-day counts, skipped
    rows, metric states and a key expiry warning. It contacts Garmin without
@@ -51,7 +51,7 @@ worker using your private environment or secret manager.
    Tokens stay in memory, renew after 23 hours and retry once on a 401.
    Expired keys, revoked access and profile check failures disable syncing.
    Stop the worker, replace the key and expiry, preview, reconnect and restart.
-   Repeat this procedure after disconnecting to backfill newly enabled scopes.
+   Use the history command below for older dates on an enabled connection.
 5. `api garmin disconnect` stops imports and retains history. Stop the worker
    process and revoke the key in Garmin Connect Web to remove external access.
    `api garmin delete` stops imports and removes this profile's local readings,
@@ -59,15 +59,53 @@ worker using your private environment or secret manager.
    database, owner ID and profile ID. They wait for any active sync, invalidate
    pending retries and leave other sources alone.
 
-## Recover missed weigh-ins
+## Backfill history or recover missed weigh-ins
 
-After upgrading a worker that skipped gram values, keep the same profile
-and enable the `weight` scope. The next due sync repairs the last seven
-local dates. To recover the full 30-day window, stop the worker, run
-`api garmin preview` and check the counts. Run `api garmin disconnect`,
-then `api garmin connect` and restart the worker. Disconnect retains history.
-Connecting an already enabled profile keeps its schedule. Do not use
-`delete` for repair. The worker does not recover dates outside this window.
+Run these commands in the configured worker environment with the existing
+connection enabled. Leave regular sync running. Both dates are inclusive
+in the configured time zone and must be today or earlier. Set the first
+weight date to the earliest date you want to recover. The examples preview
+three years of scale data and 365 days of watch data.
+
+```sh
+api garmin history --scope weight --from 2022-01-01 --to 2024-12-31
+api garmin history --scope watch --from 2023-01-01 --to 2023-12-31
+```
+
+Preview contacts Garmin and reads the database. Check each JSON line for the
+date range, metric states, valid sample counts, skipped records and proposed
+sample changes. A missing metric or a day with no data leaves existing samples
+alone. Weight includes the configured scale metrics. Watch includes every
+configured scope except weight. An empty selection or unknown scope fails.
+
+To apply the same windows and then verify them, run
+
+```sh
+api garmin history --scope weight --from 2022-01-01 --to 2024-12-31 --apply
+api garmin history --scope watch --from 2023-01-01 --to 2023-12-31 --apply
+api garmin history --scope weight --from 2022-01-01 --to 2024-12-31
+api garmin history --scope watch --from 2023-01-01 --to 2023-12-31
+```
+
+With unchanged provider data, each verification line should show
+`"changes":0`. Weight chunks cover at most 364 local dates and watch chunks
+at most 31. Requests start at least 250 ms apart. Each successful chunk
+commits independently. History leaves the schedule, pending initial sync,
+connection settings and health reports alone.
+
+On failure the command exits nonzero. Keep the original scope and end date.
+Wait until `retry_at` (UTC) after throttling. Check the worker configuration
+on identity or access errors. If regular sync or another import advanced the
+revision during a fetch, retry the interrupted chunk. For a watch failure
+with `"restart_from":"2023-02-01"`, preview and resume with
+
+```sh
+api garmin history --scope watch --from 2023-02-01 --to 2023-12-31
+api garmin history --scope watch --from 2023-02-01 --to 2023-12-31 --apply
+```
+
+If interrupted without a restart line, repeat the original window. Replaying
+unchanged samples adds no revisions. Do not disconnect or delete for repair.
 
 ## Data semantics
 

@@ -27,11 +27,58 @@ type batch struct {
 }
 
 func newBatch(cfg config, now time.Time, days int, previous []measurements.Reading) *batch {
-	end := now.In(cfg.zone)
-	end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, cfg.zone)
-	b := &batch{cfg: cfg, from: end.AddDate(0, 0, 1-days), to: end, states: map[string]string{}, existing: map[string]measurements.Sample{}}
+	end := dayStart(now.In(cfg.zone), 0)
+	b := &batch{cfg: cfg, from: dayStart(end, 1-days), to: end, states: map[string]string{}, existing: map[string]measurements.Sample{}}
 	b.remember(previous)
 	return b
+}
+
+// Some zones skip midnight. Go can normalize 00:00 into the previous
+// evening, which would repeat a date and drop the last day of a range.
+func dayStart(day time.Time, offset int) time.Time {
+	y, m, d := day.Date()
+	return localStart(time.Date(y, m, d+offset, 0, 0, 0, 0, time.UTC), day.Location())
+}
+
+func localStart(target time.Time, zone *time.Location) time.Time {
+	y, m, d := target.Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, zone)
+	if start.Format(time.DateOnly) < target.Format(time.DateOnly) {
+		_, start = start.ZoneBounds()
+	}
+	// Date may choose the second midnight when clocks go back. Try the
+	// previous offset and use it only if it was in effect at that instant.
+	if transition, _ := start.ZoneBounds(); !transition.IsZero() {
+		_, previous := transition.Add(-time.Nanosecond).Zone()
+		first := target.Add(-time.Duration(previous) * time.Second).In(zone)
+		if _, offset := first.Zone(); offset == previous && first.Before(start) {
+			return first
+		}
+	}
+	return start
+}
+
+func parseDay(date string, zone *time.Location) (time.Time, error) {
+	target, err := time.Parse(time.DateOnly, date)
+	if err != nil || target.Year() < 1 {
+		return time.Time{}, errConfig
+	}
+	day := localStart(target, zone)
+	if day.Format(time.DateOnly) != date {
+		return time.Time{}, errConfig
+	}
+	return day, nil
+}
+
+func (b *batch) loadExisting(ctx context.Context, store *measurements.Store) error {
+	// A stored day uses the zone at import time. The same instant can move
+	// two calendar dates across the date line after a profile zone change.
+	previous, err := store.List(ctx, b.cfg.owner, dayStart(b.from, -2), dayStart(b.to, 2))
+	if err != nil {
+		return err
+	}
+	b.remember(previous)
+	return nil
 }
 
 func (b *batch) remember(previous []measurements.Reading) {
@@ -47,7 +94,7 @@ func (b *batch) dates() string {
 }
 
 func (b *batch) contains(at time.Time) bool {
-	return !at.Before(b.from) && at.Before(b.to.AddDate(0, 0, 1))
+	return !at.Before(b.from) && at.Before(dayStart(b.to, 1))
 }
 
 func (b *batch) add(group, metric, definition, unit string, value float64, at time.Time, end *time.Time) {
@@ -109,10 +156,14 @@ func (c *client) endpoints() []endpoint {
 }
 
 func (c *client) collect(ctx context.Context, b *batch) error {
+	return c.collectEndpoints(ctx, b, c.endpoints(), false)
+}
+
+func (c *client) collectEndpoints(ctx context.Context, b *batch, endpoints []endpoint, strict bool) error {
 	if err := c.verify(ctx); err != nil {
 		return err
 	}
-	for _, e := range c.endpoints() {
+	for _, e := range endpoints {
 		for _, metric := range e.metrics {
 			b.states[metric] = "missing"
 		}
@@ -120,6 +171,9 @@ func (c *client) collect(ctx context.Context, b *batch) error {
 		err := e.fetch(ctx, b)
 		if err == nil {
 			continue
+		}
+		if strict {
+			return err
 		}
 		state := "unsupported"
 		switch {
