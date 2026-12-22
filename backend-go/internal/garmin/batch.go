@@ -98,6 +98,10 @@ func (b *batch) contains(at time.Time) bool {
 }
 
 func (b *batch) add(group, metric, definition, unit string, value float64, at time.Time, end *time.Time) {
+	b.addWithQuality(group, metric, definition, unit, value, at, end, "reported")
+}
+
+func (b *batch) addWithQuality(group, metric, definition, unit string, value float64, at time.Time, end *time.Time, quality string) {
 	// Match PostgreSQL precision before comparing against an earlier import.
 	at = at.Truncate(time.Microsecond)
 	if end != nil {
@@ -106,7 +110,7 @@ func (b *batch) add(group, metric, definition, unit string, value float64, at ti
 	}
 	b.samples = append(b.samples, measurements.Sample{
 		SampleID: group + "-" + metric, GroupID: group, Metric: metric, Definition: definition, Unit: unit,
-		Value: value, ObservedAt: &at, EndedAt: end, Timezone: b.cfg.zone.String(), Quality: "reported",
+		Value: value, ObservedAt: &at, EndedAt: end, Timezone: b.cfg.zone.String(), Quality: quality,
 	})
 	b.states[metric] = "ok"
 }
@@ -115,7 +119,7 @@ func (b *batch) changes(revision int64) []measurements.Sample {
 	var changed []measurements.Sample
 	for _, s := range b.samples {
 		old, ok := b.existing[s.SampleID]
-		if ok && old.Value == s.Value && old.Timezone == s.Timezone && old.ObservedAt.Equal(*s.ObservedAt) &&
+		if ok && old.Value == s.Value && old.Quality == s.Quality && old.Timezone == s.Timezone && old.ObservedAt.Equal(*s.ObservedAt) &&
 			((old.EndedAt == nil && s.EndedAt == nil) || (old.EndedAt != nil && s.EndedAt != nil && old.EndedAt.Equal(*s.EndedAt))) {
 			continue
 		}
@@ -146,7 +150,10 @@ func (c *client) endpoints() []endpoint {
 		{"sleep", []string{"sleep"}, c.sleep},
 		{"hrv", []string{"hrv"}, c.hrv},
 		{"activities", []string{"session"}, c.activities},
-		{"weight", []string{"weight", "body_fat", "body_water", "bmi"}, c.weights},
+		{"weight", []string{
+			"weight", "body_fat", "body_water", "bmi",
+			"skeletal_muscle_mass", "bone_mass", "fat_mass", "fat_free_mass",
+		}, c.weights},
 	} {
 		if c.cfg.scopes[e.scope] {
 			enabled = append(enabled, e)
@@ -247,7 +254,9 @@ func recordID(kind string, id int64) string {
 func (b *batch) summary() map[string]any {
 	counts := map[string]int{}
 	for _, sample := range b.samples {
-		counts[sample.Metric]++
+		if sample.Quality != "retracted" {
+			counts[sample.Metric]++
+		}
 	}
 	return map[string]any{
 		"days":    int(b.to.Sub(b.from).Round(24*time.Hour)/(24*time.Hour)) + 1,

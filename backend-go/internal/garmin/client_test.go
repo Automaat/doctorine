@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -151,8 +153,11 @@ func TestPersonalReplay(t *testing.T) {
 	want := map[string][]float64{
 		"weight": {73, 72}, "session": {31}, "steps": {0}, "sleep": {420},
 		"body_fat": {19}, "hrv": {42}, "resting_heart_rate": {56}, "body_battery": {90},
+		"fat_mass": {13.87}, "fat_free_mass": {59.13},
 	}
-	if !reflect.DeepEqual(values, want) {
+	if !maps.EqualFunc(values, want, func(got, expected []float64) bool {
+		return slices.EqualFunc(got, expected, func(x, y float64) bool { return math.Abs(x-y) < 1e-10 })
+	}) {
 		t.Fatal(values)
 	}
 	if got := collect(previous).changes(2); len(got) != 0 {
@@ -160,7 +165,8 @@ func TestPersonalReplay(t *testing.T) {
 	}
 	edit.Store(true)
 	changes := collect(previous).changes(3)
-	if len(changes) != 1 || changes[0].Revision != 3 || changes[0].Value != 74 {
+	if len(changes) != 3 || changes[0].Revision != 3 || changes[0].Value != 74 ||
+		changes[1].Metric != "fat_mass" || changes[2].Metric != "fat_free_mass" {
 		t.Fatal(changes)
 	}
 }

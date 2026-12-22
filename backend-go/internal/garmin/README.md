@@ -111,7 +111,8 @@ unchanged samples adds no revisions. Do not disconnect or delete for repair.
 
 - The worker verifies the display name and time zone every run and checks
   provider profile IDs where available. It rejects guest flags and conflicting
-  identities. The documented weight response has no profile ID or guest flag.
+  identities, and skips weigh-ins marked unassigned or carrying a null
+  profile ID. The documented weight response omits profile IDs and guest flags.
   It relies on Garmin returning only the verified account's assigned entries.
   Disable the weight scope if the account contains other people's measurements.
 - The daily endpoint accepts one date. Steps, resting heart rate, average stress
@@ -129,15 +130,39 @@ unchanged samples adds no revisions. Do not disconnect or delete for repair.
   unsupported `unit` or `weightUnit` fields skip the entire weigh-in. A null
   unit counts as absent. Each supplied unit must match the range exactly
   (`g` or `kg`).
-  Only body mass is converted. For example, `72500.0` becomes 72.5 kg and
+  For example, `72500.0` becomes 72.5 kg and
   `72500.2` becomes 72.5002 kg. Equivalent representations at the same
   instant do not create a revision.
-  [Index composition](https://www8.garmin.com/manuals/webhelp/indexscale/EN-GB/GUID-CB348359-1E39-491B-86B5-79CB12FB6A8C.html)
-  includes BMI and body fat and water percentages when present. Bone and
-  muscle mass units are unspecified in the API schema and are omitted.
   Weigh-ins receive random local IDs. A unique matching instant preserves
   the ID across value corrections. Duplicate instants and ambiguous same-day
   replacements are skipped. Absence never deletes a prior measurement.
 - Use the authenticated [measurement reads](../measurements/README.md)
   to inspect samples and per-metric coverage. Source `garmin-personal` has
   priority 10. Manual weight has priority zero.
+
+## Index body composition
+
+The `weight` scope uses one normalizer for preview and import. Each
+[Index measurement](https://www8.garmin.com/manuals/webhelp/indexscale/EN-GB/GUID-CB348359-1E39-491B-86B5-79CB12FB6A8C.html)
+shares the weight's group, observation time and timezone. An invalid optional
+field does not discard the weigh-in. Missing or null fields produce no sample.
+
+- `muscleMass` (skeletal muscle) and `boneMass` are integer grams in the
+  verified Index response. Divide by 1,000 for kilograms. Each must be
+  positive and below the same row's normalized weight. When both pass but
+  their sum reaches or exceeds that weight, omit both. A non-null
+  `muscleMassUnit` or `boneMassUnit` must be `g`. Without a unit, omit
+  values up to 250 to avoid mistaking legacy kilograms for grams.
+- Keep positive BMI and numeric body fat and water percentages from 0 to
+  100 inclusive. An explicit zero differs from an absent percentage.
+- Calculate fat mass as weight in kg × (body fat percentage / 100) and
+  fat-free mass as weight in kg minus fat mass. Both require the percentage
+  and weight from that response row. Never combine different weigh-ins,
+  cached fields or manual weight. Only these two samples have quality
+  `derived`. Other scale samples have quality `reported`.
+- If a weight correction lacks a valid fat percentage, the worker retracts
+  the two calculations for that weigh-in. Both API views hide them while
+  retaining earlier revisions and reported percentages. A later complete
+  row restores the calculations. The worker also retracts earlier muscle
+  or bone values that conflict with a corrected weight or component.
+  Replaying a correction adds no revisions.

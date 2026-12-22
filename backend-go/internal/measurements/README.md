@@ -15,6 +15,9 @@ provider payloads or personal names as IDs or quality labels.
   Different content at the same revision returns `ErrConflict` and rolls back
   the batch. A higher revision replaces the entire reading in both views.
   Older revisions stay in storage and cannot resurrect the previous date.
+  To withdraw a reading, submit a higher revision of that sample with
+  quality `retracted`. Both reading views omit it until a later revision
+  supplies a valid reading.
 - Supply absolute instants, an IANA timezone, the metric definition, unit and
   quality label. PostgreSQL stores instants at microsecond precision.
   The local day uses the start for sessions and the wake time for sleep.
@@ -76,16 +79,29 @@ definition only when its meaning matches. Use a higher priority number for
 a secondary copy of the same readings. Select comparable series with
 `Daily` and use `List` for alternative weigh-ins and provenance.
 
-| Metric               | Definition                 | Unit    | Local day     |
-| -------------------- | -------------------------- | ------- | ------------- |
-| `weight`             | `body_mass`                | `kg`    | Weigh-in      |
-| `steps`              | `daily_total`              | `count` | Summary date  |
-| `sleep`              | `total`                    | `min`   | Wake date     |
-| `session`            | `training_duration`        | `min`   | Session start |
-| `resting_heart_rate` | `daily_resting`            | `bpm`   | Summary date  |
-| `hrv`                | `garmin_overnight_average` | `ms`    | Summary date  |
-| `stress`             | `garmin_daily_average`     | `score` | Summary date  |
-| `body_battery`       | `garmin_at_wake`           | `score` | Summary date  |
+| Metric                 | Definition                 | Unit      | Local day     |
+| ---------------------- | -------------------------- | --------- | ------------- |
+| `weight`               | `body_mass`                | `kg`      | Weigh-in      |
+| `bmi`                  | `body_mass_index`          | `kg/m2`   | Weigh-in      |
+| `body_fat`             | `mass_fraction`            | `percent` | Weigh-in      |
+| `body_water`           | `mass_fraction`            | `percent` | Weigh-in      |
+| `skeletal_muscle_mass` | `garmin_index`             | `kg`      | Weigh-in      |
+| `bone_mass`            | `garmin_index`             | `kg`      | Weigh-in      |
+| `fat_mass`             | `from_weight_and_body_fat` | `kg`      | Weigh-in      |
+| `fat_free_mass`        | `from_weight_and_body_fat` | `kg`      | Weigh-in      |
+| `steps`                | `daily_total`              | `count`   | Summary date  |
+| `sleep`                | `total`                    | `min`     | Wake date     |
+| `session`              | `training_duration`        | `min`     | Session start |
+| `resting_heart_rate`   | `daily_resting`            | `bpm`     | Summary date  |
+| `hrv`                  | `garmin_overnight_average` | `ms`      | Summary date  |
+| `stress`               | `garmin_daily_average`     | `score`   | Summary date  |
+| `body_battery`         | `garmin_at_wake`           | `score`   | Summary date  |
+
+Group Index samples by `(source_id, profile, group_id)` in the authenticated
+owner's raw readings. The daily view keeps Garmin composition even when a
+manual weight wins. Fat and fat-free mass have quality `derived` and use
+the original Garmin weight. See [Index body composition](../garmin/README.md#index-body-composition)
+for the formulas and input checks.
 
 Use the sleep interval for room alignment and its measured value for
 duration. Awake time can make these differ. Keep the Garmin HRV average
