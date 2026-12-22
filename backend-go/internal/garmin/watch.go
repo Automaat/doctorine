@@ -75,16 +75,15 @@ var sleepMetricNames = []string{
 }
 
 // Missing fields survive a partial replay only while their sleep window still matches.
-func (b *batch) reconcileSleep(current []measurements.Sample) {
-	window := current[0]
+func (b *batch) reconcileSleep(group string, start, end time.Time, current []measurements.Sample) {
+	start, end = start.Truncate(time.Microsecond), end.Truncate(time.Microsecond)
 	for _, metric := range sleepMetricNames {
-		previous, found := b.existing[window.GroupID+"-"+metric]
+		previous, found := b.existing[group+"-"+metric]
 		if !found || slices.ContainsFunc(current, func(s measurements.Sample) bool { return s.Metric == metric }) {
 			continue
 		}
-		if previous.Timezone != window.Timezone || !previous.ObservedAt.Equal(*window.ObservedAt) ||
-			!previous.EndedAt.Equal(*window.EndedAt) {
-			b.retract(window.GroupID, metric)
+		if previous.Timezone != b.cfg.zone.String() || !previous.ObservedAt.Equal(start) || !previous.EndedAt.Equal(end) {
+			b.retract(group, metric)
 		}
 	}
 }
@@ -106,6 +105,7 @@ type sleepMetrics struct {
 
 func (r night) addSleep(b *batch, start, end time.Time) {
 	group := recordID("sleep", r.ID)
+	before := len(b.samples)
 	remaining := end.Sub(start) + time.Second
 	if r.Seconds != nil {
 		b.add(group, "sleep", "total", "min", float64(*r.Seconds)/60, start, &end)
@@ -130,5 +130,9 @@ func (r night) addSleep(b *batch, start, end time.Time) {
 	}
 	if v := r.Stress.value; v != nil && *v >= 0 && *v <= 100 {
 		b.add(group, "sleep_stress", "garmin_average", "score", *v, start, &end)
+	}
+	// With no usable measurements, require explicit confirmation before hiding prior readings.
+	if len(b.samples) > before || (r.Confirmed.value != nil && *r.Confirmed.value) {
+		b.reconcileSleep(group, start, end, b.samples[before:])
 	}
 }

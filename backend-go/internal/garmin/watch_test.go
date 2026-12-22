@@ -325,6 +325,52 @@ func TestWatchWindowCorrection(t *testing.T) {
 	checkHistoryRows(t, pool, 10, 3)
 }
 
+func TestWatchWindowCorrectionWithoutMetrics(t *testing.T) {
+	const original = `[{"id":1,"userProfilePK":77,"sleepWindowConfirmed":true,
+		"sleepStartTimestampGMT":"2024-05-10T14:00:00Z","sleepEndTimestampGMT":"2024-05-10T22:30:00Z",
+		"sleepTimeSeconds":25200,"awakeSleepSeconds":1350,"awakeCount":2,"avgHeartRate":56.25,
+		"averageRespirationValue":14.75,"avgSleepStress":22.5,"sleepScores":{"overall":{"value":84}}}]`
+	const correction = `[{"id":1,"userProfilePK":77,"sleepStartTimestampGMT":"2024-05-10T13:00:00Z",
+		"sleepEndTimestampGMT":"2024-05-10T21:30:00Z","sleepWindowConfirmed":true}]`
+	var response atomic.Value
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, response.Load())
+	})
+	c.cfg.scopes = map[string]bool{"sleep": true}
+	const args = "--scope watch --from 2024-05-09 --to 2024-05-12"
+	store := measurements.NewStore(pool)
+	check := func(body string, visible, revisions, revision int) {
+		t.Helper()
+		response.Store(body)
+		runHistory(t, c, pool, args+" --apply", nil)
+		checkHistoryRows(t, pool, revisions, revision)
+		for _, handler := range []http.HandlerFunc{store.Read, store.ReadDaily} {
+			req := httptest.NewRequestWithContext(auth.WithUser(t.Context(), &auth.User{ID: c.cfg.owner}), http.MethodGet,
+				"/?from=2024-05-09&to=2024-05-12", http.NoBody)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			var rows []measurements.Reading
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &rows) != nil || len(rows) != visible {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+		}
+	}
+	check(original, 7, 7, 1)
+	for _, invalid := range []string{"false", "null", `"true"`} {
+		check(strings.Replace(correction, "true", invalid, 1), 7, 7, 1)
+	}
+	check(strings.Replace(correction, "13:00:00Z", "bad", 1), 7, 7, 1)
+	check(strings.ReplaceAll(strings.ReplaceAll(correction, "13:00", "14:00"), "21:30", "22:30"), 7, 7, 1)
+	response.Store(correction)
+	if out := runHistory(t, c, pool, args, nil); !strings.Contains(out, `"changes":7`) {
+		t.Fatal(out)
+	}
+	checkHistoryRows(t, pool, 7, 1)
+	check(correction, 0, 14, 2)
+	check(correction, 0, 14, 2)
+	check(original, 7, 21, 3)
+}
+
 func TestWatchInvalidFields(t *testing.T) {
 	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/usersummary-service/usersummary/daily" {

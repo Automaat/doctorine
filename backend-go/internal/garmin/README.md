@@ -191,8 +191,10 @@ skips only that night.
 
 On an unchanged interval, missing fields retain their earlier readings.
 When Garmin corrects the interval or the profile time zone changes, both
-measurement views hide omitted readings from the old window. The worker
-keeps their revisions and restores the readings if Garmin reports them again.
+measurement views hide omitted readings from the old window. If the corrected
+window has no usable measurements, this requires `sleepWindowConfirmed: true`.
+The worker keeps earlier revisions and restores readings if Garmin reports
+them again.
 
 | Provider field              | Metric              | Definition       | Unit    |
 | --------------------------- | ------------------- | ---------------- | ------- |

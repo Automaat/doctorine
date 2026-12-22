@@ -134,9 +134,7 @@ func (c *client) sleep(ctx context.Context, b *batch) error {
 		r.addSleep(b, start, end)
 		if len(b.samples) == before {
 			b.skipped++
-			continue
 		}
-		b.reconcileSleep(b.samples[before:])
 	}
 	return nil
 }
