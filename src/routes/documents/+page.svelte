@@ -70,7 +70,13 @@
 				<input name="file" type="file" class="native-field" required />
 			</label>
 			<Field label="Title" name="title" maxlength={240} />
-			<Field label="Document type" name="document_type" value="medical" maxlength={80} />
+			<Field
+				label="Document type"
+				name="document_type"
+				value="medical"
+				defaultValue="medical"
+				maxlength={80}
+			/>
 			<label class="field-label">
 				<span class="text-sm font-semibold">Issued at</span>
 				<input name="issued_at" type="date" class="native-field" />

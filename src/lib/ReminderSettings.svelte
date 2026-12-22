@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Field, Plate } from '@smykla-skalski/sui';
+	import { Button, TextInput, Checkbox, Plate } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
 
@@ -67,15 +67,17 @@
 					}}
 				>
 					{#if !settings.enabled}
-						<Field
-							label="Confirm your verified private chat ID"
-							type="password"
-							inputmode="numeric"
-							pattern="[1-9][0-9]*"
-							name="chat_id"
-							autocomplete="off"
-							required
-						/>
+						<label class="field-label">
+							<span>Confirm your verified private chat ID</span>
+							<TextInput
+								type="password"
+								inputmode="numeric"
+								pattern="[1-9][0-9]*"
+								name="chat_id"
+								autocomplete="off"
+								required
+							/>
+						</label>
 					{/if}
 					<label class="field-label">
 						<span>Snooze until (optional)</span>

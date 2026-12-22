@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { Button, Field, FormError, IconButton, PageHeader, Section } from '@smykla-skalski/sui';
+	import {
+		Button,
+		TextInput,
+		FormError,
+		IconButton,
+		PageHeader,
+		Section
+	} from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import ReminderSettings from '$lib/ReminderSettings.svelte';
 	import WithingsSettings from '$lib/WithingsSettings.svelte';
@@ -93,14 +100,10 @@
 				class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-3"
 				onsubmit={submitToken}
 			>
-				<Field
-					label="Name"
-					name="name"
-					type="text"
-					maxlength={120}
-					placeholder="coaching loop"
-					required
-				/>
+				<label class="field-label">
+					<span>Name</span>
+					<TextInput name="name" type="text" maxlength={120} placeholder="coaching loop" required />
+				</label>
 				<label class="field-label">
 					<span class="text-sm font-semibold">Scope</span>
 					<select name="scope" class="native-field">

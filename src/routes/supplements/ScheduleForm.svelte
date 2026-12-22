@@ -139,7 +139,10 @@
 	</h2>
 	{#if !item}
 		<div class="grid gap-3 sm:grid-cols-2">
-			<Field label="Name" name="name" maxlength={200} required />
+			<label class="field-label">
+				<span>Name</span>
+				<TextInput name="name" maxlength={200} required />
+			</label>
 			<label class="field-label"><span>Notes</span><Textarea name="notes" rows={2} /></label>
 		</div>
 		<Checkbox bind:checked={textOnly}>Record as free text</Checkbox>

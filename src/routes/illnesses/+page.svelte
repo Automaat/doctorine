@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Field, FormError, PageHeader, TextInput, Textarea } from '@smykla-skalski/sui';
+	import { Button, FormError, PageHeader, TextInput, Textarea } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import { formatDate } from '$lib/format';
 	import { Plus } from 'lucide-svelte';
@@ -51,7 +51,10 @@
 		class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-2"
 		onsubmit={createIllness}
 	>
-		<Field label="Title" name="title" maxlength={200} required />
+		<label class="field-label">
+			<span>Title</span>
+			<TextInput name="title" maxlength={200} required />
+		</label>
 		<label class="field-label">
 			<span class="text-sm font-semibold">Status</span>
 			<select name="status" class="native-field">

@@ -340,12 +340,15 @@
 		class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-2"
 		onsubmit={createExamination}
 	>
-		<Field label="Title" name="title" maxlength={200} required />
+		<label class="field-label">
+			<span>Title</span>
+			<TextInput name="title" maxlength={200} required />
+		</label>
 		<label class="field-label">
 			<span class="text-sm font-semibold">Exam date</span>
 			<input name="exam_date" type="date" class="native-field" required />
 		</label>
-		<Field label="Category" name="category" value="general" maxlength={80} />
+		<Field label="Category" name="category" value="general" defaultValue="general" maxlength={80} />
 		<Field label="Facility" name="facility" maxlength={200} />
 		<label class="field-label">
 			<span class="text-sm font-semibold">Result status</span>

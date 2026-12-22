@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, Checkbox, Field, FormError, Textarea } from '@smykla-skalski/sui';
+	import { Button, TextInput, Checkbox, FormError, Textarea } from '@smykla-skalski/sui';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/apiClient';
 	import type { TreatmentEvent } from '$lib/types';
@@ -55,7 +55,10 @@
 	<h2 class="font-semibold sm:col-span-2">
 		{original ? `Correct version ${original.revision}` : 'New event'}
 	</h2>
-	<Field label="Treatment name" name="name" value={original?.name ?? ''} required maxlength={200} />
+	<label class="field-label">
+		<span>Treatment name</span>
+		<TextInput name="name" value={original?.name ?? ''} required maxlength={200} />
+	</label>
 	<label class="field-label">
 		<span>Event type</span>
 		<select class="native-field" name="kind" value={original?.kind ?? 'start'}>
