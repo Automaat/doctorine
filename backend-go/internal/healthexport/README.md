@@ -51,7 +51,8 @@ receives the data.
 
 The [JSON envelope](https://help.healthyapps.dev/en/health-auto-export/export-format/)
 contains `data.metrics` with [metric records](https://help.healthyapps.dev/en/health-auto-export/export-format/health-metrics/).
-Use `application/json`, up to 256 KiB and 1,000 data points per request.
+Send uncompressed `application/json` without a `Content-Encoding` header.
+Each request can contain up to 256 KiB and 1,000 data points.
 Use Batch Requests or split large ranges. Each batch succeeds or fails as a
 unit. Workouts, raw sleep stages, standalone pressure components and
 unknown fields are rejected. An empty metric array of readings reports

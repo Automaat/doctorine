@@ -2,6 +2,7 @@ package healthexport_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -109,6 +110,44 @@ func (f *fixture) configure(t *testing.T, session, options string) string {
 		t.Fatal("invalid issued token")
 	}
 	return s.Token
+}
+
+func TestCompressedExports(t *testing.T) {
+	f := setup(t)
+	_, session := f.user(t)
+	token := f.issue(t, session)
+	for _, tc := range []struct {
+		path, credential, payload string
+		status                    int
+	}{
+		{"daily", token, daily, http.StatusUnsupportedMediaType},
+		{"individual", token, individual, http.StatusUnsupportedMediaType},
+		{"settings", session, selection, http.StatusUnsupportedMediaType},
+		{"repair", session, daily, http.StatusUnsupportedMediaType},
+		{"daily", session, daily, http.StatusUnauthorized},
+		{"repair", token, daily, http.StatusUnauthorized},
+	} {
+		var body bytes.Buffer
+		writer := gzip.NewWriter(&body)
+		if _, err := writer.Write([]byte(tc.payload)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, base+tc.path, &body)
+		req.Header.Set("Authorization", "Bearer "+tc.credential)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		if rec.Code != tc.status || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: got status %d, want %d with no-store", tc.path, rec.Code, tc.status)
+		}
+		if tc.status == http.StatusUnsupportedMediaType && strings.TrimSpace(rec.Body.String()) != `{"detail":"Send uncompressed JSON"}` {
+			t.Fatalf("%s: unexpected encoding error detail", tc.path)
+		}
+	}
 }
 
 func TestPhoneAccess(t *testing.T) {
