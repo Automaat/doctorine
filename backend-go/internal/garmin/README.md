@@ -74,8 +74,9 @@ api garmin history --scope watch --from 2023-01-01 --to 2023-12-31
 
 Preview contacts Garmin and reads the database. Check each JSON line for the
 date range, metric states, valid sample counts, skipped records and proposed
-sample changes. A missing metric or a day with no data leaves existing samples
-alone. Weight includes the configured scale metrics. Watch includes every
+sample changes. A gap alone leaves existing samples unchanged. Corrections can
+invalidate related readings as described below. Weight includes the configured
+scale metrics. Watch includes every
 configured scope except weight. An empty selection or unknown scope fails.
 
 To apply the same windows and then verify them, run
@@ -175,8 +176,7 @@ to the authenticated [measurement reads](../measurements/README.md).
 Each metric has its own sample ID and coverage state. Values are reported by
 Garmin. Missing, null, malformed or out-of-range optional values leave gaps.
 An explicit zero is valid for counts, awake time, daily activity durations,
-distance, energy, sleep score and stress. Missing values never erase earlier
-readings.
+distance, energy, sleep score and stress.
 
 ### Sleep
 
@@ -186,7 +186,13 @@ We skip duplicate IDs, explicitly unconfirmed or off-wrist windows, intervals
 over 24 hours and intervals that collapse at database precision. A reported
 sleep total must be positive and fit the window within one second. A missing
 total leaves other valid readings available. We never infer durations from
-the interval, sleep stages or naps.
+the interval, sleep stages or naps. A malformed confirmation flag or type
+skips only that night.
+
+On an unchanged interval, missing fields retain their earlier readings.
+When Garmin corrects the interval or the profile time zone changes, both
+measurement views hide omitted readings from the old window. The worker
+keeps their revisions and restores the readings if Garmin reports them again.
 
 | Provider field              | Metric              | Definition       | Unit    |
 | --------------------------- | ------------------- | ---------------- | ------- |
@@ -210,6 +216,10 @@ same group as steps. Daily durations must fit the local day, including
 daylight saving changes. Intensity minutes stay separate, with no doubling
 of vigorous minutes. Distance already includes activity and step distance.
 We never add session totals to these summaries.
+
+When `includesWellnessData` is false and `includesActivityData` is true, the
+worker imports only reported distance, active energy and intensity minutes.
+Without either kind of data it skips the summary.
 
 | Provider field             | Metric               | Definition         | Unit    |
 | -------------------------- | -------------------- | ------------------ | ------- |

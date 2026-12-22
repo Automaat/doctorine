@@ -2,17 +2,22 @@ package garmin
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
+
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
 // An unsupported optional field must not invalidate other metrics in the response.
 type watchField[T any] struct {
-	value *T
+	value   *T
+	invalid bool
 }
 
 func (f *watchField[T]) UnmarshalJSON(data []byte) error {
 	var v *T
-	if json.Unmarshal(data, &v) != nil {
+	f.invalid = json.Unmarshal(data, &v) != nil
+	if f.invalid {
 		v = nil
 	}
 	f.value = v
@@ -29,7 +34,7 @@ type dailyMetrics struct {
 	Low          watchField[int32]   `json:"bodyBatteryLowestValue"`
 }
 
-func (r dailyMetrics) addDaily(b *batch, group string, at time.Time) {
+func (r dailyMetrics) addActivity(b *batch, group string, at time.Time) {
 	day := dayStart(at, 1).Sub(at)
 	if v := r.Moderate.value; v != nil && *v >= 0 && float64(*v) <= day.Minutes() {
 		b.add(group, "moderate_intensity", "daily_total", "min", float64(*v), at, nil)
@@ -40,11 +45,15 @@ func (r dailyMetrics) addDaily(b *batch, group string, at time.Time) {
 	if v := r.Distance.value; v != nil && *v >= 0 {
 		b.add(group, "distance", "daily_total", "m", float64(*v), at, nil)
 	}
-	if v := r.Sedentary.value; v != nil && *v >= 0 && time.Duration(*v)*time.Second <= day {
-		b.add(group, "sedentary_time", "daily_total", "min", float64(*v)/60, at, nil)
-	}
 	if v := r.ActiveEnergy.value; v != nil && *v >= 0 {
 		b.add(group, "active_energy", "daily_total", "kcal", *v, at, nil)
+	}
+}
+
+func (r dailyMetrics) addWellness(b *batch, group string, at time.Time) {
+	day := dayStart(at, 1).Sub(at)
+	if v := r.Sedentary.value; v != nil && *v >= 0 && time.Duration(*v)*time.Second <= day {
+		b.add(group, "sedentary_time", "daily_total", "min", float64(*v)/60, at, nil)
 	}
 	high, low := r.High.value, r.Low.value
 	validHigh := high != nil && *high >= 5 && *high <= 100
@@ -57,6 +66,26 @@ func (r dailyMetrics) addDaily(b *batch, group string, at time.Time) {
 	}
 	if validLow {
 		b.add(group, "body_battery_low", "garmin_daily_min", "score", float64(*low), at, nil)
+	}
+}
+
+var sleepMetricNames = []string{
+	"sleep", "sleep_score", "sleep_awake", "sleep_awakenings",
+	"sleep_heart_rate", "sleep_respiration", "sleep_stress",
+}
+
+// Missing fields survive a partial replay only while their sleep window still matches.
+func (b *batch) reconcileSleep(current []measurements.Sample) {
+	window := current[0]
+	for _, metric := range sleepMetricNames {
+		previous, found := b.existing[window.GroupID+"-"+metric]
+		if !found || slices.ContainsFunc(current, func(s measurements.Sample) bool { return s.Metric == metric }) {
+			continue
+		}
+		if previous.Timezone != window.Timezone || !previous.ObservedAt.Equal(*window.ObservedAt) ||
+			!previous.EndedAt.Equal(*window.EndedAt) {
+			b.retract(window.GroupID, metric)
+		}
 	}
 }
 

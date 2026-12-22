@@ -151,10 +151,7 @@ func (c *client) endpoints() []endpoint {
 			"moderate_intensity", "vigorous_intensity", "distance", "sedentary_time",
 			"active_energy", "body_battery_high", "body_battery_low",
 		}, c.daily},
-		{"sleep", []string{
-			"sleep", "sleep_score", "sleep_awake", "sleep_awakenings",
-			"sleep_heart_rate", "sleep_respiration", "sleep_stress",
-		}, c.sleep},
+		{"sleep", sleepMetricNames, c.sleep},
 		{"hrv", []string{"hrv"}, c.hrv},
 		{"activities", []string{"session"}, c.activities},
 		{"weight", []string{

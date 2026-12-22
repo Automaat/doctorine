@@ -229,6 +229,102 @@ func TestWatchYearReplay(t *testing.T) {
 	}
 }
 
+func TestWatchActivityWithoutWellness(t *testing.T) {
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		date := r.URL.Query().Get("calendarDate")
+		fmt.Fprintf(w, `{"calendarDate":%q,"userProfileId":77,"includesWellnessData":false,"includesActivityData":%t,
+			"totalDistanceMeters":30000,"activeKilocalories":700,"moderateIntensityMinutes":20,"vigorousIntensityMinutes":40,
+			"totalSteps":1,"averageStressLevel":30,"sedentarySeconds":60,"bodyBatteryHighestValue":90}`, date, date == "2024-05-10")
+	}))
+	c.cfg.scopes = map[string]bool{"daily": true}
+	b := newBatch(c.cfg, time.Date(2024, 5, 11, 0, 0, 0, 0, time.UTC), 2, nil)
+	if err := c.collect(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"distance": 30000, "active_energy": 700, "moderate_intensity": 20, "vigorous_intensity": 40}
+	for _, s := range b.samples {
+		if s.Value != want[s.Metric] || !s.ObservedAt.Equal(b.from) {
+			t.Fatal(s)
+		}
+		delete(want, s.Metric)
+	}
+	if b.skipped != 1 || len(want) != 0 {
+		t.Fatal(b.summary())
+	}
+}
+
+func TestWatchSleepWindowGuards(t *testing.T) {
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, _ *http.Request) {
+		var rows []string
+		for i, field := range []string{
+			`"sleepWindowConfirmationType":"unconfirmed"`, `"sleepWindowConfirmationType":"off_wrist"`,
+			`"sleepWindowConfirmationType":7`, `"sleepWindowConfirmed":"true"`, `"sleepTimeSeconds":0`,
+			`"sleepWindowConfirmationType":null`,
+		} {
+			rows = append(rows, fmt.Sprintf(`{"id":%d,"userProfilePK":77,"sleepStartTimestampGMT":"2024-05-09T22:00:00Z",
+				"sleepEndTimestampGMT":"2024-05-10T05:00:00Z","awakeCount":%d,%s}`, i+1, i, field))
+		}
+		fmt.Fprintf(w, "[%s]", strings.Join(rows, ","))
+	}))
+	c.cfg.scopes = map[string]bool{"sleep": true}
+	b := newBatch(c.cfg, time.Date(2024, 5, 10, 0, 0, 0, 0, time.UTC), 1, nil)
+	if err := c.collect(t.Context(), b); err != nil || b.skipped != 5 || len(b.samples) != 1 || b.samples[0].Value != 5 {
+		t.Fatal(err, b.summary())
+	}
+}
+
+func TestWatchWindowCorrection(t *testing.T) {
+	var state atomic.Int32
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, _ *http.Request) {
+		hour, optional := 22, `"awakeSleepSeconds":5400,"sleepScores":{"overall":{"value":84}}`
+		switch state.Load() {
+		case 1:
+			optional = `"awakeSleepSeconds":null,"sleepScores":null`
+		case 2:
+			hour, optional = 21, `"awakeSleepSeconds":null,"sleepScores":null`
+		case 3:
+			hour, optional = 21, `"awakeSleepSeconds":900,"sleepScores":{"overall":{"value":80}}`
+		}
+		fmt.Fprintf(w, `[{"id":1,"userProfilePK":77,"sleepStartTimestampGMT":"2024-05-10T16:00:00Z",
+			"sleepEndTimestampGMT":"2024-05-10T%d:30:00Z","sleepTimeSeconds":18000,"awakeCount":1,%s}]`, hour, optional)
+	})
+	c.cfg.scopes = map[string]bool{"sleep": true}
+	const apply = "--scope watch --from 2024-05-10 --to 2024-05-11 --apply"
+	store := measurements.NewStore(pool)
+	check := func(day string, want int) {
+		t.Helper()
+		for _, handler := range []http.HandlerFunc{store.Read, store.ReadDaily} {
+			req := httptest.NewRequestWithContext(auth.WithUser(t.Context(), &auth.User{ID: c.cfg.owner}), http.MethodGet,
+				"/?from=2024-05-10&to=2024-05-11", http.NoBody)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			var rows []measurements.Reading
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &rows) != nil || len(rows) != want {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			for _, row := range rows {
+				if row.Day != day || row.GroupID != recordID("sleep", 1) || (want == 2 && row.Metric != "sleep" && row.Metric != "sleep_awakenings") {
+					t.Fatal(row)
+				}
+			}
+		}
+	}
+	runHistory(t, c, pool, apply, nil)
+	state.Store(1)
+	runHistory(t, c, pool, apply, nil)
+	check("2024-05-11", 4)
+	checkHistoryRows(t, pool, 4, 1)
+	state.Store(2)
+	runHistory(t, c, pool, apply, nil)
+	check("2024-05-10", 2)
+	runHistory(t, c, pool, apply, nil)
+	checkHistoryRows(t, pool, 8, 2)
+	state.Store(3)
+	runHistory(t, c, pool, apply, nil)
+	check("2024-05-10", 4)
+	checkHistoryRows(t, pool, 10, 3)
+}
+
 func TestWatchInvalidFields(t *testing.T) {
 	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/usersummary-service/usersummary/daily" {
