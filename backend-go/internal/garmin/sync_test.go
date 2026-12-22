@@ -1,11 +1,13 @@
 package garmin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -18,6 +20,98 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
+
+func TestWeightBackfillAndRepair(t *testing.T) {
+	ctx := t.Context()
+	recent := time.Now().In(synthetic(t).zone).AddDate(0, 0, -2)
+	older := recent.AddDate(0, 0, -14)
+	var mass atomic.Value
+	mass.Store("72500.2")
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		start, ok := strings.CutPrefix(r.URL.Path, "/weight-service/weight/all/")
+		if !ok {
+			t.Errorf("unexpected scope: %s", r.URL.Path)
+		}
+		fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d.0,"weight":%s,"bodyFat":19.2,"bodyWater":55,"bmi":23.1},
+			{"calendarDate":%q,"timestampGMT":%d,"weight":1000,"bodyFat":20}`,
+			recent.Format(time.DateOnly), recent.UnixMilli(), mass.Load(), recent.Format(time.DateOnly), recent.UnixMilli()+1)
+		if from, _, _ := strings.Cut(start, "/"); from <= older.Format(time.DateOnly) {
+			fmt.Fprintf(w, `,{"calendarDate":%q,"timestampGMT":%d,"weight":72500.0}`, older.Format(time.DateOnly), older.UnixMilli())
+		}
+		fmt.Fprint(w, "]")
+	}))
+	c.cfg.scopes = map[string]bool{"weight": true}
+	pool := database(t, c)
+	var preview bytes.Buffer
+	if err := c.preview(ctx, json.NewEncoder(&preview)); err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		Counts  map[string]int `json:"counts"`
+		Skipped int            `json:"skipped"`
+	}
+	if err := json.Unmarshal(preview.Bytes(), &summary); err != nil || summary.Skipped != 1 ||
+		!maps.Equal(summary.Counts, map[string]int{"weight": 2, "body_fat": 1, "body_water": 1, "bmi": 1}) {
+		t.Fatal(preview.String(), err)
+	}
+	checkRows := func(want int) {
+		t.Helper()
+		var count int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM measurement_samples WHERE owner_id=$1", c.cfg.owner).Scan(&count); err != nil || count != want {
+			t.Fatalf("got %d revisions, want %d: %v", count, want, err)
+		}
+	}
+	checkRows(0)
+	run := func(connect bool, want int) {
+		t.Helper()
+		if !connect {
+			due(t, pool, c)
+		}
+		result, err := c.sync(ctx, pool, connect)
+		if err != nil || result.failure != nil || result.batch == nil || result.batch.skipped != 1 {
+			t.Fatal(result, err)
+		}
+		checkRows(want)
+	}
+	run(true, 5)
+	history, err := measurements.NewStore(pool).List(ctx, c.cfg.owner, older, older)
+	if err != nil || len(history) != 1 || history[0].Value != 72.5 || history[0].Unit != "kg" {
+		t.Fatal(history, err)
+	}
+	first := checkWeightGroup(t, pool, c, recent, 72.5002)
+	mass.Store("72.5002")
+	run(false, 5)
+	mass.Store("72600")
+	run(false, 6)
+	if updated := checkWeightGroup(t, pool, c, recent, 72.6); updated.SampleID != first.SampleID || updated.GroupID != first.GroupID {
+		t.Fatal("correction changed identity")
+	}
+	run(false, 6)
+	if err := disconnect(ctx, pool, c.cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	run(true, 6)
+}
+
+func checkWeightGroup(t *testing.T, pool *pgxpool.Pool, c *client, day time.Time, kg float64) measurements.Sample {
+	t.Helper()
+	rows, err := measurements.NewStore(pool).List(t.Context(), c.cfg.owner, day, day)
+	if err != nil || len(rows) != 4 {
+		t.Fatal(rows, err)
+	}
+	want := map[string]float64{"weight": kg, "body_fat": 19.2, "body_water": 55, "bmi": 23.1}
+	var weight measurements.Sample
+	for _, row := range rows {
+		if row.GroupID == "" || row.GroupID != rows[0].GroupID || row.Value != want[row.Metric] {
+			t.Fatal(row)
+		}
+		delete(want, row.Metric)
+		if row.Metric == "weight" {
+			weight = row.Sample
+		}
+	}
+	return weight
+}
 
 func database(t *testing.T, c *client) *pgxpool.Pool {
 	t.Helper()
