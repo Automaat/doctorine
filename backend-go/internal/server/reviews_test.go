@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -239,6 +241,129 @@ func TestSupplementReviewConcurrentCreateAndMatch(t *testing.T) {
 	}
 	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestSupplementReviewCorrection(t *testing.T) {
+	c := newReviewClient(t)
+	body := strings.Replace(createReview, `"zone"`, `"digest":true,"zone"`, 1)
+	first := c.order("POST", reviewPath, body)
+	if _, err := c.pool.Exec(t.Context(), `
+ INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic',(now() AT TIME ZONE 'utc')::date);
+ INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric)
+ VALUES(1,3,'private_key','one',1),(1,3,'second','two',1)`); err != nil {
+		t.Fatal(err)
+	}
+	correction := strings.NewReplacer(`"revision":0`, `"revision":1,"correction":true`, "private reason", "corrected purpose").Replace(reviewStart)
+	c.call("alice", "POST", changePath, correction, 201)
+	list := c.active()
+	if len(list) != 1 || list[0].ID != first.ID || list[0].Revision != 2 || *list[0].SupplementRevision != 2 ||
+		!list[0].SupplementDigest || list[0].RequestedOn != first.RequestedOn || len(list[0].Candidates) != 1 {
+		t.Fatal("correction lost review", list)
+	}
+	if retry := c.order("POST", reviewPath, body); retry.ID != first.ID || retry.Revision != 2 {
+		t.Fatal("replay", retry)
+	}
+	path := fmt.Sprintf("/supplements/reviews/%d", first.ID)
+	c.call("alice", "PATCH", path, `{"revision":1,"status":"completed","evidence_ids":[3]}`, 409)
+	c.call("alice", "PATCH", path, `{"revision":2,"status":"completed","evidence_ids":[3]}`, 200)
+}
+
+func TestSupplementReviewCorrectedStart(t *testing.T) {
+	c := newReviewClient(t)
+	c.order("POST", reviewPath, createReview)
+	if _, err := c.pool.Exec(t.Context(), `
+ UPDATE test_orders SET requested_on='2000-01-01',created_at='2000-01-01' WHERE supplement_id=1;
+ INSERT INTO examinations(owner_id,title,exam_date) VALUES(1,'synthetic','2000-01-02');
+ INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric)
+ VALUES(1,3,'private_key','one',1),(1,3,'second','two',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 1 {
+		t.Fatal(got)
+	}
+	correction := strings.NewReplacer(`"revision":0`, `"revision":1,"correction":true`, "2000-01-01", "2000-01-03").Replace(reviewStart)
+	c.call("alice", "POST", changePath, correction, 201)
+	if got := c.active(); len(got) != 1 || len(got[0].Candidates) != 0 || got[0].RequestedOn != "2000-01-03" {
+		t.Fatal(got)
+	}
+	future := strings.NewReplacer(`"revision":1`, `"revision":2`, "2000-01-03", "2099-01-01").Replace(correction)
+	c.call("alice", "POST", changePath, future, 201)
+	if got := c.active(); len(got) != 0 {
+		t.Fatal("future correction kept obsolete review", got)
+	}
+}
+
+func TestSupplementReviewErasureDuringWrite(t *testing.T) {
+	for _, mode := range []string{"create", "revise"} {
+		t.Run(mode, func(t *testing.T) {
+			c := newReviewClient(t)
+			path, body := reviewPath, createReview
+			if mode == "revise" {
+				c.order("POST", reviewPath, createReview)
+				path, body = changePath, `{"action":"pause","revision":1,"effective_on":"2000-02-01"}`
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			tx, err := c.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			// Hold the writer after it has locked the product, before it touches orders.
+			if _, err := tx.Exec(ctx, "LOCK TABLE supplement_revisions IN ACCESS EXCLUSIVE MODE"); err != nil {
+				t.Fatal(err)
+			}
+			request := func(method, path, body string) <-chan int {
+				ch := make(chan int, 1)
+				go func() {
+					r := httptest.NewRequestWithContext(ctx, method, "/api"+path, strings.NewReader(body))
+					r.Header.Set("Authorization", "Bearer alice")
+					r.Header.Set("Content-Type", "application/json")
+					w := httptest.NewRecorder()
+					c.handler.ServeHTTP(w, r)
+					ch <- w.Code
+				}()
+				return ch
+			}
+			saved := request("POST", path, body)
+			writer := blockedSession(t, ctx, c.pool, tx.Conn().PgConn().PID())
+			erased := request("DELETE", "/account", `{"id":1,"confirm":"DELETE alice"}`)
+			blockedSession(t, ctx, c.pool, writer)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if a, b := <-saved, <-erased; a != 201 || b != 204 {
+				t.Fatalf("write %d, erasure %d", a, b)
+			}
+			var remaining int
+			if err := c.pool.QueryRow(ctx, `SELECT count(*) FROM test_orders WHERE owner_id=1`).Scan(&remaining); err != nil || remaining != 0 {
+				t.Fatal(remaining, err)
+			}
+		})
+	}
+}
+
+func TestSupplementReviewZoneTransition(t *testing.T) {
+	c := newReviewClient(t)
+	var east string
+	if err := c.pool.QueryRow(t.Context(), `SELECT to_char(now() AT TIME ZONE 'Pacific/Kiritimati','YYYY-MM-DD')`).Scan(&east); err != nil {
+		t.Fatal(err)
+	}
+	first := c.order("POST", reviewPath, strings.Replace(createReview, "UTC", "Pacific/Pago_Pago", 1))
+	c.call("alice", "POST", changePath, `{"action":"change","revision":1,"effective_on":"`+east+`","plan":{"anchor":"2000-01-01","a":{"servings":"2"}}}`, 201)
+	next := strings.NewReplacer(`"revision":1`, `"revision":2`, "UTC", "Pacific/Kiritimati").Replace(createReview)
+	c.call("alice", "POST", reviewPath, next, 409)
+	if got := c.active(); len(got) != 1 || got[0].ID != first.ID {
+		t.Fatal("conflict retired old review", got)
+	}
+	latest := c.order("POST", reviewPath, strings.Replace(next, "retry", "new", 1))
+	if got := c.active(); len(got) != 1 || got[0].ID != latest.ID || *got[0].SupplementRevision != 2 {
+		t.Fatal(got)
+	}
+	var status string
+	if err := c.pool.QueryRow(t.Context(), "SELECT status FROM test_orders WHERE id=$1", first.ID).Scan(&status); err != nil || status != "canceled" {
+		t.Fatal(status, err)
 	}
 }
 

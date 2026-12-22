@@ -108,6 +108,13 @@ func createReview(ctx context.Context, tx pgx.Tx, id int, req reviewRequest, pla
 	if !ok || v.Plan == nil || v.Revision != req.Revision {
 		return Order{}, ErrConflict
 	}
+	// The previous zone may still be on yesterday's revision. Retire only
+	// older cycles, atomically with the new review under the product lock.
+	if _, err := tx.Exec(ctx, `UPDATE test_orders SET status='canceled'
+ WHERE owner_id=$1 AND supplement_id=$2 AND supplement_revision<$3 AND status='requested'`,
+		owner, id, req.Revision); err != nil {
+		return Order{}, err
+	}
 	// The supplement row serializes competing creations with different retry keys.
 	result, err := scanOrder(tx.QueryRow(ctx, `
  INSERT INTO test_orders(owner_id,supplement_id,supplement_revision,supplement_zone,supplement_digest,

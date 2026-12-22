@@ -75,17 +75,34 @@ func (s *Store) Revise(ctx context.Context, id, expected int, c Change) (Revisio
 		if err != nil {
 			return err
 		}
-		// Invalidate pending digest snapshots under the same lock as delivery.
-		// Future transitions are checked again on the stored local calendar.
-		if _, err = tx.Exec(ctx, `UPDATE test_orders SET status=CASE WHEN current_review(test_orders)
-		    THEN status ELSE 'canceled' END
-		    WHERE owner_id=$1 AND supplement_id=$2 AND status='requested'`, owner, id); err != nil {
+		if err = reconcileReviews(ctx, tx, id, result); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE supplements SET updated_at=now() AT TIME ZONE 'utc' WHERE owner_id=$1 AND id=$2`, owner, id)
 		return err
 	})
 	return result, err
+}
+
+func reconcileReviews(ctx context.Context, tx pgx.Tx, id int, v Revision) error {
+	owner := auth.OwnerID(ctx)
+	if v.Correction && v.Plan != nil {
+		// A correction replaces the same event. Keep its cycle and consent, but
+		// never accept evidence from before a corrected start.
+		if _, err := tx.Exec(ctx, `UPDATE test_orders SET supplement_revision=$3,
+		    requested_on=greatest(requested_on,$4::text::date)
+		    WHERE owner_id=$1 AND supplement_id=$2 AND status='requested'
+		    AND supplement_revision=$3-1 AND $4::text::date <= (now() AT TIME ZONE supplement_zone)::date`,
+			owner, id, v.Revision, v.EffectiveOn); err != nil {
+			return err
+		}
+	}
+	// Invalidate each remaining pending digest snapshot once under delivery's
+	// row lock. Future transitions are rechecked on the stored local calendar.
+	_, err := tx.Exec(ctx, `UPDATE test_orders SET status=CASE WHEN current_review(test_orders)
+	    THEN status ELSE 'canceled' END
+	    WHERE owner_id=$1 AND supplement_id=$2 AND status='requested' AND supplement_revision<>$3`, owner, id, v.Revision)
+	return err
 }
 
 func insertRevision(ctx context.Context, tx pgx.Tx, id, revision int, c Change) (Revision, error) {
