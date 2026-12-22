@@ -94,10 +94,11 @@
 		const selected = profile[group] ?? [];
 		if (value === 'unknown') profile[group] = null;
 		else if (value === 'none') profile[group] = [];
-		else
-			profile[group] = selected.includes(value)
-				? selected.filter((item) => item !== value)
-				: [...selected, value];
+		else if (!selected.includes(value)) profile[group] = [...selected, value];
+		else {
+			const remaining = selected.filter((item) => item !== value);
+			profile[group] = remaining.length ? remaining : null;
+		}
 	}
 
 	async function save(clear = false) {

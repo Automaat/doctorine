@@ -24,6 +24,18 @@ afterEach(() => {
 });
 
 describe('Health profile', () => {
+	it('keeps devices unspecified when a selection is undone', async () => {
+		vi.mocked(api.get).mockResolvedValue({ id: 1, profile: { ...empty } });
+		vi.mocked(api.post).mockResolvedValue({ id: 1, profile: { ...empty } });
+		render(HealthProfile, { userId: 1 });
+		const bike = await screen.findByRole('button', { name: 'Bicycle' });
+		await fireEvent.click(bike);
+		await fireEvent.click(bike);
+		await fireEvent.click(button('Save profile'));
+		await screen.findByText('Profile saved.');
+		expect(api.post).toHaveBeenCalledExactlyOnceWith(endpoint, { id: 1, profile: empty });
+	});
+
 	it('keeps unspecified, explicit none and selected answers separate during edits', async () => {
 		vi.mocked(api.get).mockResolvedValue({ id: 1, profile: { ...empty, goals: ['walking'] } });
 		const profile = { ...empty, alcohol: 'abstinent', exclusions: ['caffeine'], devices: [] };
