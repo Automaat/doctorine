@@ -23,6 +23,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
 	"github.com/Automaat/doctorine/backend-go/internal/overview"
+	"github.com/Automaat/doctorine/backend-go/internal/profile"
 	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/results"
 	"github.com/Automaat/doctorine/backend-go/internal/supplements"
@@ -141,6 +142,9 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
 		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))
 		r.Method(http.MethodDelete, "/api/account", auth.RequireSession(http.HandlerFunc(account.Delete)))
+		preferences := auth.RequireSession(profile.Handler{Pool: pool})
+		r.Method(http.MethodGet, "/api/account/profile", preferences)
+		r.Method(http.MethodPost, "/api/account/profile", preferences)
 		r.Get("/api/auth/me", authHandler.Me)
 		withings.Handler{Pool: pool, Config: cfg.Withings}.Register(r)
 		settings := auth.RequireSession(reminders.Handler{Pool: pool, Bot: cfg.Telegram})

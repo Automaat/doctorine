@@ -15,6 +15,7 @@
 	import { Copy, KeyRound, Plus, Trash2 } from 'lucide-svelte';
 	import type { PageData } from './$types';
 	import AccountData from './AccountData.svelte';
+	import HealthProfile from './HealthProfile.svelte';
 	import HomeAssistant from './HomeAssistant.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -76,6 +77,14 @@
 <section class="space-y-6">
 	<div>
 		<h1 class="page-title">Settings</h1>
+	</div>
+	{#if data.user}
+		{#key data.user.id}
+			<HealthProfile userId={data.user.id} />
+		{/key}
+	{/if}
+	<div>
+		<h2 class="h4">API tokens</h2>
 		<p class="text-sm text-surface-700">
 			Manage long-lived API tokens for service integrations (e.g. the coaching loop). A token never
 			expires unless you set a date and stays valid until revoked.
