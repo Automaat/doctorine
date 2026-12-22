@@ -57,6 +57,26 @@ account. It is disabled by default.
 
 Uploads are stored under `DOCTORINE_UPLOAD_DIR`; metadata lives in Postgres.
 
+### History questions
+
+Open **History** and choose a test or recent treatment events. Nothing is
+queried until you choose. This works without internet access when the local
+Doctorine server is available. It uses fixed queries and sends no records to
+a model. It cannot provide diagnoses, treatment, dosing or emergency decisions.
+
+- `POST /api/history/query` requires a signed-in browser session. Send
+  `{"question":"tests"}` for saved test keys, then `{"question":"latest","test_key":"marker"}`
+  or `{"question":"trend","test_key":"marker"}` with a key from that list.
+  Until legacy ownership is verified, only the sole account on an installation
+  can read results and citations, and that account must be an administrator.
+- Results cite the exam date, exam and result IDs, and the document and page
+  when available. The comparison uses the latest two distinct dates. It needs
+  one exact numeric value per date and matching units. Ties are ambiguous,
+  with up to 20 records shown. Unconfirmed report previews are excluded.
+- `{"question":"events"}` returns the signed-in user's ten most recently
+  recorded or corrected treatment events. Each cites the current revision
+  and recording date. An unknown effective date stays unknown.
+
 ### Treatment history
 
 Open **Treatment history** from the dashboard or Supplements. Each signed-in

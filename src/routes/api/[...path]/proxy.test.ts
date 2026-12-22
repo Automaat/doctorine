@@ -86,6 +86,20 @@ function forwardedAuth(fetchFn: ReturnType<typeof vi.fn>): string | null {
 }
 
 describe('api proxy authorization forwarding', () => {
+	it('preserves the no-store policy on private history answers', async () => {
+		const e = event({ cookie: 'synthetic' });
+		e.params.path = 'history/query';
+		e.request = new Request('http://frontend.test/api/history/query', {
+			method: 'POST',
+			body: JSON.stringify({ question: 'events' })
+		});
+		e.fetch.mockResolvedValueOnce(
+			new Response('{}', { headers: { 'cache-control': 'private, no-store' } })
+		);
+		const res = await POST(e as unknown as Parameters<typeof POST>[0]);
+		expect(res.headers.get('cache-control')).toBe('private, no-store');
+	});
+
 	it('forwards the session cookie as a bearer token', async () => {
 		const e = event({ cookie: 'sess-token', authHeader: 'Bearer dpat_inbound' });
 		await GET(e as unknown as Parameters<typeof GET>[0]);

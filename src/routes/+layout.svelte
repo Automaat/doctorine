@@ -9,6 +9,7 @@
 		FileText,
 		Gauge,
 		HeartPulse,
+		History,
 		LogOut,
 		Pill,
 		Settings,
@@ -23,6 +24,7 @@
 	const nav = [
 		{ href: '/', label: 'Dashboard', icon: Activity },
 		{ href: '/weekly', label: 'Weekly', icon: CalendarDays },
+		{ href: '/history', label: 'History', icon: History },
 		{ href: '/documents', label: 'Documents', icon: FileText },
 		{ href: '/examinations', label: 'Exams', icon: Stethoscope },
 		{ href: '/visit', label: 'Visit summary', icon: ClipboardList },
