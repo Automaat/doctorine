@@ -50,7 +50,7 @@ account. It is disabled by default.
 
 - Illnesses: diagnosis/status notes
 - Examinations: result records and review status
-- Supplements: current supplements, value, and frequency
+- Supplements: free-text records, dated daily or alternating schedules, ingredients and confirmed results
 - Treatment history: personal start, change and stop events with versioned corrections
 - Documents: uploaded PDFs/scans/images, stored outside the web root
 - Overview: counts and recent documents
@@ -81,6 +81,40 @@ a model. It cannot provide diagnoses, treatment, dosing or emergency decisions.
 - `{"question":"events"}` returns the signed-in user's ten most recently
   recorded or corrected treatment events. Each cites the current revision
   and recording date. An unknown effective date stays unknown.
+
+### Supplement schedules
+
+Open **Supplements** to add a product or attach a schedule to an existing
+free-text entry. Original values, frequencies and notes stay intact. The
+seven-day preview shows planned amounts based on the browser's local date.
+Day A repeats every other calendar day from the anchor, even across a pause
+or a clock change. Resume keeps the anchor by default. Restart sets a new one.
+
+- `POST /api/supplements` accepts the original free-text fields or a name,
+  optional notes and a `start` object with `action: "start"`, `effective_on`,
+  `plan` and optional `result_ids`. Choose IDs from `GET /api/supplements/evidence`.
+  Deleting an examination removes its links and preserves schedule history.
+- `GET /api/supplements` includes each product's ascending `history`. Send the
+  latest `revision` (0 for a free-text entry) and the new action and fields
+  to `POST /api/supplements/{id}/revisions`. Start, change, resume and restart
+  take a complete plan. Pause and stop take a null plan. Effective dates must
+  stay the same or advance for new events. **Correct latest** sends
+  `correction: true` with the same action and a replacement snapshot. It can
+  move the last event back as far as the preceding event's effective date.
+  Superseded revisions stay in history and are excluded from previews.
+- A plan has a local `anchor` (YYYY-MM-DD), `purpose`, `product`, `components`,
+  daily dose `a` and optional alternate dose `b`. Each dose holds total
+  `servings` for the day and optional local `times` (HH:MM). Zero means a day
+  off. Product and component quantities use `amount` per serving and `unit`.
+  Components also carry a `name` and an `elemental` flag. Enter EPA and DHA
+  separately. Amounts and servings use decimal strings with up to nine
+  integer and six fractional digits. Empty strings mean unknown.
+- `GET /api/supplements/preview?from=YYYY-MM-DD` returns seven dates with
+  product contributions and totals for listed ingredients. Matching names
+  and elemental flags combine across products. Mass totals convert g and µg
+  to mg. IU and mL stay separate. Each cycle average uses the schedule in
+  effect on that date, averaging A and B including zero days. Missing
+  quantities stay unknown. Free-text entries are excluded from calculations.
 
 ### Treatment history
 

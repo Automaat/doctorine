@@ -1,6 +1,29 @@
 package supplements
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestPlanUnicodeLimits(t *testing.T) {
+	p := Plan{
+		Anchor: "2026-03-28", A: &Dose{Servings: "1"},
+		Purpose:    strings.Repeat("β", 1000),
+		Components: []Component{{Name: strings.Repeat("ż", 120)}},
+	}
+	if detail := p.validate(p.Anchor); detail != "" {
+		t.Fatal(detail)
+	}
+	p.Components[0].Name += "ż"
+	if detail := p.validate(p.Anchor); detail != "Ingredient name must be 120 characters or fewer" {
+		t.Fatal(detail)
+	}
+	p.Components[0].Name = "EPA"
+	p.Purpose += "β"
+	if detail := p.validate(p.Anchor); detail != "Purpose must be 1000 characters or fewer" {
+		t.Fatal(detail)
+	}
+}
 
 func TestValidateCreate(t *testing.T) {
 	notes := "with breakfast"

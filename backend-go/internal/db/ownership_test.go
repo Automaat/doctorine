@@ -84,4 +84,15 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal("migration lost legacy data", err)
 	}
+	exec(`INSERT INTO supplements(owner_id,name,value_text,frequency,notes)
+ VALUES(10,'Synthetic','one scoop','every other morning','keep note')`)
+	if err := m.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT owner_id=10 AND value_text='one scoop'
+ AND frequency='every other morning' AND notes='keep note'
+ AND NOT EXISTS (SELECT FROM supplement_revisions) FROM supplements`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("upgrade changed unstructured supplement", err)
+	}
 }
