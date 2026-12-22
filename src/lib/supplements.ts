@@ -73,6 +73,10 @@ export function componentName(c: Component) {
 	return c.elemental ? `${c.name} (elemental)` : c.name;
 }
 
+export function ingredientText(components: Component[] | null) {
+	return components?.map((c) => `${componentName(c)} ${quantity(c)}`).join(' · ') ?? '';
+}
+
 export function doseText(d: Dose) {
 	if (d.servings && Number(d.servings) === 0) return 'Day off';
 	const servings = d.servings

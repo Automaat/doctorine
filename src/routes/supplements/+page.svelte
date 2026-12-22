@@ -2,7 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { Plus } from 'lucide-svelte';
-	import { quantity, componentName, doseText, localDate, type Revision } from '$lib/supplements';
+	import { quantity, ingredientText, doseText, localDate, type Revision } from '$lib/supplements';
 	import type { PageData } from './$types';
 	import ScheduleForm from './ScheduleForm.svelte';
 	import Preview from './Preview.svelte';
@@ -60,7 +60,7 @@
 		<h2 class="font-semibold">Products and history</h2>
 		{#each data.supplements as item (item.id)}
 			{const latest = $derived(item.history.at(-1))}
-			<article class="space-y-3 rounded-md border border-surface-200 bg-white p-4 break-words">
+			<article class="space-y-3 rounded-md border border-surface-200 bg-white p-4 wrap-anywhere">
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<div>
 						<h3 class="font-semibold">{item.name}</h3>
@@ -96,8 +96,10 @@
 					<p class="text-sm">
 						Latest revision · {latest.action} from {latest.effective_on}
 						{#if latest.plan}
-							· {latest.plan.b ? 'Alternating A/B' : 'Daily'}{#if latest.plan.purpose}
-								· {latest.plan.purpose}{/if}{/if}
+							· {[latest.plan.b ? 'Alternating A/B' : 'Daily', latest.plan.purpose]
+								.filter(Boolean)
+								.join(' · ')}
+						{/if}
 					</p>
 					<details>
 						<summary class="cursor-pointer text-sm font-semibold"
@@ -121,13 +123,14 @@
 										{const p = $derived(v.plan)}
 										{#if p.purpose}<p>{p.purpose}</p>{/if}
 										<p>
-											{p.b ? `A from ${p.anchor}` : 'Daily'} · {doseText(p.a)}{#if p.b}
-												/ B · {doseText(p.b)}{/if}
+											{p.b
+												? `A from ${p.anchor} · ${doseText(p.a)} / B · ${doseText(p.b)}`
+												: `Daily · ${doseText(p.a)}`}
 										</p>
 										<p>
-											Per serving · Product {quantity(p.product)}
-											{#each p.components ?? [] as c}
-												· {componentName(c)} {quantity(c)}{/each}
+											Per serving · Product {[quantity(p.product), ingredientText(p.components)]
+												.filter(Boolean)
+												.join(' · ')}
 										</p>
 									{/if}
 									{#each v.result_ids as id}

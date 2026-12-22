@@ -108,6 +108,37 @@ it('resumes with original anchor and uses the paused revision for concurrency', 
 	);
 });
 
+it('separates schedule phases, ingredients and purpose in the rendered history', () => {
+	const product: Supplement = {
+		...item,
+		history: [
+			{
+				revision: 1,
+				recorded_at: '2026-12-01T10:00:00Z',
+				action: 'start',
+				effective_on: '2026-12-01',
+				result_ids: [],
+				plan: {
+					anchor: '2026-12-01',
+					purpose: 'Cel',
+					product: { amount: '1', unit: 'mg' },
+					a: { servings: '1', times: ['21:00'] },
+					b: { servings: '0', times: [] },
+					components: [
+						{ name: 'Ω'.repeat(120), elemental: false, amount: '1', unit: 'mg' },
+						{ name: 'EPA', elemental: false, amount: '2', unit: 'mg' }
+					]
+				}
+			}
+		]
+	};
+	vi.mocked(api.get).mockResolvedValue([]);
+	render(Supplements, { props: { data: { user: null, supplements: [product], evidence } } });
+	expect(screen.getByText(/21:00 \/ B · Day off/)).toBeTruthy();
+	expect(screen.getByText(/1 mg · EPA 2 mg/)).toBeTruthy();
+	expect(screen.getByText(/Alternating A\/B · Cel/)).toBeTruthy();
+});
+
 it('corrects a future stop and displays its save timestamp in the local calendar', async () => {
 	const recorded_at = new Date(2026, 2, 28, 0, 30).toISOString();
 	const product: Supplement = {

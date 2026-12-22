@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { api } from '$lib/apiClient';
-	import { localDate, quantity, componentName, doseText, type Day } from '$lib/supplements';
+	import {
+		localDate,
+		quantity,
+		componentName,
+		ingredientText,
+		doseText,
+		type Day
+	} from '$lib/supplements';
 	import { onMount } from 'svelte';
 
 	let from = $state('');
@@ -43,7 +50,7 @@
 	});
 </script>
 
-<section class="space-y-4 rounded-md border border-surface-200 bg-white p-4">
+<section class="space-y-4 rounded-md border border-surface-200 bg-white p-4 wrap-anywhere">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h2 class="font-semibold">Seven-day preview</h2>
 		<label class="flex items-center gap-2 text-sm"
@@ -90,12 +97,7 @@
 					{quantity({ amount: entry.product_cycle_average, unit: entry.product.unit })}
 				</p>
 				<p class="text-surface-700">
-					Active ingredients
-					{#each entry.components as c}
-						· {componentName(c)} {quantity(c)}
-					{:else}
-						· Unknown
-					{/each}
+					Active ingredients · {ingredientText(entry.components) || 'Unknown'}
 				</p>
 			</div>
 		{:else}
@@ -103,7 +105,7 @@
 		{/each}
 		{#if current.totals.length}
 			<div class="table-cards">
-				<table class="data-table">
+				<table class="data-table table-fixed">
 					<thead
 						><tr><th>Active ingredient</th><th>Day total</th><th>Cycle average / day</th></tr
 						></thead
