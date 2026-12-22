@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 const pages = [
 	['/', 'Dashboard'],
 	['/weekly', 'Weekly review'],
+	['/measurements', 'Measurement history'],
 	['/history', 'Ask about your history'],
 	['/documents', 'Documents'],
 	['/examinations', 'Examinations'],

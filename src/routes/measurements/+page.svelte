@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { invalidate, onNavigate } from '$app/navigation';
 	import { Button, PageHeader, Section } from '@smykla-skalski/sui';
 	import { source } from '../weekly/review';
-	import { composition, history, series, stamp, valueText } from './history';
+	import { composition, history, monthError, series, stamp, valueText } from './history';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -9,9 +10,34 @@
 	const metric = $derived(data.selected[0]);
 	const days = $derived(history(range.days, data.selected, data.rows ?? []));
 	const covered = $derived(days.filter((day) => day.entries.length).length);
+	let selected = $derived(data.selected[0]);
+	let month = $derived(data.range.month);
+	let error = $state('');
+	let monthInput: HTMLInputElement;
+	let navigation: HTMLElement;
 
-	function link(month: string) {
-		return '/measurements?month=' + month + '&metric=' + metric;
+	onNavigate(() => {
+		const focused = document.activeElement;
+		const browsing = focused && navigation.contains(focused);
+		return () => {
+			error = '';
+			if (browsing && !focused.isConnected) monthInput?.focus();
+		};
+	});
+
+	function submit(event: SubmitEvent) {
+		error = monthError(month, range.current);
+		if (error) {
+			event.preventDefault();
+			monthInput.focus();
+		} else if (month === range.month && selected === metric) {
+			event.preventDefault();
+			void invalidate('app:measurements');
+		}
+	}
+
+	function link(targetMonth: string) {
+		return '/measurements?month=' + targetMonth + '&metric=' + metric;
 	}
 </script>
 
@@ -23,32 +49,46 @@
 		description={range.from + ' – ' + range.to + ' · Local dates'}
 	/>
 	<div class="flex flex-wrap items-end justify-between gap-3">
-		{#key data}
-			<form class="flex min-w-0 flex-wrap items-end gap-2" method="GET">
-				<label class="field-label min-w-0">
-					<span>Measurement</span>
-					<select class="native-field min-h-11" name="metric">
-						{#each series as [key, , , label]}
-							<option value={key} selected={key === metric}>{label}</option>
-						{/each}
-					</select>
-				</label>
-				<label class="field-label min-w-0">
-					<span>Month</span>
-					<input
-						class="native-field min-h-11"
-						name="month"
-						type="month"
-						value={range.month}
-						min="0001-01"
-						max={range.current}
-						required
-					/>
-				</label>
-				<Button type="submit">Show history</Button>
-			</form>
-		{/key}
-		<nav aria-label="Browse months" class="flex flex-wrap gap-2">
+		<form
+			class="flex min-w-0 flex-wrap items-end gap-2"
+			method="GET"
+			onsubmit={submit}
+			data-sveltekit-keepfocus
+		>
+			<label class="field-label min-w-0">
+				<span>Measurement</span>
+				<select class="native-field min-h-11" name="metric" bind:value={selected}>
+					{#each series as [key, , , label]}
+						<option value={key}>{label}</option>
+					{/each}
+				</select>
+			</label>
+			<div class="field-label min-w-0">
+				<span><label for="month">Month</label> <span id="month-hint">(YYYY-MM)</span></span>
+				<input
+					id="month"
+					class="native-field min-h-11"
+					name="month"
+					type="month"
+					bind:this={monthInput}
+					bind:value={month}
+					aria-describedby={error ? 'month-error' : 'month-hint'}
+					aria-invalid={!!error}
+					oninput={() => (error = '')}
+					min="0001-01"
+					max={range.current}
+					required
+				/>
+			</div>
+			<Button type="submit">Show history</Button>
+			{#if error}<p class="basis-full" id="month-error" role="alert">{error}</p>{/if}
+		</form>
+		<nav
+			bind:this={navigation}
+			aria-label="Browse months"
+			class="flex flex-wrap gap-2"
+			data-sveltekit-keepfocus
+		>
 			{#if range.previous}<Button href={link(range.previous)}>Previous month</Button>{/if}
 			{#if range.next}
 				<Button href={link(range.next)}>Next month</Button>
