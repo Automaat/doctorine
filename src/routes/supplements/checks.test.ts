@@ -4,7 +4,7 @@ import { api } from '$lib/apiClient';
 import type { Day } from '$lib/supplements';
 import Checks from './Checks.svelte';
 import Preview from './Preview.svelte';
-import { byIngredient, compare, timing } from './checks';
+import { byIngredient, exceeds, timing } from './checks';
 
 vi.mock('$lib/apiClient', () => ({ api: { get: vi.fn() } }));
 afterEach(cleanup);
@@ -67,7 +67,7 @@ it('keeps duplicates visible with unknown coverage and shows sources and distinc
 	await fireEvent.change(population, { target: { value: 'other' } });
 	expect(screen.queryByText(/US adult upper limit/)).toBeNull();
 	await fireEvent.change(population, { target: { value: 'adult' } });
-	expect(screen.getByText(/Cycle average · 40 mg\/day · at habitual limit/)).toBeTruthy();
+	expect(screen.getByText(/Cycle average · 40 mg\/day · comparison undetermined/)).toBeTruthy();
 	expect(screen.getByText(/Selected day · 80 mg · above daily reference/)).toBeTruthy();
 	expect(screen.getByText(/Cycle average · 400 mg\/day · above habitual limit/)).toBeTruthy();
 	expect(screen.getByText(/Food intake is unknown/)).toBeTruthy();
@@ -81,11 +81,52 @@ it('keeps duplicates visible with unknown coverage and shows sources and distinc
 });
 
 it('compares exact decimal thresholds without rounding or inferring missing values', () => {
-	expect(compare('39.999999999999999999', 40)).toBe('below');
-	expect(compare('40.000', 40)).toBe('at');
-	expect(compare('350.000000000000000001', 350)).toBe('above');
-	expect(compare('', 350)).toBe('unknown');
+	expect(exceeds('39.999999999999999999', 40)).toBe(false);
+	expect(exceeds('40.000', 40)).toBe(false);
+	expect(exceeds('350.000000000000000001', 350)).toBe(true);
+	expect(exceeds('', 350)).toBe(false);
 });
+
+it.each([true, false])(
+	'keeps comparisons uncertain when food or medicine intake is missing (incomplete=%s)',
+	async (incomplete) => {
+		const day = preview();
+		const magnesium = incomplete ? '349' : '350';
+		day.elemental_mg.zinc = { day: '39', average: '39', incomplete };
+		day.elemental_mg.magnesium = { day: magnesium, average: magnesium, incomplete: false };
+		day.products[0].phase = 'Daily';
+		day.products[0].components = [
+			{ name: 'Zinc', amount: '39', cycle_average: '39', unit: 'mg', elemental: true },
+			{
+				name: 'Magnesium',
+				amount: magnesium,
+				cycle_average: magnesium,
+				unit: 'mg',
+				elemental: true
+			}
+		];
+		if (incomplete) {
+			Object.assign(day.products[1].components[0], {
+				amount: '',
+				cycle_average: '',
+				unit: 'mg',
+				elemental: true
+			});
+		} else {
+			day.products.pop();
+		}
+		render(Checks, { props: { day } });
+		await fireEvent.change(screen.getByRole('combobox'), { target: { value: 'adult' } });
+		expect(screen.getByText(/Cycle average · 39 mg\/day · comparison undetermined/)).toBeTruthy();
+		expect(screen.getByText(/Selected day · 39 mg · comparison undetermined/)).toBeTruthy();
+		expect(
+			screen.getByText(`Cycle average · ${magnesium} mg/day · comparison undetermined`)
+		).toBeTruthy();
+		expect(
+			screen.getByText(`Selected day · ${magnesium} mg · comparison undetermined`)
+		).toBeTruthy();
+	}
+);
 
 it('excludes off days and checks either side of midnight against adjacent treatment dates', () => {
 	const day = preview();
@@ -146,5 +187,5 @@ it('refreshes checks when a selected day has no active doses or applicable medic
 	expect(screen.getByText(/No matching levothyroxine/)).toBeTruthy();
 	expect(screen.queryByText(/Possible timing conflict|Possible duplicate/)).toBeNull();
 	expect(screen.getByText(/Cycle average · 400 mg\/day · above habitual limit/)).toBeTruthy();
-	expect(screen.getAllByText(/Selected day · 0 mg · below daily reference/)).toHaveLength(2);
+	expect(screen.getAllByText(/Selected day · 0 mg · comparison undetermined/)).toHaveLength(2);
 });

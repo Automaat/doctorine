@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { componentName, doseText, quantity, type Day } from '$lib/supplements';
-	import { byIngredient, compare, limits, scheduled, timing, type Contribution } from './checks';
+	import { byIngredient, exceeds, limits, scheduled, timing, type Contribution } from './checks';
 
 	let { day }: { day: Day } = $props();
 	let population = $state('');
@@ -108,21 +108,21 @@
 			{#each mineralLimits as limit}
 				{const key = $derived(limit.name.toLowerCase())}
 				{const total = $derived(day.elemental_mg[key])}
-				{const average = $derived(compare(total.average, limit.mg))}
-				{const today = $derived(compare(total.day, limit.mg))}
+				{const averageAbove = $derived(exceeds(total.average, limit.mg))}
+				{const dayAbove = $derived(exceeds(total.day, limit.mg))}
 				<div class={card}>
 					<h4 class="font-semibold">{limit.name} · {limit.mg} mg/day · US adult upper limit</h4>
 					<p>{limit.scope}</p>
 					<p>Known elemental amounts from scheduled supplements</p>
-					<p class={{ 'font-semibold': average === 'above' }}>
-						Cycle average · {total.average
-							? total.average + ' mg/day · ' + average + ' habitual limit'
-							: 'Unknown'}
+					<p class={{ 'font-semibold': averageAbove }}>
+						Cycle average · {#if total.average}{total.average} mg/day · {averageAbove
+								? 'above habitual limit'
+								: 'comparison undetermined'}{:else}Unknown{/if}
 					</p>
-					<p class={{ 'font-semibold': today === 'above' }}>
-						Selected day · {total.day
-							? total.day + ' mg · ' + today + ' daily reference'
-							: 'Unknown'}
+					<p class={{ 'font-semibold': dayAbove }}>
+						Selected day · {#if total.day}{total.day} mg · {dayAbove
+								? 'above daily reference'
+								: 'comparison undetermined'}{:else}Unknown{/if}
 					</p>
 					{#if total.incomplete}
 						<p>

@@ -149,7 +149,9 @@ These limited checks cannot establish safety or verify actual intake.
   named `magnesium` or `zinc` count. Food and medication amounts are unknown.
   The [habitual intake limit](https://www.ncbi.nlm.nih.gov/books/NBK109818/)
   is compared with the repeating cycle average. A single day above the same
-  number is shown separately. Equality is distinct from exceeding a limit.
+  number is shown separately. A known subtotal above the reference establishes
+  an excess. Otherwise, even at equality, the comparison stays undetermined
+  because food or medicine amounts are missing.
 
 Each preview date includes per-ingredient `cycle_average` in the original
 unit, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and

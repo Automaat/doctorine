@@ -39,12 +39,10 @@ export const limits = [
 
 // The API returns exact, nonnegative decimals. A fractional excess can be
 // smaller than the spacing between two JavaScript numbers at the limit.
-export function compare(amount: string, limit: number) {
-	if (!amount) return 'unknown';
+export function exceeds(amount: string, limit: number) {
+	if (!amount) return false;
 	const [whole, fraction] = amount.split('.');
-	if (Number(whole) < limit) return 'below';
-	if (Number(whole) > limit || /[1-9]/.test(fraction ?? '')) return 'above';
-	return 'at';
+	return Number(whole) > limit || (Number(whole) === limit && /[1-9]/.test(fraction ?? ''));
 }
 
 function minutes(clock: string) {
