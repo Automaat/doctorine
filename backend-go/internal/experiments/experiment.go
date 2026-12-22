@@ -39,12 +39,7 @@ type experiment struct {
 	Decision  string           `json:"decision"`
 }
 
-func (s setup) valid() bool {
-	switch s.Habit {
-	case "walk", "screens", "reading", "daylight":
-	default:
-		return false
-	}
+func (s setup) validRating() bool {
 	switch s.Outcome {
 	case "energy", "focus", "mood":
 	default:

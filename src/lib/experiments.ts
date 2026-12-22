@@ -2,8 +2,21 @@ export const habits = {
 	walk: 'Walk for 10 minutes after lunch',
 	screens: 'Put screens away 30 minutes before bed',
 	reading: 'Read for 15 minutes before bed',
-	daylight: 'Spend 15 minutes outdoors in the morning'
+	daylight: 'Spend 15 minutes outdoors in the morning',
+	wind_down: 'Start winding down at the same time each evening',
+	ventilation: 'Air the bedroom for 10 minutes before bed',
+	co2: 'Check bedroom CO₂ before bed and air the room if needed',
+	cycle: 'Take an easy 10-minute bike ride after lunch',
+	stretch: 'Do five minutes of gentle seated stretches',
+	yogurt: 'Move your usual dairy yogurt snack to mid-morning',
+	caffeine: 'Finish your usual caffeinated drinks by noon',
+	alcohol_free: 'Choose an alcohol-free drink with dinner'
 };
+
+export interface Preset {
+	habit: keyof typeof habits;
+	reason: string;
+}
 
 export const outcomes = {
 	energy: 'Morning energy',
