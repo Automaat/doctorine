@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Checkbox, FormError, Link, TextInput } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/apiClient';
@@ -122,22 +123,18 @@
 	}
 </script>
 
-<section class="space-y-4 rounded-md border border-surface-200 bg-white p-4">
+<section class="space-y-4 rounded-md border border-line bg-surface p-4">
 	<header class="flex flex-wrap items-center justify-between gap-3">
 		<div>
 			<h2 class="text-xl font-semibold">{report.title}</h2>
-			<a class="text-sm underline" href={`/api/documents/${report.id}/download`}
-				>Download original PDF</a
-			>
+			<Link href={`/api/documents/${report.id}/download`}>Download original PDF</Link>
 		</div>
-		<button type="button" class="btn preset-tonal-surface-500" disabled={saving} onclick={close}
-			>Discard review</button
-		>
+		<Button type="button" disabled={saving} onclick={close}>Discard review</Button>
 	</header>
 	{#if tooLarge}
 		<p>
-			Review supports PDFs up to 16 MiB. Enter results in <a class="underline" href="/examinations"
-				>Examinations</a
+			Review supports PDFs up to 16 MiB. Enter results in <Link href="/examinations"
+				>Examinations</Link
 			>.
 		</p>
 	{:else}
@@ -151,27 +148,22 @@
 		<div class="grid items-start gap-5 lg:grid-cols-2">
 			<div class="space-y-3 lg:sticky lg:top-4">
 				<div class="flex flex-wrap items-center gap-2">
-					<button
-						class="btn btn-sm preset-tonal-surface-500"
-						disabled={busy || saving || page === 1}
-						onclick={() => showPage(page - 1)}>Previous</button
+					<Button disabled={busy || saving || page === 1} onclick={() => showPage(page - 1)}
+						>Previous</Button
 					>
 					<span>Page {page}{pages ? ' of ' + pages : ''}</span>
-					<button
-						class="btn btn-sm preset-tonal-surface-500"
+					<Button
 						disabled={busy || saving || page >= (pages ?? 100)}
-						onclick={() => showPage(page + 1)}>Next</button
+						onclick={() => showPage(page + 1)}>Next</Button
 					>
-					<button
-						class="btn btn-sm preset-tonal-primary-500"
-						disabled={busy || saving}
-						onclick={() => showPage(page, true)}>Run local OCR</button
+					<Button disabled={busy || saving} onclick={() => showPage(page, true)}
+						>Run local OCR</Button
 					>
 				</div>
 				{#if busy}
 					<p role="status">Reading page locally…</p>
 				{:else if image}
-					<div class="max-h-[75vh] overflow-auto rounded-md border border-surface-200">
+					<div class="max-h-[75vh] overflow-auto rounded-md border border-line">
 						<img
 							class="w-full min-w-[48rem]"
 							alt={'Original PDF page ' + page}
@@ -194,10 +186,10 @@
 					Verify every field against the original. Only checked rows from all pages will be saved
 					together. Use one examination date per import.
 				</p>
-				<label class="label"
+				<label class="field-label"
 					>Examination date
 					<input
-						class="input"
+						class="native-field"
 						type="date"
 						bind:value={examDate}
 						oninput={() => {
@@ -206,17 +198,16 @@
 					/>
 				</label>
 				{#each rows.filter((r) => r.page === page) as row (row)}
-					<div class="space-y-3 rounded-md border border-surface-300 p-3">
+					<div class="space-y-3 rounded-md border border-control p-3">
 						{#if row.original}
-							<p class="text-xs break-words text-surface-700">
+							<p class="text-xs break-words text-secondary">
 								{row.uncertain ? 'Uncertain · ' : ''}{row.original}
 							</p>
 						{/if}
 						<div class="grid grid-cols-2 gap-3" oninput={() => (row.confirmed = false)}>
-							<label class="label"
-								>Analyte<input
-									class="input"
-									maxlength="200"
+							<label class="field-label"
+								>Analyte<TextInput
+									maxlength={200}
 									value={row.name}
 									oninput={(event) => {
 										if (row.key === markerKey(row.name))
@@ -225,68 +216,57 @@
 									}}
 								/></label
 							>
-							<label class="label"
-								>History key<input class="input" maxlength="120" bind:value={row.key} /></label
+							<label class="field-label"
+								>History key<TextInput maxlength={120} bind:value={row.key} /></label
 							>
-							<label class="label"
-								>Value (e.g. &lt;0,2)<input
-									class="input"
-									maxlength="120"
-									bind:value={row.value}
-								/></label
+							<label class="field-label"
+								>Value (e.g. &lt;0,2)<TextInput maxlength={120} bind:value={row.value} /></label
 							>
-							<label class="label"
-								>Unit<input class="input" maxlength="80" bind:value={row.unit} /></label
+							<label class="field-label"
+								>Unit<TextInput maxlength={80} bind:value={row.unit} /></label
 							>
-							<label class="label col-span-2"
-								>Reference range (e.g. 0–5 or &lt;5)<input
-									class="input"
-									maxlength="120"
+							<label class="field-label col-span-2"
+								>Reference range (e.g. 0–5 or &lt;5)<TextInput
+									maxlength={120}
 									bind:value={row.reference}
 								/></label
 							>
 						</div>
 						{#if duplicate(row)}
-							<p class="text-sm text-error-700">Already imported from page {page}.</p>
+							<p class="text-sm text-danger">Already imported from page {page}.</p>
 						{:else if examinations.some((exam) => exam.exam_date === examDate && exam.results.some((result) => result.test_key === row.key.trim()))}
 							<p class="text-sm">
 								This key already has a result on this date. Check for a duplicate.
 							</p>
 						{/if}
 						<div class="flex items-center justify-between gap-2">
-							<label class="flex items-center gap-2"
-								><input
-									type="checkbox"
-									class="checkbox"
-									disabled={duplicate(row)}
-									bind:checked={row.confirmed}
-								/>Verified on page {page}</label
+							<Checkbox disabled={duplicate(row)} bind:checked={row.confirmed}
+								>Verified on page {page}</Checkbox
 							>
-							<button
+							<Button
 								type="button"
-								class="btn btn-sm preset-tonal-error-500"
-								onclick={() => (rows = rows.filter((r) => r !== row))}>Reject</button
+								onclick={() => (rows = rows.filter((r) => r !== row))}
+								tone="stop-quiet">Reject</Button
 							>
 						</div>
 					</div>
 				{/each}
-				<button
+				<Button
 					type="button"
-					class="btn preset-tonal-surface-500"
 					disabled={rows.length >= 300}
-					onclick={() => rows.push(emptyCandidate(page))}>Add manual result</button
+					onclick={() => rows.push(emptyCandidate(page))}>Add manual result</Button
 				>
 				{#if selected.length}
 					<p class="text-sm">
 						Selected {selected.map((row) => row.key + ' (p. ' + row.page + ')').join(', ')}
 					</p>
 				{/if}
-				{#if error}<p role="alert" class="text-error-700">{error}</p>{/if}
-				<button
+				{#if error}<FormError message={error} />{/if}
+				<Button
 					type="button"
-					class="btn preset-filled-primary-500"
 					disabled={!selected.length || !examDate || selected.some(duplicate)}
-					onclick={save}>Save verified results ({selected.length})</button
+					onclick={save}
+					tone="signal">Save verified results ({selected.length})</Button
 				>
 			</fieldset>
 		</div>

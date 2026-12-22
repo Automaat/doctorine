@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { Button, Field, FormError, IconButton, PageHeader, Textarea } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import { formatDate } from '$lib/format';
-	import { Plus, Trash2 } from 'lucide-svelte';
+	import { Plus } from 'lucide-svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -72,48 +73,49 @@
 </script>
 
 <section class="space-y-6">
-	<div>
-		<h1 class="page-title">Weight</h1>
-		<p class="text-sm text-surface-700">Log your weight and track the trend over time.</p>
-	</div>
+	<PageHeader title="Weight" description="Log your weight and track the trend over time." />
 
 	<form
-		class="grid gap-4 rounded-md border border-surface-200 bg-white p-4 md:grid-cols-3"
+		class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-3"
 		onsubmit={createWeight}
 	>
-		<label class="label">
+		<label class="field-label">
 			<span class="text-sm font-semibold">Date</span>
-			<input name="measured_on" type="date" class="input" value={today} max={today} required />
-		</label>
-		<label class="label">
-			<span class="text-sm font-semibold">Weight (kg)</span>
 			<input
-				name="weight_kg"
-				type="number"
-				class="input"
-				min="1"
-				max="999"
-				step="0.1"
-				placeholder="78.5"
+				name="measured_on"
+				type="date"
+				class="native-field"
+				value={today}
+				max={today}
 				required
 			/>
 		</label>
-		<label class="label md:col-span-3">
+		<Field
+			label="Weight (kg)"
+			name="weight_kg"
+			type="number"
+			min="1"
+			max="999"
+			step="0.1"
+			placeholder="78.5"
+			required
+		/>
+		<label class="field-label md:col-span-3">
 			<span class="text-sm font-semibold">Notes</span>
-			<textarea name="notes" class="textarea" rows="2"></textarea>
+			<Textarea name="notes" rows={2} />
 		</label>
 		<div class="flex items-center gap-3 md:col-span-3">
-			<button type="submit" class="btn preset-filled-primary-500" disabled={saving}>
-				<Plus size={18} />
+			<Button type="submit" disabled={saving} tone="signal">
+				{#snippet icon()}<Plus size={18} />{/snippet}
 				<span>{saving ? 'Saving...' : 'Add measurement'}</span>
-			</button>
+			</Button>
 			{#if error}
-				<p class="text-sm text-error-700" aria-live="polite">{error}</p>
+				<FormError message={error} />
 			{/if}
 		</div>
 	</form>
 
-	<div class="table-cards overflow-hidden rounded-md border border-surface-200 bg-white">
+	<div class="table-cards overflow-hidden rounded-md border border-line bg-surface">
 		<table class="data-table">
 			<thead>
 				<tr>
@@ -126,7 +128,7 @@
 			<tbody>
 				{#if data.weights.length === 0}
 					<tr>
-						<td colspan="4" class="text-sm text-surface-700">No weight recorded.</td>
+						<td colspan="4" class="text-sm text-secondary">No weight recorded.</td>
 					</tr>
 				{:else}
 					{#each data.weights as entry}
@@ -137,15 +139,13 @@
 							<td data-label="Weight">{numberFormat.format(entry.weight_kg)} kg</td>
 							<td data-label="Notes">{entry.notes ?? '-'}</td>
 							<td data-label="Actions" class="text-right">
-								<button
+								<IconButton
+									icon="trash"
 									type="button"
-									class="btn-icon btn-icon-sm preset-tonal-error-500"
-									aria-label={`Delete ${formatDate(entry.measured_on)} weight`}
+									label={`Delete ${formatDate(entry.measured_on)} weight`}
 									disabled={deletingId === entry.id}
 									onclick={() => deleteWeight(entry.id)}
-								>
-									<Trash2 size={18} />
-								</button>
+								/>
 							</td>
 						</tr>
 					{/each}

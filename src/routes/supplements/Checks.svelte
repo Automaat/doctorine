@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Link } from '@smykla-skalski/sui';
 	import { componentName, doseText, quantity, type Day } from '$lib/supplements';
 	import { byIngredient, exceeds, limits, scheduled, timing, type Contribution } from './checks';
 
@@ -6,13 +7,11 @@
 	let population = $state('');
 	const groups = $derived(byIngredient(day));
 	const mineralLimits = $derived(limits.filter((limit) => groups.has(limit.name.toLowerCase())));
-	const card = 'space-y-1 rounded-md border border-surface-200 bg-white p-3';
+	const card = 'space-y-1 rounded-md border border-line bg-surface p-3';
 </script>
 
 {#snippet source(url: string, label: string)}
-	<a class="text-primary-700 underline" href={url} rel="noreferrer noopener" target="_blank"
-		>{label}</a
-	>
+	<a class="text-link underline" href={url} rel="noreferrer noopener" target="_blank">{label}</a>
 {/snippet}
 
 {#snippet contribution(entry: Contribution)}
@@ -31,7 +30,7 @@
 	</p>
 {/snippet}
 
-<section aria-label="Schedule checks" class="space-y-3 rounded-md bg-surface-50 p-3 text-sm">
+<section aria-label="Schedule checks" class="space-y-3 rounded-md bg-canvas p-3 text-sm">
 	<h3 class="font-semibold">Schedule checks · {day.date}</h3>
 	<p>
 		Limited to recorded plans. Missing entries, other names and actual use are unknown. This cannot
@@ -92,9 +91,9 @@
 	{/if}
 
 	{#if mineralLimits.length}
-		<label class="label">
+		<label class="field-label">
 			<span>US upper limits · preview only</span>
-			<select class="select" bind:value={population}>
+			<select class="native-field" bind:value={population}>
 				<option value="">Population unknown</option>
 				<option value="adult">Healthy adult aged 19+ without medical mineral treatment</option>
 				<option value="other">Other population</option>
@@ -148,8 +147,8 @@
 		</p>
 		<p>
 			Timing covers calcium, calcium carbonate, iron and ferrous sulfate with oral levothyroxine
-			tablets. In <a href="/treatments" class="underline">Treatment history</a>, recognized names
-			are Levothyroxine, Levothyroxine sodium, Levothyroxine sodium tablets and Synthroid. Recorded
+			tablets. In <Link href="/treatments">Treatment history</Link>, recognized names are
+			Levothyroxine, Levothyroxine sodium, Levothyroxine sodium tablets and Synthroid. Recorded
 			instructions must be a daily local time such as 08:00 or Daily 08:00. Clock changes are
 			ignored.
 		</p>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Link, PageHeader, Section } from '@smykla-skalski/sui';
 	import { delayed, format, reviewSeries, source } from './review';
 	import Actions from './Actions.svelte';
 	import Evidence from './Evidence.svelte';
@@ -28,107 +29,109 @@
 <svelte:head><title>Weekly review · Doctorine</title></svelte:head>
 
 <div class="space-y-5 text-sm wrap-anywhere">
-	<div class="flex flex-wrap items-end justify-between gap-3">
-		<div>
-			<h1 class="page-title">Weekly review</h1>
-			<p>{data.days[7]} – {data.days[13]}{partial ? ' · Today is still in progress' : ''}</p>
-		</div>
-		<form class="flex min-w-0 flex-wrap items-end gap-2" method="GET">
-			<label class="label min-w-0"
-				><span>Week ending</span>
-				<input
-					name="end"
-					type="date"
-					class="input min-h-11"
-					value={data.days[13]}
-					min="0001-01-14"
-					max={data.today}
-					required
-				/></label
-			>
-			<button class="btn min-h-11 preset-tonal-primary" type="submit">Show week</button>
-			{#if !partial}<a class="btn min-h-11" href="/weekly">Today</a>{/if}
-		</form>
-	</div>
+	<PageHeader
+		title="Weekly review"
+		description={data.days[7] +
+			' – ' +
+			data.days[13] +
+			(partial ? ' · Today is still in progress' : '')}
+		>{#snippet actions()}<form class="flex min-w-0 flex-wrap items-end gap-2" method="GET">
+				<label class="field-label min-w-0"
+					><span>Week ending</span>
+					<input
+						name="end"
+						type="date"
+						class="native-field min-h-11"
+						value={data.days[13]}
+						min="0001-01-14"
+						max={data.today}
+						required
+					/></label
+				>
+				<Button type="submit">Show week</Button>
+				{#if !partial}<Button href="/weekly">Today</Button>{/if}
+			</form>{/snippet}</PageHeader
+	>
 	<Actions {data} />
-	<section class="dashboard-panel space-y-3">
-		<h2 class="section-title">Daily averages</h2>
-		<p>
-			Compare {data.days[7]} – {data.days[13]} with {data.days[0]} – {data.days[6]}. Missing days
-			stay empty. Change uses only matching weekdays{partial ? ', excluding today' : ''}.
-		</p>
-		{#if !data.daily}<p role="alert">
-				Daily series unavailable. Only individual weight and sleep records can be shown.
-			</p>{/if}
-		<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-			{#each series as item}
-				<article class="rounded-md bg-surface-50 p-3 tabular-nums">
-					<h3 class="font-semibold">{item.label}</h3>
-					<p class="mt-1">
-						<strong class="text-xl">{format(item.current.value, item.unit)}</strong> · {item.current
-							.count}/{item.periodDays} days
-					</p>
+	<Section title="Daily averages"
+		><div class="space-y-3">
+			<p>
+				Compare {data.days[7]} – {data.days[13]} with {data.days[0]} – {data.days[6]}. Missing days
+				stay empty. Change uses only matching weekdays{partial ? ', excluding today' : ''}.
+			</p>
+			{#if !data.daily}<p role="alert">
+					Daily series unavailable. Only individual weight and sleep records can be shown.
+				</p>{/if}
+			<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+				{#each series as item}
+					<article class="rounded-md bg-canvas p-3 tabular-nums">
+						<h3 class="font-semibold">{item.label}</h3>
+						<p class="mt-1">
+							<strong class="text-xl">{format(item.current.value, item.unit)}</strong> · {item
+								.current.count}/{item.periodDays} days
+						</p>
+						<p>
+							Previous · {format(item.prior.value, item.unit)} · {item.prior
+								.count}/{item.periodDays} days
+						</p>
+						{#if item.periodDays === 6}
+							<p class="text-secondary">Both averages exclude today’s weekday.</p>
+						{/if}
+						<p class="text-secondary">
+							{item.change.count
+								? 'Change ' +
+									((item.change.value ?? 0) > 0 ? '+' : '') +
+									format(item.change.value, item.unit) +
+									' · ' +
+									item.change.count +
+									' paired'
+								: 'No matching days'}
+						</p>
+					</article>
+				{/each}
+			</div>
+			<WeightTrend series={series[0]} />
+		</div></Section
+	>
+	<Section title="Changes and coverage"
+		><div class="space-y-2">
+			<p>
+				These observations cannot establish cause. Check device changes and gaps before comparing
+				weeks.
+			</p>
+			{#if !events}
+				<p>Treatment history unavailable.</p>
+			{:else}
+				{#each events as event}
+					<Link href={'/treatments#event-' + event.id} class="block">
+						{event.effective_on ?? 'Date unknown'} · {event.kind} · {event.name} · Version {event.revision}{event.revision >
+						1
+							? ' (corrected)'
+							: ''}
+					</Link>
+				{:else}
 					<p>
-						Previous · {format(item.prior.value, item.unit)} · {item.prior.count}/{item.periodDays} days
+						No treatment events in either period. <Link href="/treatments">View history</Link>
 					</p>
-					{#if item.periodDays === 6}
-						<p class="text-surface-600">Both averages exclude today’s weekday.</p>
-					{/if}
-					<p class="text-surface-600">
-						{item.change.count
-							? 'Change ' +
-								((item.change.value ?? 0) > 0 ? '+' : '') +
-								format(item.change.value, item.unit) +
-								' · ' +
-								item.change.count +
-								' paired'
-							: 'No matching days'}
+				{/each}
+			{/if}
+			<h3 class="pt-2 font-semibold">Latest sync</h3>
+			{#if !data.health}
+				<p>Sync history unavailable.</p>
+			{:else}
+				{#each data.health as sync}
+					<p>
+						{source(sync)} · {sync.metric} · {sync.state}
+						{#if delayed(sync)}
+							· <strong>Delayed (24h or more)</strong>{/if}
+						· {sync.last_success ? 'Last success ' + sync.last_success : 'No successful sync'}
 					</p>
-				</article>
-			{/each}
-		</div>
-		<WeightTrend series={series[0]} />
-	</section>
-	<section class="dashboard-panel space-y-2">
-		<h2 class="section-title">Changes and coverage</h2>
-		<p>
-			These observations cannot establish cause. Check device changes and gaps before comparing
-			weeks.
-		</p>
-		{#if !events}
-			<p>Treatment history unavailable.</p>
-		{:else}
-			{#each events as event}
-				<a class="block underline" href={'/treatments#event-' + event.id}>
-					{event.effective_on ?? 'Date unknown'} · {event.kind} · {event.name} · Version {event.revision}{event.revision >
-					1
-						? ' (corrected)'
-						: ''}
-				</a>
-			{:else}
-				<p>
-					No treatment events in either period. <a class="underline" href="/treatments"
-						>View history</a
-					>
-				</p>
-			{/each}
-		{/if}
-		<h3 class="pt-2 font-semibold">Latest sync</h3>
-		{#if !data.health}
-			<p>Sync history unavailable.</p>
-		{:else}
-			{#each data.health as sync}
-				<p>
-					{source(sync)} · {sync.metric} · {sync.state}
-					{#if delayed(sync)}
-						· <strong>Delayed (24h or more)</strong>{/if}
-					· {sync.last_success ? 'Last success ' + sync.last_success : 'No successful sync'}
-				</p>
-			{:else}
-				<p>No sync history.</p>
-			{/each}
-		{/if}
-		<a class="inline-block py-2 underline" href="/settings">Review connections</a>
-	</section>
+				{:else}
+					<p>No sync history.</p>
+				{/each}
+			{/if}
+			<Link href="/settings" class="block">Review connections</Link>
+		</div></Section
+	>
 	<Evidence {data} {series} choose={(day, id) => (choices[day] = id)} />
 </div>

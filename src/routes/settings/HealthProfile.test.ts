@@ -45,8 +45,10 @@ describe('Health profile', () => {
 		expect(api.get).toHaveBeenCalledWith(endpoint);
 		expect(button('Walking').getAttribute('aria-pressed')).toBe('true');
 		const devices = within(screen.getByRole('group', { name: 'Available devices and equipment' }));
-		expect(devices.getByText('Not specified').getAttribute('aria-pressed')).toBe('true');
-		await fireEvent.click(devices.getByText('None'));
+		expect(
+			devices.getByRole('button', { name: 'Not specified' }).getAttribute('aria-pressed')
+		).toBe('true');
+		await fireEvent.click(devices.getByRole('button', { name: 'None' }));
 		await fireEvent.click(
 			within(screen.getByRole('group', { name: 'Training goals' })).getByText('Not specified')
 		);
@@ -55,7 +57,7 @@ describe('Health profile', () => {
 		await fireEvent.click(button('Save profile'));
 		await screen.findByText('Profile saved.');
 		expect(api.post).toHaveBeenCalledExactlyOnceWith(endpoint, { id: 1, profile });
-		expect(devices.getByText('None').getAttribute('aria-pressed')).toBe('true');
+		expect(devices.getByRole('button', { name: 'None' }).getAttribute('aria-pressed')).toBe('true');
 	});
 
 	it('confirms clearing and keeps the previous answers when the save fails', async () => {

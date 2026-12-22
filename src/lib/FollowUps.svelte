@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, FormError, Link } from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
 	import { CalendarCheck } from 'lucide-svelte';
 	import { api } from '$lib/apiClient';
@@ -58,21 +59,21 @@
 	}
 </script>
 
-<section class="dashboard-panel" aria-label="Follow-up plan">
+<section class="panel" aria-label="Follow-up plan">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h2 class="section-title flex items-center gap-2">
-			<CalendarCheck size={18} class="text-primary-600" />Follow-up plan
+			<CalendarCheck size={18} class="text-link" />Follow-up plan
 		</h2>
-		<button
+		<Button
 			type="button"
-			class="btn btn-sm preset-filled-primary-500"
 			aria-expanded={adding}
 			disabled={busy}
-			onclick={() => (adding = !adding)}>{adding ? 'Close editor' : 'Add follow-up'}</button
+			onclick={() => (adding = !adding)}
+			tone="signal">{adding ? 'Close editor' : 'Add follow-up'}</Button
 		>
 	</div>
 	{#if adding}<PlanEditor {busy} save={(body) => save(body)} />{/if}
-	{#if failure}<p class="mt-2 text-sm text-red-700" role="alert">{failure}</p>{/if}
+	{#if failure}<FormError message={failure} />{/if}
 	{#each sections as section}
 		{#if section.items.length || section.title === 'Now'}
 			<h3 class="mt-4 mb-2 font-semibold">{section.title} · {section.items.length}</h3>
@@ -83,27 +84,27 @@
 					{/each}
 				</ul>
 			{:else}
-				<p class="mb-3 text-sm text-surface-600">No results to review or orders due today.</p>
+				<p class="mb-3 text-sm text-secondary">No results to review or orders due today.</p>
 			{/if}
 		{/if}
 	{/each}
-	<button
+	<Button
 		type="button"
-		class="text-sm underline"
 		disabled={busy}
 		onclick={toggleHistory}
 		aria-expanded={!!history}
+		tone="ghost"
 	>
 		{history ? 'Hide plan history' : 'View plan history'}
-	</button>
+	</Button>
 	{#if history}
-		<ol class="mt-2 divide-y divide-surface-200 text-sm">
+		<ol class="mt-2 divide-y divide-line text-sm">
 			{#each history as change (change.id + '-' + change.revision)}
 				<li class="py-2 break-words">
 					<div class="font-medium">
 						#{change.id} · {change.reason || change.test_keys.join(', ')} · {change.status}
 					</div>
-					<div class="text-xs text-surface-600">
+					<div class="text-xs text-secondary">
 						{change.changed_at.slice(0, 10)} · Revision {change.revision} · {change.date_source}
 						{#if change.due_on}
 							· Due {change.due_on}{/if}
@@ -111,7 +112,7 @@
 							· Completed {change.completed_on}{/if}
 						{#each change.evidence_ids as id}
 							{#if change.available_evidence_ids.includes(id)}
-								· <a class="underline" href={`/examinations/${id}`}>Exam #{id}</a>
+								· <Link href={`/examinations/${id}`}>Exam #{id}</Link>
 							{:else}
 								· Exam removed
 							{/if}

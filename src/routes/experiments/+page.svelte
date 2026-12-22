@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button, Checkbox, Field, FormError, PageHeader, Section } from '@smykla-skalski/sui';
 	import { api, ApiError } from '$lib/apiClient';
 	import { page } from '$app/state';
 	import {
@@ -111,32 +112,30 @@
 
 <svelte:head><title>Habit experiments · Doctorine</title></svelte:head>
 <div class="space-y-5">
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h1 class="page-title">Habit experiments</h1>
-		{#if current && !creating}
-			<button
-				class="btn min-h-11 preset-tonal-primary"
-				disabled={saving}
-				onclick={() => {
-					reset();
-					creating = true;
-				}}><Plus size={16} /> New plan</button
-			>
-		{/if}
-	</div>
-	{#if error}<p role="alert" class="text-error-700">{error}</p>{/if}
-	<p class="text-sm text-surface-700 empty:hidden" role="status">{message}</p>
+	<PageHeader title="Habit experiments"
+		>{#snippet actions()}{#if current && !creating}
+				<Button
+					disabled={saving}
+					onclick={() => {
+						reset();
+						creating = true;
+					}}>{#snippet icon()}<Plus size={16} />{/snippet} New plan</Button
+				>
+			{/if}{/snippet}</PageHeader
+	>
+	{#if error}<FormError message={error} />{/if}
+	<p class="text-sm text-secondary empty:hidden" role="status">{message}</p>
 	{#if creating || !current}
-		<form class="dashboard-panel max-w-xl space-y-5" onsubmit={start}>
+		<form class="panel max-w-xl space-y-5" onsubmit={start}>
 			<h2 class="section-title">Plan four weeks</h2>
 			<p>
 				Compare your usual routine (A) with one change (B). We’ll randomly assign ABBA or BAAB, one
 				week at a time. Leave medication and supplement doses out of the experiment.
 			</p>
-			<label class="label"
+			<label class="field-label"
 				><span>Routine B</span>
 				<select
-					class="select"
+					class="native-field"
 					name="habit"
 					bind:value={habit}
 					disabled={!presets?.length}
@@ -147,7 +146,7 @@
 					{/each}
 				</select>
 			</label>
-			<p id="routine-reason" class="text-sm text-surface-700" aria-live="polite">
+			<p id="routine-reason" class="text-sm text-secondary" aria-live="polite">
 				{#if routine}
 					{routine.reason}
 				{:else if presets}
@@ -157,7 +156,7 @@
 				{/if}
 			</p>
 			{#if catalog?.excluded.length}
-				<details class="text-sm text-surface-700">
+				<details class="text-sm text-secondary">
 					<summary class="cursor-pointer">Why some routines are hidden</summary>
 					<ul class="mt-2 list-disc space-y-1 pl-5">
 						{#each catalog.excluded as reason}
@@ -166,57 +165,47 @@
 					</ul>
 				</details>
 			{/if}
-			<label class="label"
+			<label class="field-label"
 				><span>Primary outcome · 1 low to 10 high</span>
-				<select class="select" name="outcome">
+				<select class="native-field" name="outcome">
 					{#each Object.entries(outcomes) as [key, label]}<option value={key}>{label}</option
 						>{/each}
 				</select>
 			</label>
-			<label class="label"
-				><span>Smallest useful improvement in points</span>
-				<input
-					class="input"
-					type="number"
-					inputmode="decimal"
-					name="threshold"
-					min="0.1"
-					max="9"
-					step="0.1"
-					value="1"
-					required
-				/>
-			</label>
-			<label class="flex min-h-11 items-center gap-3"
-				><input type="checkbox" bind:checked={previous} /> Rate the previous day’s routine the next morning</label
-			>
-			<p class="text-sm text-surface-600">
+			<Field
+				label="Smallest useful improvement in points"
+				type="number"
+				inputmode="decimal"
+				name="threshold"
+				min="0.1"
+				max="9"
+				step="0.1"
+				value="1"
+				required
+			/>
+			<Checkbox bind:checked={previous}>Rate the previous day’s routine the next morning</Checkbox>
+			<p class="text-sm text-secondary">
 				The plan locks when you start. Your first check-in is {previous ? 'tomorrow' : 'today'} in
 				<span class="break-all">{timeZone}</span>.
 			</p>
 			<div class="flex gap-2">
-				<button
-					class="btn min-h-11 preset-filled-primary-500"
-					type="submit"
-					disabled={saving || !routine}>Start experiment</button
-				>
-				{#if current}<button
-						class="btn"
+				<Button type="submit" disabled={saving || !routine} tone="signal">Start experiment</Button>
+				{#if current}<Button
 						type="button"
 						disabled={saving}
 						onclick={() => {
 							reset();
 							creating = false;
-						}}>Cancel</button
+						}}>Cancel</Button
 					>{/if}
 			</div>
 		</form>
 	{:else}
 		{#if experiments.length > 1}
-			<label class="label"
+			<label class="field-label"
 				><span>Experiment</span>
 				<select
-					class="select"
+					class="native-field"
 					value={current.id}
 					disabled={saving}
 					onchange={(e) => {
@@ -234,24 +223,25 @@
 				</select></label
 			>
 		{/if}
-		<section class="dashboard-panel space-y-3">
-			<h2 class="section-title">{habits[plan.habit]}</h2>
-			<p class="text-sm">{outcomes[plan.outcome]} · Target +{plan.threshold} · {plan.time_zone}</p>
-			<div class="grid grid-cols-4 gap-1">
-				{#each weeks as { condition, startDate, active }, i}
-					<div
-						class="rounded-md py-2 text-center {active
-							? 'bg-primary-600 text-white'
-							: 'bg-surface-100'}"
-					>
-						<div class="text-xs">Week {i + 1}</div>
-						<div class="font-bold">{condition}</div>
-						<div class="text-xs">{startDate.slice(5)}</div>
-					</div>
-				{/each}
-			</div>
-			<p class="text-sm">A · Usual routine &nbsp; B · New habit</p>
-		</section>
+		<Section title={habits[plan.habit]}
+			><div class="space-y-3">
+				<p class="text-sm">
+					{outcomes[plan.outcome]} · Target +{plan.threshold} · {plan.time_zone}
+				</p>
+				<div class="grid grid-cols-4 gap-1">
+					{#each weeks as { condition, startDate, active }, i}
+						<div
+							class="rounded-md py-2 text-center {active ? 'bg-accent text-on-accent' : 'bg-inset'}"
+						>
+							<div class="text-xs">Week {i + 1}</div>
+							<div class="font-bold">{condition}</div>
+							<div class="text-xs">{startDate.slice(5)}</div>
+						</div>
+					{/each}
+				</div>
+				<p class="text-sm">A · Usual routine &nbsp; B · New habit</p>
+			</div></Section
+		>
 		<div class="grid items-start gap-5 lg:grid-cols-2">
 			<div class="space-y-4">
 				{#if !current.decision && !current.stopped_on}
@@ -267,29 +257,26 @@
 				{#if !current.stopped_on && !current.complete}
 					{#if stopping}
 						<p>Stopping now locks the diary and leaves the results without a conclusion.</p>
-						<button
-							class="btn min-h-11 preset-filled-error-500"
+						<Button
 							disabled={saving}
 							onclick={() => save({ stop: true }, 'Experiment stopped.', current)}
-							>Confirm stop</button
+							tone="stop">Confirm stop</Button
 						>
-						<button class="btn min-h-11" onclick={() => (stopping = false)}>Cancel</button>
+						<Button onclick={() => (stopping = false)}>Cancel</Button>
 					{:else}
-						<button class="btn min-h-11" disabled={saving} onclick={() => (stopping = true)}
-							>Stop early</button
-						>
+						<Button disabled={saving} onclick={() => (stopping = true)}>Stop early</Button>
 					{/if}
 				{/if}
 			</div>
 			<div class="space-y-4">
 				<Results experiment={current} />
 				{#if current.decision}
-					<p class="dashboard-panel">
+					<p class="panel">
 						Your decision · <strong class="capitalize">{current.decision}</strong>
 					</p>
 				{:else if current.stopped_on || current.complete}
 					<form
-						class="dashboard-panel space-y-3"
+						class="panel space-y-3"
 						onsubmit={(e) => {
 							e.preventDefault();
 							void save(
@@ -299,28 +286,26 @@
 							);
 						}}
 					>
-						<label class="label"
+						<label class="field-label"
 							><span>Your final decision</span>
-							<select class="select" name="decision" required>
+							<select class="native-field" name="decision" required>
 								<option value="">Choose one</option><option value="keep">Keep</option><option
 									value="drop">Drop</option
 								><option value="repeat">Repeat</option>
 							</select>
 						</label>
 						<p class="text-sm">Saving a decision locks your diary.</p>
-						<button class="btn min-h-11 preset-filled-primary-500" disabled={saving} type="submit"
-							>Save decision</button
-						>
+						<Button disabled={saving} type="submit" tone="signal">Save decision</Button>
 					</form>
 				{/if}
 			</div>
 		</div>
-		<details class="dashboard-panel">
+		<details class="panel">
 			<summary class="cursor-pointer font-semibold"
 				>Diary · {Object.keys(current.entries).length} of 28 days</summary
 			>
 			{#each diary as { date, group, entry }}
-				<div class="break-words border-b border-surface-100 py-3 text-sm">
+				<div class="break-words border-b border-inset py-3 text-sm">
 					<strong>{date} · {group}</strong> · {entry
 						? outcomes[plan.outcome] + ' ' + entry.score
 						: 'No entry'}
