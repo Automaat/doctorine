@@ -15,7 +15,7 @@
 			data.samples ?? [],
 			data.nights ?? [],
 			choices,
-			data.today
+			data.clock
 		)
 	);
 	const events = $derived(
@@ -23,7 +23,7 @@
 			(e) => !e.effective_on || (e.effective_on >= data.days[0] && e.effective_on <= data.days[13])
 		)
 	);
-	const partial = $derived(data.days[13] === data.today);
+	const partial = $derived(data.days[13] === data.clock.today);
 </script>
 
 <svelte:head><title>Weekly review · Doctorine</title></svelte:head>
@@ -44,7 +44,7 @@
 						class="native-field min-h-11"
 						value={data.days[13]}
 						min="0001-01-14"
-						max={data.today}
+						max={data.clock.today}
 						required
 					/></label
 				>
@@ -74,8 +74,11 @@
 							Previous · {format(item.prior.value, item.unit)} · {item.prior
 								.count}/{item.periodDays} days
 						</p>
-						{#if item.periodDays === 6}
-							<p class="text-secondary">Both averages exclude today’s weekday.</p>
+						{#if item.excludedDays.length}
+							<p class="text-secondary">
+								Days still in progress · {item.excludedDays.join(', ')}. Both weeks skip these
+								weekdays.
+							</p>
 						{/if}
 						<p class="text-secondary">
 							{item.change.count

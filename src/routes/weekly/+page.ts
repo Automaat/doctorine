@@ -1,5 +1,5 @@
-import { getLocalTimeZone, today } from '@internationalized/date';
-import { api } from '$lib/apiClient';
+import { fromAbsolute, getLocalTimeZone, toCalendarDate } from '@internationalized/date';
+import { api, ApiError } from '$lib/apiClient';
 import type { Experiment } from '$lib/experiments';
 import { loadNights } from '$lib/homeAssistant';
 import type { TestOrder, TreatmentEvent } from '$lib/types';
@@ -9,11 +9,21 @@ import type { PageLoad } from './$types';
 // The review ends on a browser-local calendar day, even on first navigation.
 export const ssr = false;
 
+async function loadPlan(fetch: typeof globalThis.fetch) {
+	try {
+		const orders = await api.get<TestOrder[]>('/api/weekly/plan', { fetch });
+		return { orders: Array.isArray(orders) ? orders : null, unverified: false };
+	} catch (error) {
+		return { orders: null, unverified: error instanceof ApiError && error.status === 403 };
+	}
+}
+
 export const load: PageLoad = async ({ fetch, url }) => {
-	const now = today(getLocalTimeZone());
+	const instant = Date.now();
+	const now = toCalendarDate(fromAbsolute(instant, getLocalTimeZone()));
 	const days = reviewDays(url.searchParams.get('end'), now);
 	const range = { from: days[0], to: days[13] };
-	const [daily, samples, health, nights, orders, experiments, events] = await Promise.all([
+	const [daily, samples, health, nights, plan, experiments, events] = await Promise.all([
 		api
 			.get<Reading[]>('/api/measurements/daily', {
 				fetch,
@@ -25,18 +35,18 @@ export const load: PageLoad = async ({ fetch, url }) => {
 			.catch(() => null),
 		api.get<Sync[]>('/api/measurements/health', { fetch }).catch(() => null),
 		loadNights(range.from, range.to, fetch).catch(() => null),
-		api.get<TestOrder[]>('/api/weekly/plan', { fetch }).catch(() => null),
+		loadPlan(fetch),
 		api.get<Experiment[]>('/api/experiments', { fetch }).catch(() => null),
 		api.get<TreatmentEvent[]>('/api/treatment-events', { fetch }).catch(() => null)
 	]);
 	return {
 		days,
-		today: now.toString(),
+		clock: { today: now.toString(), instant },
 		daily,
 		samples,
 		health,
 		nights,
-		orders,
+		plan,
 		experiments,
 		events
 	};

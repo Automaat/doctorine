@@ -1,4 +1,9 @@
-import { parseDate, type CalendarDate } from '@internationalized/date';
+import {
+	fromAbsolute,
+	parseDate,
+	toCalendarDate,
+	type CalendarDate
+} from '@internationalized/date';
 import type { Night } from '$lib/homeAssistant';
 
 export interface Reading {
@@ -126,14 +131,41 @@ export function format(value: number | null, unit: string) {
 	);
 }
 
+function deviceDayInProgress(day: string, timezone: string, instant: number) {
+	try {
+		return day >= toCalendarDate(fromAbsolute(instant, timezone)).toString();
+	} catch (error) {
+		// Browser time zone data can lag the device. Keep the browser-day exclusion.
+		if (error instanceof RangeError) return false;
+		throw error;
+	}
+}
+
+function incompleteActivityDays(days: string[], daily: Reading[], today: string, instant: number) {
+	const activity = daily.flatMap(({ day, timezone, observed_at, metric, room_id }) =>
+		!room_id && timezone && (metric === 'steps' || metric === 'session')
+			? [{ day, timezone, at: Date.parse(observed_at ?? day) }]
+			: []
+	);
+	const latest = activity.sort((a, b) => b.at - a.at)[0];
+	return days.slice(7).filter((day) => {
+		if (day === today) return true;
+		const readings = activity.filter((row) => row.day === day);
+		// Before the first sync of a day, use the most recent activity zone.
+		if (!readings.length && latest) readings.push(latest);
+		return readings.some((row) => deviceDayInProgress(day, row.timezone, instant));
+	});
+}
+
 export function reviewSeries(
 	days: string[],
 	daily: Reading[],
 	samples: Reading[],
 	nights: Night[],
 	choices: Record<string, string>,
-	today: string
+	{ today, instant }: { today: string; instant: number }
 ) {
+	const incomplete = incompleteActivityDays(days, daily, today, instant);
 	return metrics
 		.map(([label, metric, definition, unit]) => {
 			const matches = (row: Reading) =>
@@ -168,18 +200,21 @@ export function reviewSeries(
 						: mean(values).value;
 				return { day, rows, options, value, changed };
 			});
-			const values = points.map((p) => p.value);
 			const cumulative = metric === 'steps' || metric === 'session';
-			const periodDays = cumulative && days[13] === today ? 6 : 7;
-			const current = mean(values.slice(7, 7 + periodDays));
-			const prior = mean(values.slice(0, periodDays));
+			const excludedDays = cumulative ? incomplete : [];
+			const included = points
+				.slice(7)
+				.map(({ day, value }, i) => ({ day, value, before: points[i].value }))
+				.filter(({ day }) => !excludedDays.includes(day));
+			const periodDays = included.length;
+			const current = mean(included.map((p) => p.value));
+			const prior = mean(included.map((p) => p.before));
 			const change = mean(
-				points.slice(7).map(({ day, value }, i) => {
-					const before = values[i];
+				included.map(({ day, value, before }) => {
 					return day === today || value === null || before === null ? null : value - before;
 				})
 			);
-			return { label, metric, unit, points, periodDays, current, prior, change };
+			return { label, metric, unit, points, periodDays, excludedDays, current, prior, change };
 		})
 		.filter(
 			(s) =>

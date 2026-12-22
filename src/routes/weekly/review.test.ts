@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { aligned, identity, localStamp, reviewDays, reviewSeries, type Reading } from './review';
 
 const today = '2026-03-29';
+const clock = { today, instant: Date.parse('2026-03-29T10:00:00Z') };
 const days = reviewDays(null, parseDate(today));
 const weight: Reading = {
 	metric: 'weight',
@@ -47,7 +48,7 @@ describe('review windows', () => {
 			[9, 400],
 			[13, 300]
 		].map(([i, value]) => ({ ...steps, day: days[i], value }));
-		const series = reviewSeries(days, rows, [], [], {}, today);
+		const series = reviewSeries(days, rows, [], [], {}, clock);
 		const movement = series.find((s) => s.metric === 'steps')!;
 		expect(movement.change).toEqual({ count: 1, value: -100 });
 		expect(movement.current).toEqual({ count: 2, value: 200 });
@@ -69,31 +70,94 @@ describe('review windows', () => {
 				unit,
 				value: i === 13 ? partial : i === 6 ? total * 2 : total
 			}));
-			const summary = (now: string) =>
+			const summary = (now: typeof clock) =>
 				reviewSeries(days, rows, [], [], {}, now).find((s) => s.metric === metric)!;
-			const active = summary(today);
+			const active = summary(clock);
 			expect(active.periodDays).toBe(6);
 			expect(active.current).toEqual({ count: 6, value: total });
 			expect(active.prior).toEqual(active.current);
 			expect(active.change).toEqual({ count: 6, value: 0 });
 			expect(active.points[13].value).toBe(partial);
-			const finished = summary('2026-03-30');
+			const ahead = { today: '2026-03-30', instant: Date.parse('2026-03-29T21:59:59Z') };
+			const partialDeviceDay = summary(ahead);
+			expect(partialDeviceDay.excludedDays).toEqual([today]);
+			expect(partialDeviceDay.current).toEqual(active.current);
+			expect(partialDeviceDay.prior).toEqual(active.prior);
+			expect(partialDeviceDay.change).toEqual(active.change);
+			const finished = summary({ ...ahead, instant: Date.parse('2026-03-29T22:00:00Z') });
 			expect(finished.periodDays).toBe(7);
 			expect(finished.current).toEqual({ count: 7, value: (6 * total + partial) / 7 });
 			expect(finished.prior).toEqual({ count: 7, value: (8 * total) / 7 });
 		}
 	);
+	it('excludes the whole training day when any session is still on its device date', () => {
+		const session = {
+			...weight,
+			metric: 'session',
+			definition: 'training_duration',
+			unit: 'min',
+			value: 20
+		};
+		const rows = [
+			{ ...session, day: days[12], timezone: 'Unknown/Zone' },
+			{ ...session, timezone: 'Pacific/Kiritimati' },
+			session
+		];
+		const series = reviewSeries(
+			days,
+			rows,
+			[],
+			[],
+			{},
+			{
+				today: '2026-03-30',
+				instant: Date.parse('2026-03-29T11:00:00Z')
+			}
+		);
+		const training = series.find((item) => item.metric === 'session')!;
+		expect(training.points[13].value).toBe(40);
+		expect(training.excludedDays).toEqual([today]);
+		expect(training.current).toEqual({ count: 1, value: 20 });
+	});
+	it('uses the latest activity zone for missing days without carrying over old travel zones', () => {
+		const steps = { ...weight, metric: 'steps', definition: 'daily_total', unit: 'count' };
+		const warsaw = { ...steps, day: days[12], observed_at: '2026-03-28T15:00:00Z' };
+		const travel = {
+			...steps,
+			day: days[6],
+			timezone: 'Pacific/Honolulu',
+			observed_at: '2026-03-22T21:00:00Z'
+		};
+		const summary = (at: string) =>
+			reviewSeries(
+				days,
+				[warsaw, travel],
+				[],
+				[],
+				{},
+				{
+					today: '2026-03-30',
+					instant: Date.parse(at)
+				}
+			).find((item) => item.metric === 'steps')!;
+		const open = summary('2026-03-29T11:00:00Z');
+		expect(open.excludedDays).toEqual([today]);
+		expect(open.prior.count).toBe(0);
+		const closed = summary('2026-03-30T06:00:00Z');
+		expect(closed.excludedDays).toEqual([]);
+		expect(closed.prior.count).toBe(1);
+	});
 	it('uses one selected current revision by source, profile and sample', () => {
 		const manual = { ...weight, observed_at: null, source_id: 'manual', priority: 0, value: 75 };
 		const other = { ...weight, profile: 'two', value: 76, revision: 2 };
 		const rows = [manual, weight, other];
-		expect(reviewSeries(days, [manual], rows, [], {}, today)[0].current).toEqual({
+		expect(reviewSeries(days, [manual], rows, [], {}, clock)[0].current).toEqual({
 			count: 1,
 			value: 75
 		});
 		const choice = { [today]: identity(other) };
-		expect(reviewSeries(days, [manual], rows, [], choice, today)[0].current.value).toBe(76);
-		expect(reviewSeries(days, [manual], [manual], [], choice, today)[0].current.value).toBe(75);
+		expect(reviewSeries(days, [manual], rows, [], choice, clock)[0].current.value).toBe(76);
+		expect(reviewSeries(days, [manual], [manual], [], choice, clock)[0].current.value).toBe(75);
 	});
 	it('sums training sessions by day and keeps incompatible recovery definitions separate', () => {
 		const session = {
@@ -113,7 +177,7 @@ describe('review windows', () => {
 			{ ...hrv, definition: 'garmin_overnight_average', value: 45 },
 			{ ...hrv, unit: 's', value: 0.03 }
 		];
-		const series = reviewSeries(days, rows, [], [], {}, today);
+		const series = reviewSeries(days, rows, [], [], {}, clock);
 		expect(series.find((s) => s.metric === 'session')?.current).toEqual({ count: 1, value: 35 });
 		expect(series.filter((s) => s.metric === 'hrv').map((s) => s.current.value)).toEqual([
 			45, 31, 18
@@ -145,7 +209,7 @@ describe('review windows', () => {
 			peak_ppm: 620
 		};
 		const rows = [nap, sleep, { ...sleep, priority: 20, source_id: 'second', value: 420 }];
-		const series = reviewSeries(days, [], rows, [], {}, today);
+		const series = reviewSeries(days, [], rows, [], {}, clock);
 		expect(series.find((s) => s.metric === 'sleep')?.current.value).toBe(400);
 		const longer = {
 			...sleep,
@@ -153,7 +217,7 @@ describe('review windows', () => {
 			observed_at: '2026-03-28T20:00:00Z',
 			value: 470
 		};
-		const selected = reviewSeries(days, [], [longer, sleep], [night], {}, today).find(
+		const selected = reviewSeries(days, [], [longer, sleep], [night], {}, clock).find(
 			(s) => s.metric === 'sleep'
 		)!;
 		expect(selected.points[13].rows).toEqual([sleep]);
