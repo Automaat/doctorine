@@ -20,6 +20,7 @@ type CreateParams struct {
 }
 
 type Change struct {
+	Correction  bool   `json:"correction"`
 	Action      string `json:"action"`
 	EffectiveOn string `json:"effective_on"`
 	Plan        *Plan  `json:"plan"`

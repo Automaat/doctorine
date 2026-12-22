@@ -43,7 +43,32 @@ func (s *Store) Revise(ctx context.Context, id, expected int, c Change) (Revisio
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if rev != expected || c.EffectiveOn < date || !allowed(action, c.Action) {
+		if rev != expected {
+			return errConflict
+		}
+		if c.Correction {
+			if rev == 0 || c.Action != action {
+				return errConflict
+			}
+			// A correction replaces only the latest event. Its lower bound is
+			// the last version of the preceding event, even after repeated edits.
+			var tooEarly bool
+			err = tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT FROM supplement_revisions v
+					WHERE owner_id=$1 AND supplement_id=$2 AND effective_on > $3::text::date
+					  AND revision = (
+						SELECT max(revision)-1 FROM supplement_revisions
+						WHERE owner_id=$1 AND supplement_id=$2 AND NOT correction
+					  )
+				)`, owner, id, c.EffectiveOn).Scan(&tooEarly)
+			if err != nil {
+				return err
+			}
+			if tooEarly {
+				return errConflict
+			}
+		} else if c.EffectiveOn < date || !allowed(action, c.Action) {
 			return errConflict
 		}
 		result, err = insertRevision(ctx, tx, id, rev+1, c)
@@ -59,8 +84,10 @@ func (s *Store) Revise(ctx context.Context, id, expected int, c Change) (Revisio
 func insertRevision(ctx context.Context, tx pgx.Tx, id, revision int, c Change) (Revision, error) {
 	owner := auth.OwnerID(ctx)
 	var recorded time.Time
-	err := tx.QueryRow(ctx, `INSERT INTO supplement_revisions(owner_id,supplement_id,revision,effective_on,action,plan)
- VALUES($1,$2,$3,$4::text::date,$5,$6) RETURNING recorded_at`, owner, id, revision, c.EffectiveOn, c.Action, c.Plan).Scan(&recorded)
+	err := tx.QueryRow(ctx, `
+		INSERT INTO supplement_revisions(owner_id,supplement_id,revision,effective_on,action,plan,correction)
+		VALUES($1,$2,$3,$4::text::date,$5,$6,$7) RETURNING recorded_at
+	`, owner, id, revision, c.EffectiveOn, c.Action, c.Plan, c.Correction).Scan(&recorded)
 	if err != nil {
 		return Revision{}, err
 	}

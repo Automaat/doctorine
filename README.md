@@ -98,8 +98,10 @@ or a clock change. Resume keeps the anchor by default. Restart sets a new one.
   latest `revision` (0 for a free-text entry) and the new action and fields
   to `POST /api/supplements/{id}/revisions`. Start, change, resume and restart
   take a complete plan. Pause and stop take a null plan. Effective dates must
-  stay the same or advance. A same-date correction adds a revision and the
-  newest one applies from that date.
+  stay the same or advance for new events. **Correct latest** sends
+  `correction: true` with the same action and a replacement snapshot. It can
+  move the last event back as far as the preceding event's effective date.
+  Superseded revisions stay in history and are excluded from previews.
 - A plan has a local `anchor` (YYYY-MM-DD), `purpose`, `product`, `components`,
   daily dose `a` and optional alternate dose `b`. Each dose holds total
   `servings` for the day and optional local `times` (HH:MM). Zero means a day

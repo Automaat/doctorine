@@ -5,6 +5,7 @@
 	import {
 		units,
 		localDate,
+		correctionMinimum,
 		type Revision,
 		type Evidence,
 		type Quantity,
@@ -14,20 +15,28 @@
 	let {
 		item,
 		action,
+		correction = false,
 		evidence,
 		close
 	}: {
 		item?: Supplement;
 		action: Revision['action'];
+		correction?: boolean;
 		evidence: Evidence[];
 		close: (saved: boolean) => void;
 	} = $props();
 	const latest = untrack(() => item?.history.at(-1));
 	const previous = untrack(() => item?.history.findLast((v) => v.plan));
 	const plan = previous?.plan;
+	const correcting = untrack(() => correction);
+	const minimum = untrack(() =>
+		correcting && item ? correctionMinimum(item.history) : latest?.effective_on
+	);
 	const initialDate =
-		latest && latest.effective_on > localDate() ? latest.effective_on : localDate();
-	const keepAnchor = untrack(() => action === 'change' || action === 'resume');
+		latest && (correcting || latest.effective_on > localDate()) ? latest.effective_on : localDate();
+	const keepAnchor = untrack(() =>
+		correcting ? plan?.anchor !== initialDate : action === 'change' || action === 'resume'
+	);
 	let date = $state(initialDate);
 	let anchor = $state(keepAnchor ? plan?.anchor : undefined);
 	let textOnly = $state(false);
@@ -40,7 +49,13 @@
 			times: d?.times?.join(', ') ?? ''
 		}))
 	);
-	let selected = $state<number[]>(keepAnchor ? [...(previous?.result_ids ?? [])] : []);
+	let selected = $state<number[]>(
+		correcting
+			? [...(latest?.result_ids ?? [])]
+			: keepAnchor
+				? [...(previous?.result_ids ?? [])]
+				: []
+	);
 	let saving = $state(false);
 	let error = $state('');
 	let active = $derived(action !== 'pause' && action !== 'stop');
@@ -56,6 +71,7 @@
 		const form = new FormData(event.currentTarget as HTMLFormElement);
 		const change = {
 			action,
+			...(correcting ? { correction: true } : {}),
 			effective_on: date,
 			result_ids: selected,
 			plan: active
@@ -117,7 +133,9 @@
 
 <form class="space-y-4 rounded-md border border-primary-300 bg-white p-4" onsubmit={save}>
 	<h2 class="font-semibold">
-		{item ? `${action[0].toUpperCase() + action.slice(1)} · ${item.name}` : 'New supplement'}
+		{item
+			? `${correcting ? 'Correct ' + action : action[0].toUpperCase() + action.slice(1)} · ${item.name}`
+			: 'New supplement'}
 	</h2>
 	{#if !item}
 		<div class="grid gap-3 sm:grid-cols-2">
@@ -153,7 +171,7 @@
 					type="date"
 					class="input"
 					required
-					min={latest?.effective_on}
+					min={minimum}
 					bind:value={date}
 				/></label
 			>

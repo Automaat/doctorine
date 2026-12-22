@@ -5,7 +5,9 @@ import type { Supplement } from '$lib/types';
 import { localDate } from '$lib/supplements';
 import ScheduleForm from './ScheduleForm.svelte';
 import Preview from './Preview.svelte';
+import Supplements from './+page.svelte';
 
+vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn() }));
 vi.mock('$lib/apiClient', () => ({ api: { post: vi.fn(), get: vi.fn() }, ApiError: Error }));
 afterEach(() => {
 	cleanup();
@@ -104,6 +106,54 @@ it('resumes with original anchor and uses the paused revision for concurrency', 
 			result_ids: [7]
 		})
 	);
+});
+
+it('corrects a future stop and displays its save timestamp in the local calendar', async () => {
+	const recorded_at = new Date(2026, 2, 28, 0, 30).toISOString();
+	const product: Supplement = {
+		...item,
+		history: [
+			{
+				revision: 1,
+				recorded_at,
+				action: 'start',
+				effective_on: '2026-03-28',
+				plan: {
+					anchor: '2026-03-28',
+					purpose: '',
+					product: { amount: '', unit: '' },
+					a: { servings: '1', times: [] },
+					b: null,
+					components: []
+				},
+				result_ids: []
+			},
+			{
+				revision: 2,
+				recorded_at,
+				action: 'stop',
+				effective_on: '2062-03-29',
+				plan: null,
+				result_ids: [7]
+			}
+		]
+	};
+	vi.mocked(api.get).mockResolvedValue([]);
+	render(Supplements, { props: { data: { user: null, supplements: [product], evidence } } });
+	expect(screen.getAllByText('2026-03-28', { selector: 'time' })).toHaveLength(2);
+	await fireEvent.click(screen.getByText('Correct latest'));
+	const input = screen.getByLabelText('Effective date');
+	expect(input.getAttribute('min')).toBe('2026-03-28');
+	await fill('Effective date', '2026-03-29');
+	await fireEvent.click(screen.getByText('Save revision'));
+	expect(api.post).toHaveBeenCalledWith('/api/supplements/5/revisions', {
+		revision: 2,
+		action: 'stop',
+		correction: true,
+		effective_on: '2026-03-29',
+		plan: null,
+		result_ids: [7]
+	});
 });
 
 it('previews local dates, showing cycle averages separately from days off', async () => {

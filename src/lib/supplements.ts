@@ -21,6 +21,7 @@ export interface Plan {
 	b: Dose | null;
 }
 export interface Revision {
+	correction?: boolean;
 	action: 'start' | 'change' | 'pause' | 'resume' | 'stop' | 'restart';
 	revision: number;
 	effective_on: string;
@@ -56,6 +57,11 @@ export function localDate(date = new Date()) {
 		String(date.getMonth() + 1).padStart(2, '0'),
 		String(date.getDate()).padStart(2, '0')
 	].join('-');
+}
+
+export function correctionMinimum(history: Revision[]) {
+	const index = history.findLastIndex((v) => !v.correction);
+	return index > 0 ? history[index - 1].effective_on : undefined;
 }
 
 export function quantity({ amount, unit }: Quantity) {

@@ -32,7 +32,10 @@ type Total struct {
 
 // On selects the last recorded revision effective on a local calendar date.
 func (s Supplement) On(date string) (Revision, bool) {
-	for _, v := range slices.Backward(s.History) {
+	for i, v := range slices.Backward(s.History) {
+		if i+1 < len(s.History) && s.History[i+1].Correction {
+			continue
+		}
 		if v.EffectiveOn <= date {
 			return v, true
 		}

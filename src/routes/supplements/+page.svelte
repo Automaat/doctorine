@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import { Plus } from 'lucide-svelte';
-	import { quantity, componentName, doseText, type Revision } from '$lib/supplements';
+	import { quantity, componentName, doseText, localDate, type Revision } from '$lib/supplements';
 	import type { PageData } from './$types';
 	import ScheduleForm from './ScheduleForm.svelte';
 	import Preview from './Preview.svelte';
 
 	let { data }: { data: PageData } = $props();
-	let editing = $state<{ id: number; action: Revision['action'] }>();
+	let editing = $state<{ id: number; action: Revision['action']; correction?: boolean }>();
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
+	});
 	let error = $state('');
 	let results = $derived(new Map(data.evidence.map((e) => [e.id, e])));
 
@@ -75,6 +80,16 @@
 								{action === 'start' ? 'Add schedule' : action[0].toUpperCase() + action.slice(1)}
 							</button>
 						{/each}
+						{#if latest}
+							<button
+								class="btn btn-sm preset-outlined-surface-300"
+								type="button"
+								disabled={!!editing}
+								onclick={() => (editing = { id: item.id, action: latest.action, correction: true })}
+							>
+								Correct latest
+							</button>
+						{/if}
 					</div>
 				</div>
 				{#if latest}
@@ -92,10 +107,15 @@
 							{#each item.history.toReversed() as v}
 								<li class="space-y-1 border-t border-surface-200 pt-2">
 									<p>
-										<strong>{v.effective_on} · {v.action}</strong> · Revision {v.revision} · Saved {v.recorded_at.slice(
-											0,
-											10
-										)}
+										<strong>{v.effective_on} · {v.action}</strong> · Revision {v.revision}
+										{#if v.correction}
+											· Corrects revision {v.revision - 1}{/if}
+										{#if item.history[v.revision]?.correction}
+											· Superseded{/if}
+										{#if mounted}
+											· Saved <time datetime={v.recorded_at}
+												>{localDate(new Date(v.recorded_at))}</time
+											>{/if}
 									</p>
 									{#if v.plan}
 										{const p = $derived(v.plan)}
@@ -128,6 +148,7 @@
 				{#if editing?.id === item.id}<ScheduleForm
 						{item}
 						action={editing.action}
+						correction={editing.correction}
 						evidence={data.evidence}
 						{close}
 					/>{/if}

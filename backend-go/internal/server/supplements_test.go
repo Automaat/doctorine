@@ -3,11 +3,61 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 )
+
+func TestSupplementDateCorrection(t *testing.T) {
+	pool := accountDB(t)
+	dir := t.TempDir()
+	seedAccounts(t, pool, dir)
+	handler, _ := New(Config{UploadDir: dir}, nil, Deps{Pool: pool})
+	call := func(method, path, body string, want int) []byte {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, "/api/supplements"+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer alice")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	const path = "/1/revisions"
+	const start = `{"revision":0,"action":"start","effective_on":"2026-03-28","plan":{"anchor":"2026-03-28","a":{"servings":"1"}}}`
+	call("POST", path, strings.Replace(start, `"action"`, `"correction":true,"action"`, 1), 409)
+	call("POST", path, start, 201)
+	call("POST", path, `{"revision":1,"action":"stop","effective_on":"2062-03-29"}`, 201)
+	const correction = `{"revision":2,"correction":true,"action":"stop","effective_on":"2026-03-29","result_ids":[1]}`
+	call("POST", path, strings.Replace(correction, "stop", "pause", 1), 409)
+	call("POST", path, strings.Replace(correction, "[1]", "[2]", 1), 422)
+	call("POST", path, correction, 201)
+	call("POST", path, correction, 409)
+	if got := call("GET", "/preview?from=2026-12-22", "", 200); bytes.Contains(got, []byte("supplement_id")) {
+		t.Fatal(string(got))
+	}
+	call("POST", path, `{"revision":3,"correction":true,"action":"stop","effective_on":"2026-03-27"}`, 409)
+	call("POST", path, `{"revision":3,"correction":true,"action":"stop","effective_on":"2026-03-31"}`, 201)
+	var items []supplements.Supplement
+	if err := json.Unmarshal(call("GET", "", "", 200), &items); err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	s := items[0]
+	if len(s.History) != 4 || s.History[1].EffectiveOn != "2062-03-29" || !s.History[2].Correction || len(s.History[2].ResultIDs) != 1 {
+		t.Fatal(s.History)
+	}
+	for date, revision := range map[string]int{"2026-03-29": 1, "2026-03-30": 1, "2026-03-31": 4, "2062-04-01": 4} {
+		if v, ok := s.On(date); !ok || v.Revision != revision {
+			t.Fatal(date, v)
+		}
+	}
+}
 
 func TestSupplementHistoryIsolation(t *testing.T) {
 	pool := accountDB(t)

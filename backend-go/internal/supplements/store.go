@@ -24,7 +24,7 @@ func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 		SELECT id, name, value_text, frequency, notes, created_at, updated_at,
 			COALESCE((
 				SELECT jsonb_agg(jsonb_build_object(
-					'revision', v.revision, 'effective_on', v.effective_on,
+					'revision', v.revision, 'correction', v.correction, 'effective_on', v.effective_on,
 					'recorded_at', v.recorded_at, 'action', v.action, 'plan', v.plan,
 					'result_ids', ARRAY(SELECT l.result_id FROM supplement_evidence l
 						JOIN examination_results r ON (r.owner_id,r.id)=(l.owner_id,l.result_id)

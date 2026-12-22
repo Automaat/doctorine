@@ -2,6 +2,7 @@ CREATE TABLE supplement_revisions (
     owner_id integer NOT NULL,
     supplement_id integer NOT NULL,
     revision integer NOT NULL CHECK (revision > 0),
+    correction boolean NOT NULL DEFAULT false CHECK (NOT correction OR revision > 1),
     effective_on date NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT now(),
     action text NOT NULL CHECK (action IN ('start','change','pause','resume','stop','restart')),

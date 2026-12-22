@@ -86,7 +86,7 @@ func validateCreate(req createRequest) (CreateParams, string) {
 		return CreateParams{}, "Frequency must be 120 characters or fewer"
 	}
 	if req.Start != nil {
-		if req.Start.Action != "start" {
+		if req.Start.Action != "start" || req.Start.Correction {
 			return CreateParams{}, "First action must be start"
 		}
 		if detail := req.Start.validate(); detail != "" {

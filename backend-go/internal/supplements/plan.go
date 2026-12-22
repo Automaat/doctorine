@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/shopspring/decimal"
 )
@@ -59,15 +60,21 @@ func (p *Plan) validate(date string) string {
 		return "Use pause or stop for a schedule with no servings"
 	}
 	p.Purpose = strings.TrimSpace(p.Purpose)
-	if len(p.Purpose) > 1000 || !p.Product.valid() || len(p.Components) > 50 {
-		return "Invalid purpose, product amount or component count"
+	if utf8.RuneCountInString(p.Purpose) > 1000 {
+		return "Purpose must be 1000 characters or fewer"
+	}
+	if !p.Product.valid() || len(p.Components) > 50 {
+		return "Invalid product amount or component count"
 	}
 	seen := map[string]bool{}
 	for i := range p.Components {
 		c := &p.Components[i]
 		c.Name = strings.Join(strings.Fields(c.Name), " ")
 		key := strings.ToLower(c.Name)
-		if key == "" || len(c.Name) > 120 || seen[key] {
+		if utf8.RuneCountInString(c.Name) > 120 {
+			return "Ingredient name must be 120 characters or fewer"
+		}
+		if key == "" || seen[key] {
 			return "Enter each named component once per product"
 		}
 		if !c.valid() || c.Elemental && (c.Unit == "IU" || c.Unit == "mL") {
