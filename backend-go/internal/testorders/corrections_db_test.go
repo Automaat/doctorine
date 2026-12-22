@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 func TestMatchingDuringEvidenceDeletion(t *testing.T) {
@@ -23,7 +25,7 @@ func TestMatchingDuringEvidenceDeletion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store, pool := testStore(t)
 			defer pool.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), &auth.User{ID: 900001}), 10*time.Second)
 			defer cancel()
 			start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 			create := func(key string, months int) int {
@@ -122,7 +124,7 @@ func waitForBlocker(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pid u
 func TestDeletionDuringSuccessorCompletion(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(auth.WithUser(t.Context(), &auth.User{ID: 900001}), 10*time.Second)
 	defer cancel()
 	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	first, err := store.Create(ctx, CreateParams{TestKeys: []string{"a"}, CadenceMonths: 1, StartsOn: &start})
@@ -189,7 +191,7 @@ func TestDeletionDuringSuccessorCompletion(t *testing.T) {
 func TestMigrationPreservesLinkedCompletion(t *testing.T) {
 	_, pool := testStore(t)
 	defer pool.Close()
-	ctx := t.Context()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

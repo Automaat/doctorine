@@ -14,6 +14,7 @@
 	import type { CreatedToken } from '$lib/types';
 	import { Copy, KeyRound, Plus, Trash2 } from 'lucide-svelte';
 	import type { PageData } from './$types';
+	import AccountData from './AccountData.svelte';
 	import HomeAssistant from './HomeAssistant.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -183,4 +184,5 @@
 	<HomeAssistant />
 	<WithingsSettings />
 	<HealthExportSettings />
+	{#if data.user}<AccountData user={data.user} />{/if}
 </section>

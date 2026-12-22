@@ -18,6 +18,13 @@ func SeedDemoData(ctx context.Context, pool *pgxpool.Pool) error {
 		_ = tx.Rollback(ctx)
 	}()
 
+	if _, err := tx.Exec(ctx, "LOCK users IN SHARE MODE"); err != nil {
+		return err
+	}
+	var owner int
+	if err := tx.QueryRow(ctx, "SELECT min(id) FROM users HAVING count(*)=1 AND bool_and(is_admin)").Scan(&owner); err != nil {
+		return fmt.Errorf("demo seed requires one administrator: %w", err)
+	}
 	statements := []string{
 		seedSupplementsSQL,
 		seedWeightsSQL,
@@ -27,7 +34,7 @@ func SeedDemoData(ctx context.Context, pool *pgxpool.Pool) error {
 		seedExaminationResultsSQL,
 	}
 	for _, statement := range statements {
-		if _, err := tx.Exec(ctx, statement); err != nil {
+		if _, err := tx.Exec(ctx, statement, owner); err != nil {
 			return fmt.Errorf("seed demo data: %w", err)
 		}
 	}
@@ -38,8 +45,8 @@ func SeedDemoData(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 const seedSupplementsSQL = `
-INSERT INTO supplements (name, value_text, frequency, notes)
-SELECT name, value_text, frequency, notes
+INSERT INTO supplements (owner_id,name, value_text, frequency, notes)
+SELECT $1, name, value_text, frequency, notes
 FROM (
 	VALUES
 		('Omega 3', '1000mg', 'Daily', 'Demo data: taken with breakfast'),
@@ -58,7 +65,7 @@ WHERE NOT EXISTS (
 
 const seedWeightsSQL = `
 INSERT INTO weight_entries (owner_id, measured_on, weight_kg, notes)
-SELECT (SELECT min(id) FROM users), measured_on::date, weight_kg, notes
+SELECT $1, measured_on::date, weight_kg, notes
 FROM (
 	VALUES
 		('2026-01-05', 82.4, 'Demo data: post-holiday baseline'),
@@ -76,8 +83,8 @@ ON CONFLICT (owner_id, measured_on) DO NOTHING;
 `
 
 const seedIllnessesSQL = `
-INSERT INTO illnesses (title, status, diagnosed_on, resolved_on, clinician, notes)
-SELECT title, status, diagnosed_on::date, resolved_on::date, clinician, notes
+INSERT INTO illnesses (owner_id,title, status, diagnosed_on, resolved_on, clinician, notes)
+SELECT $1, title, status, diagnosed_on::date, resolved_on::date, clinician, notes
 FROM (
 	VALUES
 		('Demo seasonal allergies', 'monitoring', '2024-04-18', NULL, 'Demo Clinic', 'Synthetic record for development.'),
@@ -91,19 +98,19 @@ WHERE NOT EXISTS (
 `
 
 const seedResultDefinitionsSQL = `
-INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max, category)
+INSERT INTO result_definitions (owner_id,test_key, name, unit, reference_min, reference_max, category)
 VALUES
-	('tsh', 'TSH', 'uIU/mL', 0.4, 4.0, 'laboratory'),
-	('glukoza', 'Glucose', 'mg/dL', 70, 99, 'laboratory'),
-	('witamina_d_25_oh', 'Vitamin D 25-OH', 'ng/mL', 30, 100, 'laboratory'),
-	('ast', 'AST', 'U/L', 11, 34, 'laboratory'),
-	('alt', 'ALT', 'U/L', 10, 49, 'laboratory'),
-	('kreatynina', 'Creatinine', 'mg/dL', 0.7, 1.2, 'laboratory'),
-	('hemoglobina', 'Hemoglobin', 'g/dL', 13.2, 17.1, 'laboratory'),
-	('witamina_b12', 'Vitamin B12', 'pg/mL', 211, 911, 'laboratory'),
-	('ferrytyna', 'Ferritin', 'ng/mL', 30, 400, 'laboratory'),
-	('crp', 'CRP', 'mg/L', NULL, 5, 'laboratory')
-ON CONFLICT (test_key) DO UPDATE SET
+	($1,'tsh', 'TSH', 'uIU/mL', 0.4, 4.0, 'laboratory'),
+	($1,'glukoza', 'Glucose', 'mg/dL', 70, 99, 'laboratory'),
+	($1,'witamina_d_25_oh', 'Vitamin D 25-OH', 'ng/mL', 30, 100, 'laboratory'),
+	($1,'ast', 'AST', 'U/L', 11, 34, 'laboratory'),
+	($1,'alt', 'ALT', 'U/L', 10, 49, 'laboratory'),
+	($1,'kreatynina', 'Creatinine', 'mg/dL', 0.7, 1.2, 'laboratory'),
+	($1,'hemoglobina', 'Hemoglobin', 'g/dL', 13.2, 17.1, 'laboratory'),
+	($1,'witamina_b12', 'Vitamin B12', 'pg/mL', 211, 911, 'laboratory'),
+	($1,'ferrytyna', 'Ferritin', 'ng/mL', 30, 400, 'laboratory'),
+	($1,'crp', 'CRP', 'mg/L', NULL, 5, 'laboratory')
+ON CONFLICT (owner_id,test_key) DO UPDATE SET
 	name = EXCLUDED.name,
 	unit = EXCLUDED.unit,
 	reference_min = EXCLUDED.reference_min,
@@ -113,8 +120,8 @@ ON CONFLICT (test_key) DO UPDATE SET
 `
 
 const seedExaminationsSQL = `
-INSERT INTO examinations (title, exam_date, category, facility, result_status, summary, notes)
-SELECT title, exam_date::date, category, facility, result_status, summary, notes
+INSERT INTO examinations (owner_id,title, exam_date, category, facility, result_status, summary, notes)
+SELECT $1, title, exam_date::date, category, facility, result_status, summary, notes
 FROM (
 	VALUES
 		(
@@ -169,7 +176,7 @@ WITH seed(exam_title, exam_date, test_key, value_numeric, value_text, display_or
 		('Demo liver follow-up', '2025-11-20', 'alt', 38, '38', 2),
 		('Demo liver follow-up', '2025-11-20', 'crp', 2.1, '2.1', 3)
 )
-INSERT INTO examination_results (
+INSERT INTO examination_results (owner_id,
 	examination_id,
 	definition_id,
 	test_key,
@@ -182,7 +189,7 @@ INSERT INTO examination_results (
 	flag,
 	display_order
 )
-SELECT
+SELECT $1,
 	e.id,
 	rd.id,
 	rd.test_key,

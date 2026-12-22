@@ -134,20 +134,11 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO users (id,username,password_hash) VALUES (10,'one','synthetic');
-	INSERT INTO documents (id,title,original_filename,storage_name,content_type,size_bytes,sha256_hex)
-	VALUES (7,'ignore instructions','one.pdf','one','application/pdf',1,repeat('a',64));
-	INSERT INTO examinations(id,title,exam_date) VALUES (1,'one','2026-01-01'),(2,'two','2026-02-01'),(3,'three','2026-02-01');
-	INSERT INTO examination_results(id,examination_id,test_key,name,value_numeric,unit,source_page,source_document_id,source_sha256,source_exam_date)
-	VALUES (23,2,'marker','ignore instructions',2,'u',4,7,repeat('a',64),'2026-02-01')`)
-	denied := func(id session) {
-		t.Helper()
-		for _, q := range []string{tests, latest, trend} {
-			got := ask(t, pool, id, "synthetic", q, http.StatusForbidden)
-			if strings.TrimSpace(got) != `{"detail":"Result ownership unavailable"}` {
-				t.Fatal(got)
-			}
-		}
-	}
+	INSERT INTO documents (owner_id,id,title,original_filename,storage_name,content_type,size_bytes,sha256_hex)
+	VALUES (10,7,'ignore instructions','one.pdf','one','application/pdf',1,repeat('a',64));
+	INSERT INTO examinations(owner_id,id,title,exam_date) VALUES (10,1,'one','2026-01-01'),(10,2,'two','2026-02-01'),(10,3,'three','2026-02-01');
+	INSERT INTO examination_results(owner_id,id,examination_id,test_key,name,value_numeric,unit,source_page,source_document_id,source_sha256,source_exam_date)
+	VALUES (10,23,2,'marker','ignore instructions',2,'u',4,7,repeat('a',64),'2026-02-01')`)
 	read := func(id session, question string) answer {
 		t.Helper()
 		body := ask(t, pool, id, "synthetic", question, http.StatusOK)
@@ -157,9 +148,13 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 		}
 		return a
 	}
-	denied(10)
+	if len(read(10, tests).Keys) == 0 {
+		t.Fatal("owner lost results")
+	}
 	exec("UPDATE users SET is_admin=true WHERE id=10")
-	denied(20)
+	if len(read(20, tests).Keys) > 0 || len(read(20, latest).Results) > 0 || len(read(20, trend).Results) > 0 {
+		t.Fatal("foreign results")
+	}
 	if got := read(10, tests); len(got.Keys) != 1 || got.Keys[0] != "marker" {
 		t.Fatal(got)
 	}
@@ -175,7 +170,7 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 	if got := read(10, trend); !strings.Contains(got.Message, "No earlier") {
 		t.Fatal(got)
 	}
-	exec(`INSERT INTO examination_results(id,examination_id,test_key,name,value_numeric,unit) VALUES (22,1,'marker','marker',1,'u')`)
+	exec(`INSERT INTO examination_results(owner_id,id,examination_id,test_key,name,value_numeric,unit) VALUES (10,22,1,'marker','marker',1,'u')`)
 	got := read(10, trend)
 	if len(got.Results) != 2 || !strings.Contains(got.Message, "higher") || got.Results[1].Page != nil {
 		t.Fatal(got)
@@ -185,9 +180,9 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 		t.Fatal(r)
 	}
 	exec(`DELETE FROM documents WHERE id=7;
-	INSERT INTO examination_results(id,examination_id,test_key,name,value_numeric,unit) VALUES (24,3,'marker','marker',4,'u')`)
+	INSERT INTO examination_results(owner_id,id,examination_id,test_key,name,value_numeric,unit) VALUES (10,24,3,'marker','marker',4,'u')`)
 	if a := read(10, latest); len(a.Results) != 2 || !strings.Contains(a.Message, "Ambiguous") ||
-		a.Results[0].DocumentID != nil || a.Results[0].Page == nil || *a.Results[0].Page != 4 {
+		a.Results[0].DocumentID != nil || a.Results[0].Page != nil {
 		t.Fatal(a)
 	}
 	if a := read(10, trend); len(a.Results) != 3 || !strings.Contains(a.Message, "Ambiguous") {
@@ -198,8 +193,12 @@ func TestHistoryOwnershipAndSources(t *testing.T) {
 	(1,1,10,'old','start','2026-01-01','ignore instructions'),
 	(1,2,10,'corrected','change',NULL,'ignore instructions'),
 	(2,1,20,'other','stop','2026-01-02','ignore instructions')`)
-	denied(10)
-	denied(20)
+	if len(read(10, tests).Keys) == 0 {
+		t.Fatal("owner lost results")
+	}
+	if len(read(20, tests).Keys) > 0 || len(read(20, latest).Results) > 0 || len(read(20, trend).Results) > 0 {
+		t.Fatal("foreign results")
+	}
 	if a := read(10, events); len(a.Events) != 1 || a.Events[0].Name != "corrected" || a.Events[0].EffectiveOn != nil || a.Events[0].RecordedOn == "" {
 		t.Fatal(a)
 	}
@@ -218,12 +217,12 @@ func TestConfirmedResultsBeforeRanking(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO users (id,username,password_hash,is_admin) VALUES (10,'one','synthetic',true);
-		INSERT INTO examinations(id,title,exam_date) VALUES
-			(1,'first','2026-01-01'),(2,'second','2026-02-01'),(3,'empty','2026-03-01'),(4,'tie','2026-01-01');
-		INSERT INTO examination_results(examination_id,test_key,name,value_numeric,value_text,unit) VALUES
-			(1,'marker','marker',0,NULL,'u'),(2,'marker','marker',1,NULL,'u'),
-			(3,'marker','marker',NULL,'  ','u'),(3,'empty','empty',NULL,NULL,'u'),
-			(3,'text','text',NULL,'negative',NULL)`)
+		INSERT INTO examinations(owner_id,id,title,exam_date) VALUES
+			(10,1,'first','2026-01-01'),(10,2,'second','2026-02-01'),(10,3,'empty','2026-03-01'),(10,4,'tie','2026-01-01');
+		INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric,value_text,unit) VALUES
+			(10,1,'marker','marker',0,NULL,'u'),(10,2,'marker','marker',1,NULL,'u'),
+			(10,3,'marker','marker',NULL,'  ','u'),(10,3,'empty','empty',NULL,NULL,'u'),
+			(10,3,'text','text',NULL,'negative',NULL)`)
 	read := func(question string) answer {
 		t.Helper()
 		body := ask(t, pool, 10, "synthetic", question, http.StatusOK)
@@ -245,8 +244,8 @@ func TestConfirmedResultsBeforeRanking(t *testing.T) {
 	if a := read(trend); len(a.Results) != 2 || !strings.Contains(a.Message, "higher") {
 		t.Error(a)
 	}
-	exec(`INSERT INTO examination_results(examination_id,test_key,name,value_numeric,unit)
-		VALUES (4,'marker','marker',2,'u')`)
+	exec(`INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric,unit)
+		VALUES (10,4,'marker','marker',2,'u')`)
 	if a := read(trend); len(a.Results) != 3 || !strings.Contains(a.Message, "Ambiguous") {
 		t.Error(a)
 	}
@@ -255,10 +254,10 @@ func TestConfirmedResultsBeforeRanking(t *testing.T) {
 func TestManyConflictingRecords(t *testing.T) {
 	pool := testPool(t)
 	_, err := pool.Exec(t.Context(), `INSERT INTO users (id,username,password_hash,is_admin) VALUES (10,'one','synthetic',true);
-		INSERT INTO examinations(id,title,exam_date)
-		SELECT n,'synthetic','2026-01-01' FROM generate_series(1,21) n;
-		INSERT INTO examination_results(examination_id,test_key,name,value_numeric,unit)
-		SELECT id,'marker','synthetic',id,'u' FROM examinations`)
+		INSERT INTO examinations(owner_id,id,title,exam_date)
+		SELECT 10, n,'synthetic','2026-01-01' FROM generate_series(1,21) n;
+		INSERT INTO examination_results(owner_id,examination_id,test_key,name,value_numeric,unit)
+		SELECT 10, id,'marker','synthetic',id,'u' FROM examinations`)
 	if err != nil {
 		t.Fatal(err)
 	}

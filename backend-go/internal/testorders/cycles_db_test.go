@@ -7,14 +7,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 func insertResult(t *testing.T, pool *pgxpool.Pool, day string, keys ...string) int {
 	t.Helper()
 	id := insertExam(t.Context(), t, pool, day)
 	for _, key := range keys {
-		if _, err := pool.Exec(t.Context(), `INSERT INTO examination_results (examination_id,test_key,name,value_numeric)
-            VALUES ($1,$2,$2,1)`, id, key); err != nil {
+		if _, err := pool.Exec(t.Context(), `INSERT INTO examination_results (owner_id,examination_id,test_key,name,value_numeric)
+            VALUES (900001,$1,$2,$2,1)`, id, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -24,7 +26,7 @@ func insertResult(t *testing.T, pool *pgxpool.Pool, day string, keys ...string) 
 func TestBackfillAndAmbiguity(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := t.Context()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	create := CreateParams{TestKeys: []string{"a", "b", "c"}, Requirements: [][]string{{"a"}, {"b", "c"}}}
 	first, err := store.Create(ctx, create)
 	if err != nil {
@@ -61,7 +63,7 @@ func TestBackfillAndAmbiguity(t *testing.T) {
 func TestCombineCorrectAndRepeat(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := t.Context()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	keys := []string{"a", "b"}
 	o, err := store.Create(ctx, CreateParams{TestKeys: keys, CadenceMonths: 12, Preparation: "sample"})
 	if err != nil {
@@ -115,7 +117,7 @@ func TestCombineCorrectAndRepeat(t *testing.T) {
 func TestIdempotentScheduling(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := t.Context()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	key := "retry"
 	params := CreateParams{RequestKey: &key, TestKeys: []string{"a"}, ManualOnly: true}
 	var group sync.WaitGroup

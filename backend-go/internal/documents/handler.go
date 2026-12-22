@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -127,7 +128,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	item, err := h.store.Delete(r.Context(), id)
+	_, err := h.store.Delete(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			httputil.WriteDetailError(w, http.StatusNotFound, "Document not found")
@@ -137,7 +138,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
-	if err := removeUpload(h.uploadDir, item.StorageName); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := Cleanup(r.Context(), h.store.pool, h.uploadDir, auth.OwnerID(r.Context())); err != nil {
 		h.logger.Warn("remove document file", "err", err, "document_id", id)
 	}
 	w.WriteHeader(http.StatusNoContent)

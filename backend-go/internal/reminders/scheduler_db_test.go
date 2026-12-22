@@ -49,16 +49,16 @@ func database(t *testing.T) *pgxpool.Pool {
 	}
 	execSQL(t, pool, `
   INSERT INTO users (username,password_hash,is_admin) VALUES ('synthetic','test',true);
-  INSERT INTO test_orders(test_keys,requested_on,due_on,status) VALUES
-  ('{private}','2026-03-01','2026-03-30','requested'),
-  ('{private}','2026-03-01','2026-03-23','requested'),
-  ('{private}','2026-03-01','2026-04-06','requested'),
-  ('{private}','2026-03-01','2026-03-29','requested'),
-  ('{private}','2026-03-01','2026-03-01','requested'),
-  ('{private}','2026-03-01',NULL,'requested'),
-  ('{private}','2026-03-01','2026-03-30','completed'),
-  ('{private}','2026-03-01','2026-03-30','canceled'),
-  ('{private}','2026-04-01','2026-04-06','requested');`)
+  INSERT INTO test_orders(owner_id,test_keys,requested_on,due_on,status) VALUES
+  (1,'{private}','2026-03-01','2026-03-30','requested'),
+  (1,'{private}','2026-03-01','2026-03-23','requested'),
+  (1,'{private}','2026-03-01','2026-04-06','requested'),
+  (1,'{private}','2026-03-01','2026-03-29','requested'),
+  (1,'{private}','2026-03-01','2026-03-01','requested'),
+  (1,'{private}','2026-03-01',NULL,'requested'),
+  (1,'{private}','2026-03-01','2026-03-30','completed'),
+  (1,'{private}','2026-03-01','2026-03-30','canceled'),
+  (1,'{private}','2026-04-01','2026-04-06','requested');`)
 	return pool
 }
 

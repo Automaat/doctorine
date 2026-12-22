@@ -65,7 +65,7 @@ func TestWeeklyPlanOwnership(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO users (id,username,password_hash) VALUES (10,'one','synthetic');
-	INSERT INTO test_orders(test_keys,status) VALUES ('{synthetic_marker}','requested'), ('{ignored_marker}','canceled')`)
+	INSERT INTO test_orders(owner_id,test_keys,status) VALUES (10,'{synthetic_marker}','requested'), (10,'{ignored_marker}','canceled')`)
 	check := func(id weeklyAuth, want int) {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -73,14 +73,14 @@ func TestWeeklyPlanOwnership(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer synthetic")
 		auth.Authenticate(id)(http.HandlerFunc(store.WeeklyPlan)).ServeHTTP(rec, req)
 		body := rec.Body.String()
-		if rec.Code != want || strings.Contains(body, "synthetic_marker") != (want == http.StatusOK) || strings.Contains(body, "ignored_marker") {
+		if rec.Code != want || strings.Contains(body, "synthetic_marker") != (id == 10) || strings.Contains(body, "ignored_marker") {
 			t.Fatalf("user %d: status=%d body=%s", id, rec.Code, body)
 		}
 	}
-	check(10, http.StatusForbidden)
+	check(10, http.StatusOK)
 	exec("UPDATE users SET is_admin=true WHERE id=10")
 	check(10, http.StatusOK)
 	exec("INSERT INTO users (id,username,password_hash) VALUES (20,'two','synthetic')")
-	check(10, http.StatusForbidden)
-	check(20, http.StatusForbidden)
+	check(10, http.StatusOK)
+	check(20, http.StatusOK)
 }

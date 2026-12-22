@@ -1,7 +1,6 @@
 package examinations
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 )
 
@@ -21,7 +21,7 @@ func TestCreateFiresWebhook(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set DOCTORINE_TEST_DATABASE_URL to run the create-webhook DB test")
 	}
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	pool, err := db.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -30,7 +30,8 @@ func TestCreateFiresWebhook(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE examination_results, examinations RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE examination_results, examinations RESTART IDENTITY CASCADE;
+ INSERT INTO users (id,username,password_hash) VALUES (900001,'fixture-900001','test') ON CONFLICT (id) DO NOTHING`); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 

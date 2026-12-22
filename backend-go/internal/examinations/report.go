@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -159,8 +160,8 @@ func reportFlag(row ResultParams) *string {
 func lockReport(ctx context.Context, tx pgx.Tx, row ResultParams) error {
 	var id int
 	err := tx.QueryRow(ctx, `SELECT id FROM documents WHERE id=$1 AND sha256_hex=$2
- AND content_type='application/pdf' AND size_bytes<=$3 FOR SHARE`,
-		row.SourceDocumentID, row.SourceSHA256, documents.MaxReviewBytes).Scan(&id)
+ AND content_type='application/pdf' AND size_bytes<=$3 AND owner_id=$4 FOR SHARE`,
+		row.SourceDocumentID, row.SourceSHA256, documents.MaxReviewBytes, auth.OwnerID(ctx)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrInvalidReport
 	}

@@ -40,13 +40,12 @@ func (t *Telegram) day(now time.Time) string {
 
 const soleOwner = `u.is_admin AND NOT EXISTS (SELECT FROM users other WHERE other.id <> u.id)`
 
-// Read only scheduling identity. Until orders have owners, the legacy plan is
-// eligible exclusively for the sole administrator of a single-user installation.
+// The installation has one verified destination. Only its sole admin may opt in.
 const scheduled = `
  SELECT p.user_id, o.id, o.revision
  FROM telegram_preferences p
  JOIN users u ON u.id=p.user_id
- CROSS JOIN test_orders o
+ JOIN test_orders o ON o.owner_id=p.user_id
  WHERE ` + soleOwner + `
    AND p.chat_id=$1 AND (p.snooze_until IS NULL OR p.snooze_until <= $2::date)
    AND o.status='requested' AND o.due_on IS NOT NULL AND o.requested_on <= $2::date

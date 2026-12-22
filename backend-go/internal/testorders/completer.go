@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/examinations"
 )
 
@@ -29,7 +30,7 @@ func NewCompleter(store MatchStore, logger *slog.Logger) *Completer {
 }
 
 func (c *Completer) ExaminationCreated(event examinations.ExaminationCreatedEvent) {
-	ctx, cancel := context.WithTimeout(context.Background(), completeTimeout)
+	ctx, cancel := context.WithTimeout(auth.WithUser(context.Background(), &auth.User{ID: event.OwnerID}), completeTimeout)
 	defer cancel()
 	completed, err := c.store.CompleteMatching(ctx, event.ExaminationID, event.TestKeys)
 	if err != nil {

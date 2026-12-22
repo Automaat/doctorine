@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 )
 
@@ -17,7 +18,7 @@ func testStore(t *testing.T) (*Store, *pgxpool.Pool) {
 	if dsn == "" {
 		t.Skip("set DOCTORINE_TEST_DATABASE_URL to run the test orders DB test")
 	}
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	pool, err := db.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -26,7 +27,8 @@ func testStore(t *testing.T) (*Store, *pgxpool.Pool) {
 		pool.Close()
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE test_orders, examination_results, examinations RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE test_orders, examination_results, examinations RESTART IDENTITY CASCADE;
+ INSERT INTO users (id,username,password_hash) VALUES (900001,'fixture-900001','test') ON CONFLICT (id) DO NOTHING`); err != nil {
 		pool.Close()
 		t.Fatalf("reset: %v", err)
 	}
@@ -36,7 +38,7 @@ func testStore(t *testing.T) (*Store, *pgxpool.Pool) {
 func TestStoreCRUDAndListFilter(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 
 	reason := "baseline before volume"
 	order, err := store.Create(ctx, CreateParams{Source: "coach", TestKeys: []string{"ferrytyna", "testosteron"}, Reason: &reason})
@@ -74,7 +76,7 @@ func TestStoreCRUDAndListFilter(t *testing.T) {
 func TestStoreUpdateLinksExamination(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 
 	order, err := store.Create(ctx, CreateParams{Source: "coach", TestKeys: []string{"tsh"}})
 	if err != nil {
@@ -104,7 +106,7 @@ func TestStoreUpdateLinksExamination(t *testing.T) {
 func TestCompleteMatching(t *testing.T) {
 	store, pool := testStore(t)
 	defer pool.Close()
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 
 	covered, err := store.Create(ctx, CreateParams{TestKeys: []string{"ferrytyna", "tsh"}})
 	if err != nil {
@@ -146,7 +148,7 @@ func TestCompleteMatching(t *testing.T) {
 func insertExam(ctx context.Context, t *testing.T, pool *pgxpool.Pool, date string) int {
 	t.Helper()
 	var id int
-	if err := pool.QueryRow(ctx, `INSERT INTO examinations (title, exam_date) VALUES ($1,$2) RETURNING id`,
+	if err := pool.QueryRow(ctx, `INSERT INTO examinations (owner_id,title, exam_date) VALUES (900001,$1,$2) RETURNING id`,
 		"exam "+date, date).Scan(&id); err != nil {
 		t.Fatalf("insert exam: %v", err)
 	}

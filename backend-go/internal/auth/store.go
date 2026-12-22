@@ -27,15 +27,22 @@ func (s *Store) UpsertAdmin(ctx context.Context, username string, passwordHash s
 	if username == "" {
 		return fmt.Errorf("admin username is required")
 	}
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO users (username, password_hash, is_admin, display_name)
-		VALUES ($1, $2, true, $1)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Bootstrap must see an erasure committed while startup was waiting.
+		if _, err := tx.Exec(ctx, "LOCK users IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+        INSERT INTO users (username, password_hash, is_admin, display_name)
+		SELECT $1::text, $2, true, $1 WHERE NOT EXISTS (SELECT FROM admin_bootstrap_disabled)
+            OR EXISTS (SELECT FROM users WHERE username=$1 AND is_admin)
 		ON CONFLICT (username) DO UPDATE
 		SET password_hash = EXCLUDED.password_hash,
 			is_admin = true,
-			updated_at = now() at time zone 'utc'
+			updated_at = now() at time zone 'utc' WHERE users.is_admin
 	`, username, passwordHash)
-	return err
+		return err
+	})
 }
 
 func (s *Store) GetByUsername(ctx context.Context, username string) (*User, error) {

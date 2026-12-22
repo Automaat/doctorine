@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 )
 
@@ -53,7 +54,7 @@ func TestRepeatedReport(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	ctx := t.Context()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	pool, err := db.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -62,12 +63,13 @@ func TestRepeatedReport(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE documents, examinations, result_definitions RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE pending_file_deletions, documents, examinations, result_definitions RESTART IDENTITY CASCADE;
+ INSERT INTO users (id,username,password_hash) VALUES (900001,'fixture-900001','test') ON CONFLICT (id) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
 	hash := strings.Repeat("a", 64)
-	if _, err := pool.Exec(ctx, `INSERT INTO documents (title,original_filename,storage_name,content_type,size_bytes,sha256_hex)
- SELECT 'Synthetic','report.pdf',n::text,'application/pdf',400,$1 FROM generate_series(1,2) n`, hash); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO documents (owner_id,title,original_filename,storage_name,content_type,size_bytes,sha256_hex)
+ SELECT 900001, 'Synthetic','report.pdf',n::text,'application/pdf',400,$1 FROM generate_series(1,2) n`, hash); err != nil {
 		t.Fatal(err)
 	}
 	spy := &spyNotifier{}

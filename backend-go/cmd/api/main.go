@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
+	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/garmin"
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/reminders"
@@ -88,6 +90,12 @@ func loadServerConfig() (server.Config, error) {
 		WebhookURL:    os.Getenv("DOCTORINE_WEBHOOK_URL"),
 		HomeAssistant: ha,
 	}
+	if cfg.WebhookURL != "" {
+		cfg.WebhookOwner, err = strconv.Atoi(os.Getenv("DOCTORINE_WEBHOOK_OWNER_ID"))
+		if err != nil || cfg.WebhookOwner <= 0 {
+			return server.Config{}, errors.New("webhook requires DOCTORINE_WEBHOOK_OWNER_ID")
+		}
+	}
 	withingsCfg, enabled, err := withings.Load(os.Getenv)
 	if err != nil {
 		return server.Config{}, err
@@ -147,6 +155,10 @@ func run() int {
 			return code
 		}
 		defer pool.Close()
+		if err := documents.Cleanup(ctx, pool, cfg.UploadDir, 0); err != nil {
+			logger.Error("pending upload deletion failed")
+			return 2
+		}
 		deps.Pool = pool
 		if remindersEnabled {
 			done := make(chan struct{})

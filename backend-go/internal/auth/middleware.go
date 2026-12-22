@@ -14,6 +14,20 @@ const CookieName = "doctorine_token"
 
 type userKey struct{}
 
+// WithUser carries a verified identity into work detached from an HTTP request.
+func WithUser(ctx context.Context, user *User) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
+
+// OwnerID returns zero without an authenticated principal. User IDs are positive.
+func OwnerID(ctx context.Context) int {
+	user, ok := UserFrom(ctx)
+	if !ok || user == nil {
+		return 0
+	}
+	return user.ID
+}
+
 // RequireSession excludes personal tokens from interactive account settings.
 func RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +90,7 @@ func Authenticate(store Authenticator) func(http.Handler) http.Handler {
 				httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
 				return
 			}
-			ctx := context.WithValue(r.Context(), userKey{}, user)
+			ctx := WithUser(r.Context(), user)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

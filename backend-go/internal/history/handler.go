@@ -60,31 +60,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	var a answer
-	var allowed bool
+
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, h.Pool, opts, func(tx pgx.Tx) error {
 		if q.Question == "events" {
-			allowed = true
 			return a.recentEvents(ctx, tx, user.ID)
-		}
-		// Legacy tests and their sources have no owner. Check in the same snapshot.
-		err := tx.QueryRow(ctx, `SELECT EXISTS (
-			SELECT FROM users WHERE id=$1 AND is_admin AND NOT EXISTS (SELECT FROM users WHERE id<>$1)
-		)`, user.ID).Scan(&allowed)
-		if err != nil || !allowed {
-			return err
 		}
 		if q.Question == "tests" {
 			return a.testKeys(ctx, tx)
 		}
 		return a.resultHistory(ctx, tx, q)
 	})
-	switch {
-	case err != nil:
+	if err != nil {
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Cannot load history")
-	case !allowed:
-		httputil.WriteDetailError(w, http.StatusForbidden, "Result ownership unavailable")
-	default:
+	} else {
 		httputil.WriteJSON(w, http.StatusOK, a)
 	}
 }
@@ -121,7 +110,7 @@ func (a *answer) recentEvents(ctx context.Context, tx pgx.Tx, userID int) error 
 func (a *answer) testKeys(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT r.test_key FROM examination_results r
-		WHERE `+confirmedResult+` ORDER BY r.test_key`)
+		WHERE r.owner_id=$1 AND `+confirmedResult+` ORDER BY r.test_key`, auth.OwnerID(ctx))
 	if err != nil {
 		return err
 	}

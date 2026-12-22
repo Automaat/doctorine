@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 type Store struct {
@@ -20,9 +22,9 @@ func NewStore(pool *pgxpool.Pool) *Store {
 func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, name, value_text, frequency, notes, created_at, updated_at
-		FROM supplements
+		FROM supplements WHERE owner_id=$1
 		ORDER BY name, created_at DESC
-	`)
+	`, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -41,10 +43,10 @@ func (s *Store) List(ctx context.Context) ([]Supplement, error) {
 
 func (s *Store) Create(ctx context.Context, params CreateParams) (Supplement, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO supplements (name, value_text, frequency, notes)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO supplements (name, value_text, frequency, notes, owner_id)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, name, value_text, frequency, notes, created_at, updated_at
-	`, params.Name, params.Value, params.Frequency, params.Notes)
+	`, params.Name, params.Value, params.Frequency, params.Notes, auth.OwnerID(ctx))
 	return scanSupplement(row)
 }
 
