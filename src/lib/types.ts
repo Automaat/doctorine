@@ -110,6 +110,9 @@ export interface ResultDefinition {
 export type TestOrderStatus = 'requested' | 'completed' | 'canceled';
 
 export interface TestOrder {
+	supplement_id?: number;
+	supplement_revision?: number;
+	supplement_digest?: boolean;
 	requirements: string[][];
 	cadence_months: number;
 	manual_only: boolean;

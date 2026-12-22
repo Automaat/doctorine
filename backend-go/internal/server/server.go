@@ -61,7 +61,6 @@ func New(cfg Config, logger *slog.Logger, deps Deps) (http.Handler, func(context
 		logger = slog.Default()
 	}
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
 	r.Use(requestObserver(logger))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(requestTimeout))
@@ -101,9 +100,7 @@ func requestObserver(logger *slog.Logger) func(http.Handler) http.Handler {
 			duration := time.Since(start)
 			metrics.ObserveRequest(r.Method, route, status, duration)
 			logger.Info("request",
-				"request_id", middleware.GetReqID(r.Context()),
 				"method", r.Method,
-				"path", r.URL.Path,
 				"route", route,
 				"status", status,
 				"bytes", ww.BytesWritten(),
@@ -163,7 +160,6 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		treatmentHandler := treatments.NewHandler(treatments.NewStore(pool), logger)
 		weightHandler := weights.NewHandler(weights.NewStore(pool), logger)
 		resultHandler := results.NewHandler(results.NewStore(pool), logger)
-		testOrderHandler := testorders.NewHandler(testOrderStore, logger)
 		overviewHandler := overview.NewHandler(pool, documentStore, logger)
 
 		r.Get("/api/overview", overviewHandler.Get)
@@ -195,12 +191,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Delete("/api/blood-pressure/{id}", measurementStore.WritePressure)
 		r.Get("/api/results/latest", resultHandler.Latest)
 		r.Get("/api/results/trend/{test_key}", resultHandler.Trend)
-		r.Post("/api/test-orders", testOrderHandler.Create)
-		r.Get("/api/test-orders", testOrderHandler.List)
-		r.Get("/api/weekly/plan", testOrderStore.WeeklyPlan)
-		r.Get("/api/test-orders/history", testOrderHandler.History)
-		r.Patch("/api/test-orders/{id}", testOrderHandler.Update)
-		r.Delete("/api/test-orders/{id}", testOrderHandler.Delete)
+		testorders.Register(r, testOrderStore, logger)
 		r.Get("/api/examinations", examinationHandler.List)
 		r.Get("/api/examinations/{id}", examinationHandler.Get)
 		r.Post("/api/examinations", examinationHandler.Create)

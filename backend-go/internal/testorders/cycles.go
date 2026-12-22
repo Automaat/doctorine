@@ -23,12 +23,13 @@ func (s *Store) Update(ctx context.Context, id int, params UpdateParams) (Order,
 		var exams []Candidate
 		var err error
 		if len(ids) > 0 {
-			exams, err = loadEvidence(ctx, tx, ids)
+			exams, err = loadEvidence(ctx, tx, ids, id)
 			if err != nil {
 				return err
 			}
 		}
-		order, err := scanOrder(tx.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders WHERE owner_id=$2 AND id=$1 FOR UPDATE`, id, auth.OwnerID(ctx)))
+		order, err := scanOrder(tx.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders
+		    WHERE owner_id=$2 AND id=$1 AND current_review(test_orders) FOR UPDATE`, id, auth.OwnerID(ctx)))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -42,6 +43,12 @@ func (s *Store) Update(ctx context.Context, id int, params UpdateParams) (Order,
 }
 
 func applyUpdate(ctx context.Context, tx pgx.Tx, o Order, p UpdateParams, exams []Candidate) (Order, error) {
+	if p.review != (o.SupplementID != nil) {
+		return Order{}, ErrConflict
+	}
+	if p.review && !validReviewAction(o, p) {
+		return Order{}, ErrInvalidMatch
+	}
 	if p.Revision != nil && *p.Revision != o.Revision {
 		return Order{}, ErrConflict
 	}
@@ -56,11 +63,13 @@ func applyUpdate(ctx context.Context, tx pgx.Tx, o Order, p UpdateParams, exams 
 	}
 	if plan := p.Plan; plan != nil {
 		return scanOrder(tx.QueryRow(ctx, `
-            UPDATE test_orders SET test_keys=$2,requirements=$3,reason=$4,due_on=$5,
+            UPDATE test_orders SET test_keys=$2,requirements=$3,
+                reason=CASE WHEN supplement_id IS NULL THEN $4 ELSE reason END,due_on=$5,
                 cadence_months=$6,manual_only=$7,preparation=$8,examination_id=NULL,
+                supplement_digest=COALESCE($9,supplement_digest),
                 date_source=CASE WHEN due_on IS DISTINCT FROM $5 THEN 'Edited' ELSE date_source END
             WHERE id=$1 RETURNING `+orderColumns, o.ID, plan.TestKeys, plan.Requirements, plan.Reason,
-			plan.DueOn, plan.CadenceMonths, plan.ManualOnly, plan.Preparation))
+			plan.DueOn, plan.CadenceMonths, plan.ManualOnly, plan.Preparation, p.digest))
 	}
 	if p.DeferUntil != nil {
 		day := p.DeferUntil.Format(time.DateOnly)

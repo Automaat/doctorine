@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -19,6 +20,18 @@ import (
 var testKeyPattern = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 const maxTestKeys = 100
+
+func Register(r chi.Router, store *Store, logger *slog.Logger) {
+	h := NewHandler(store, logger)
+	r.Post("/api/test-orders", h.Create)
+	r.Get("/api/test-orders", h.List)
+	r.Get("/api/weekly/plan", store.WeeklyPlan)
+	r.Get("/api/test-orders/history", h.History)
+	r.Patch("/api/test-orders/{id}", h.Update)
+	r.Delete("/api/test-orders/{id}", h.Delete)
+	r.Method(http.MethodPost, "/api/supplements/{id}/reviews", auth.RequireSession(http.HandlerFunc(store.CreateReview)))
+	r.Method(http.MethodPatch, "/api/supplements/reviews/{id}", auth.RequireSession(http.HandlerFunc(h.UpdateReview)))
+}
 
 // Repository persists test orders.
 type Repository interface {
@@ -56,6 +69,7 @@ type createRequest struct {
 }
 
 type updateRequest struct {
+	Digest        *bool          `json:"digest"`
 	Revision      *int           `json:"revision"`
 	Plan          *createRequest `json:"plan"`
 	DeferUntil    *string        `json:"defer_until"`
@@ -106,16 +120,28 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	h.update(w, r, false)
+}
+
+func (h *Handler) UpdateReview(w http.ResponseWriter, r *http.Request) {
+	h.update(w, r, true)
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request, review bool) {
 	id, ok := parseID(w, chi.URLParam(r, "id"))
 	if !ok {
 		return
 	}
 	var req updateRequest
-	if err := httputil.DecodeJSON(r, &req); err != nil {
+	if err := httputil.DecodeJSON(r, &req); err != nil || (review && !reviewJSON(r)) {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid JSON body")
 		return
 	}
 	params, detail := validateUpdate(req)
+	if req.Digest != nil && (!review || req.Plan == nil) {
+		detail = "Set reminder consent when editing a review"
+	}
+	params.review, params.digest = review, req.Digest
 	if detail != "" {
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, detail)
 		return
@@ -138,7 +164,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Examination not found")
 			return
 		}
-		h.logger.Error("update test order", "err", err)
+		h.logger.Error("update test order failed")
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Internal Server Error")
 		return
 	}

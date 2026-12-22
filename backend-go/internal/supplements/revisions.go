@@ -75,6 +75,13 @@ func (s *Store) Revise(ctx context.Context, id, expected int, c Change) (Revisio
 		if err != nil {
 			return err
 		}
+		// Invalidate pending digest snapshots under the same lock as delivery.
+		// Future transitions are checked again on the stored local calendar.
+		if _, err = tx.Exec(ctx, `UPDATE test_orders SET status=CASE WHEN current_review(test_orders)
+		    THEN status ELSE 'canceled' END
+		    WHERE owner_id=$1 AND supplement_id=$2 AND status='requested'`, owner, id); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE supplements SET updated_at=now() AT TIME ZONE 'utc' WHERE owner_id=$1 AND id=$2`, owner, id)
 		return err
 	})

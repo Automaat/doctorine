@@ -133,7 +133,9 @@ it('separates schedule phases, ingredients and purpose in the rendered history',
 		]
 	};
 	vi.mocked(api.get).mockResolvedValue([]);
-	render(Supplements, { props: { data: { user: null, supplements: [product], evidence } } });
+	render(Supplements, {
+		props: { data: { user: null, supplements: [product], evidence, reviews: [] } }
+	});
 	expect(screen.getByText(/21:00 \/ B · Day off/)).toBeTruthy();
 	expect(screen.getByText(/1 mg · EPA 2 mg/)).toBeTruthy();
 	expect(screen.getByText(/Alternating A\/B · Cel/)).toBeTruthy();
@@ -170,7 +172,9 @@ it('corrects a future stop and displays its save timestamp in the local calendar
 		]
 	};
 	vi.mocked(api.get).mockResolvedValue([]);
-	render(Supplements, { props: { data: { user: null, supplements: [product], evidence } } });
+	render(Supplements, {
+		props: { data: { user: null, supplements: [product], evidence, reviews: [] } }
+	});
 	expect(screen.getAllByText('2026-03-28', { selector: 'time' })).toHaveLength(2);
 	await fireEvent.click(screen.getByText('Correct latest'));
 	const input = screen.getByLabelText('Effective date');

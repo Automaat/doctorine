@@ -27,7 +27,7 @@ var (
 const orderColumns = `id, source, test_keys, reason, status, requested_on, due_on,
 	examination_id, notes, created_at, updated_at, requirements, cadence_months,
     manual_only, preparation, date_source, previous_id, completed_on, evidence_ids, revision,
-    (now() at time zone 'utc')::date`
+    (now() AT TIME ZONE COALESCE(supplement_zone,'utc'))::date,supplement_id,supplement_revision,supplement_digest`
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -78,6 +78,7 @@ func listOrders(ctx context.Context, reader orderReader, status string) ([]Order
 		SELECT `+orderColumns+`
 		FROM test_orders
 		WHERE owner_id=$2 AND ($1 = '' OR status = $1)
+		  AND (status <> 'requested' OR current_review(test_orders))
 		ORDER BY requested_on DESC, id DESC
 	`, status, auth.OwnerID(ctx))
 	if err != nil {
@@ -131,6 +132,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&createdAt,
 		&updatedAt, &order.Requirements, &order.CadenceMonths, &order.ManualOnly, &order.Preparation,
 		&order.DateSource, &order.PreviousID, &completedOn, &order.EvidenceIDs, &order.Revision, &today,
+		&order.SupplementID, &order.SupplementRevision, &order.SupplementDigest,
 	); err != nil {
 		return Order{}, fmt.Errorf("scan test order: %w", err)
 	}
@@ -172,7 +174,11 @@ func int4Ptr(value pgtype.Int4) *int {
 
 // History returns the original schedule and each subsequent revision, newest first.
 func (s *Store) History(ctx context.Context) ([]json.RawMessage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT snapshot || jsonb_build_object('changed_at',changed_at)
+	rows, err := s.pool.Query(ctx, `SELECT snapshot || jsonb_build_object('changed_at',changed_at,
+            'available_evidence_ids',ARRAY(
+                SELECT e.id FROM examinations e WHERE e.owner_id=$1
+                AND e.id IN (SELECT value::int FROM jsonb_array_elements_text(snapshot->'evidence_ids'))
+            ))
         FROM test_order_history WHERE order_id IN (SELECT id FROM test_orders WHERE owner_id=$1)
         ORDER BY changed_at DESC,revision DESC,order_id DESC`, auth.OwnerID(ctx))
 	if err != nil {
