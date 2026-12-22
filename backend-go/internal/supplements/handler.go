@@ -10,8 +10,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
+	"github.com/Automaat/doctorine/backend-go/internal/treatments"
 )
 
 type Handler struct {
@@ -161,10 +163,17 @@ func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	events, err := treatments.NewStore(h.store.pool).List(r.Context(), auth.OwnerID(r.Context()), treatments.Filter{})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	date, _ := time.Parse(time.DateOnly, from)
 	days := make([]Day, 7)
 	for i := range days {
-		days[i] = PreviewDay(items, date.AddDate(0, 0, i))
+		local := date.AddDate(0, 0, i)
+		days[i] = PreviewDay(items, local)
+		days[i].Levothyroxine = tabletTimes(events, local)
 	}
 	httputil.WriteJSON(w, http.StatusOK, days)
 }

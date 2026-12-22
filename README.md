@@ -116,6 +116,47 @@ or a clock change. Resume keeps the anchor by default. Restart sets a new one.
   effect on that date, averaging A and B including zero days. Missing
   quantities stay unknown. Free-text entries are excluded from calculations.
 
+#### Schedule checks
+
+The preview uses the signed-in account's schedules and corrected treatment
+history. Checks run in Doctorine without sending records to reference sites.
+These limited checks cannot establish safety or verify actual intake.
+
+- **Possible duplicates** match ingredient names ignoring case across
+  products on the selected day. A separate product ID counts separately,
+  even with the same label. Unknown amounts stay visible. Days off, zero
+  amounts, paused and stopped products do not trigger duplicate or timing
+  alerts. See [NIH ODS, Safety and Risk, January 2023](https://ods.od.nih.gov/factsheets/WYNTK-Consumer/).
+- **Timing** covers oral levothyroxine tablets and the ingredient names
+  `calcium`, `calcium carbonate`, `iron` and `ferrous sulfate`. The US labels
+  describe reduced absorption within four hours. See section 17 of
+  [levothyroxine sodium tablets, v108, October 28, 2026](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=d79526e0-d327-4545-a50c-99678766d817&type=display)
+  and [Synthroid, v1537, February 29, 2024](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=1e11ad30-1041-4520-10b0-8f9d30d30fcc).
+  The names `Levothyroxine`, `Levothyroxine sodium`, `Levothyroxine sodium tablets`
+  and `Synthroid` share one timeline. The last effective start or change
+  applies until a stop. A missing date or multiple events on the latest
+  effective date leave the treatment uncertain. Only a single daily clock
+  time written as `HH:MM` or `Daily HH:MM` is recognized. Other instructions
+  remain unknown. The comparison uses local clock minutes on the selected
+  and adjacent dates, including midnight, without time zone or DST adjustment.
+- **US tolerable upper intake levels** apply here only when the viewer selects
+  a healthy adult aged 19 or older without medical mineral treatment. This
+  choice stays in the preview. Both NIH ODS references use Table 3, updated
+  January 6, 2026. [Magnesium](https://ods.od.nih.gov/factsheets/magnesium-HealthProfessional/)
+  covers supplements and medicines (350 mg/day), excluding food.
+  [Zinc](https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/) covers
+  food and supplements together (40 mg/day). Only known elemental masses
+  named `magnesium` or `zinc` count. Food and medication amounts are unknown.
+  The [habitual intake limit](https://www.ncbi.nlm.nih.gov/books/NBK109818/)
+  is compared with the repeating cycle average. A single day above the same
+  number is shown separately. Equality is distinct from exceeding a limit.
+
+Each preview date includes per-ingredient `cycle_average` in the original
+unit, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
+`levothyroxine` times with local date offsets −1, 0 and 1. A known subtotal
+can remain available when the full total is unknown. Unparsed treatment
+instructions are never included in the preview.
+
 ### Treatment history
 
 Open **Treatment history** from the dashboard or Supplements. Each signed-in

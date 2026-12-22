@@ -9,6 +9,7 @@
 		type Day
 	} from '$lib/supplements';
 	import { onMount } from 'svelte';
+	import Checks from './Checks.svelte';
 
 	let from = $state('');
 	let index = $state(0);
@@ -127,6 +128,13 @@
 				Only listed ingredients count. Matching names and compatible units are combined. Cycle
 				averages use the schedules in effect on this date, including days off.
 			</p>
+		{/if}
+		{#if current.products.length}
+			{#if current.levothyroxine && current.elemental_mg}
+				<Checks day={current} />
+			{:else}
+				<p>Schedule checks unavailable.</p>
+			{/if}
 		{/if}
 	{:else if from}<p>Loading schedule…</p>
 	{/if}

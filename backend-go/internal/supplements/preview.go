@@ -9,20 +9,27 @@ import (
 )
 
 type Day struct {
-	Date     string      `json:"date"`
-	Products []Scheduled `json:"products"`
-	Totals   []Total     `json:"totals"`
+	Date          string              `json:"date"`
+	Products      []Scheduled         `json:"products"`
+	Totals        []Total             `json:"totals"`
+	Elemental     map[string]subtotal `json:"elemental_mg"`
+	Levothyroxine []tabletTime        `json:"levothyroxine"`
 }
 
 type Scheduled struct {
-	SupplementID        int         `json:"supplement_id"`
-	Name                string      `json:"name"`
-	Revision            int         `json:"revision"`
-	Phase               string      `json:"phase"`
-	Dose                Dose        `json:"dose"`
-	Product             Quantity    `json:"product"`
-	ProductCycleAverage string      `json:"product_cycle_average"`
-	Components          []Component `json:"components"`
+	SupplementID        int                  `json:"supplement_id"`
+	Name                string               `json:"name"`
+	Revision            int                  `json:"revision"`
+	Phase               string               `json:"phase"`
+	Dose                Dose                 `json:"dose"`
+	Product             Quantity             `json:"product"`
+	ProductCycleAverage string               `json:"product_cycle_average"`
+	Components          []scheduledComponent `json:"components"`
+}
+
+type scheduledComponent struct {
+	Component
+	CycleAverage string `json:"cycle_average"`
 }
 
 type Total struct {
@@ -46,7 +53,7 @@ func (s Supplement) On(date string) (Revision, bool) {
 // PreviewDay uses civil dates only. A paused or missed day never shifts the anchor.
 func PreviewDay(items []Supplement, local time.Time) Day {
 	date := local.Format(time.DateOnly)
-	day := Day{Date: date, Products: []Scheduled{}, Totals: []Total{}}
+	day := Day{Date: date, Products: []Scheduled{}, Totals: []Total{}, Elemental: make(map[string]subtotal)}
 	midnight, _ := time.Parse(time.DateOnly, date)
 	type key struct {
 		name, unit string
@@ -70,13 +77,13 @@ func PreviewDay(items []Supplement, local time.Time) Day {
 		entry := Scheduled{
 			SupplementID: s.ID, Name: s.Name, Revision: v.Revision, Phase: phase,
 			Dose: *dose, Product: p.Product, ProductCycleAverage: p.cycleAverage(p.Product),
-			Components: []Component{},
+			Components: []scheduledComponent{},
 		}
 		entry.Product.Amount = scaled(p.Product, dose.Servings)
 		for _, c := range p.Components {
 			average := p.cycleAverage(c.Quantity)
 			c.Amount = scaled(c.Quantity, dose.Servings)
-			entry.Components = append(entry.Components, c)
+			entry.Components = append(entry.Components, scheduledComponent{c, average})
 			// Only convert like masses. Keep IU, volume and elemental amounts separate.
 			shift := int32(0)
 			switch c.Unit {
@@ -91,6 +98,9 @@ func PreviewDay(items []Supplement, local time.Time) Day {
 				average = shiftAmount(average, shift)
 			}
 			k := key{strings.ToLower(c.Name), c.Unit, c.Elemental}
+			if k.name == "zinc" || k.name == "magnesium" {
+				day.Elemental[k.name] = day.Elemental[k.name].include(c, average)
+			}
 			if i, found := indexes[k]; found {
 				t := &day.Totals[i]
 				t.Amount = add(t.Amount, c.Amount)
