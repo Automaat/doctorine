@@ -12,6 +12,47 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/supplements"
 )
 
+func TestSupplementCheckIsolation(t *testing.T) {
+	pool := accountDB(t)
+	dir := t.TempDir()
+	seedAccounts(t, pool, dir)
+	handler, _ := New(Config{UploadDir: dir}, nil, Deps{Pool: pool})
+	call := func(owner, method, path, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, "/api/"+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+owner)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	const plan = `{"revision":0,"action":"start","effective_on":"2026-03-28","plan":{"anchor":"2026-03-28","a":{"servings":"1","times":["07:30"]},"components":[{"name":"Iron","amount":"2","unit":"mg"},{"name":"Zinc","elemental":true,"amount":"41","unit":"mg"}]}}`
+	call("alice", "POST", "supplements/1/revisions", plan, 201)
+	call("bravo", "POST", "supplements/2/revisions", strings.Replace(plan, "41", "5", 1), 201)
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO treatment_events(id,revision,user_id,name,kind,effective_on,instructions) VALUES
+		(3,1,1,'Levothyroxine','start','2026-03-28','11:30'),
+		(3,2,1,'Levothyroxine','start','2026-03-28','08:00'),
+		(4,1,2,'Synthroid','start','2026-03-28','09:00'),
+		(5,1,1,'Other','start','2026-03-28','private instructions')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "supplements/preview?from=2026-03-28&owner_id=2"
+	alice := call("alice", "GET", path, "", 200)
+	bravo := call("bravo", "GET", path, "", 200)
+	if !strings.Contains(alice, `"day":"41"`) || !strings.Contains(alice, "08:00") ||
+		strings.Contains(alice, "11:30") || strings.Contains(alice, "private instructions") ||
+		strings.Contains(alice, "09:00") || strings.Contains(alice, "Synthroid") ||
+		!strings.Contains(bravo, "09:00") || strings.Contains(bravo, "08:00") ||
+		!strings.Contains(bravo, `"day":"5"`) || strings.Contains(bravo, `"day":"41"`) {
+		t.Fatal(alice, bravo)
+	}
+}
+
 func TestSupplementDateCorrection(t *testing.T) {
 	pool := accountDB(t)
 	dir := t.TempDir()

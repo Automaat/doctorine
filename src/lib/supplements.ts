@@ -38,6 +38,14 @@ export interface Evidence {
 }
 export interface Day {
 	date: string;
+	elemental_mg: Record<string, { day: string; average: string; incomplete: boolean }>;
+	levothyroxine: {
+		name: string;
+		date: string;
+		offset: number;
+		time: string;
+		uncertain: boolean;
+	}[];
 	products: {
 		supplement_id: number;
 		name: string;
@@ -46,7 +54,7 @@ export interface Day {
 		dose: Dose;
 		product: Quantity;
 		product_cycle_average: string;
-		components: Component[];
+		components: (Component & { cycle_average: string })[];
 	}[];
 	totals: (Component & { cycle_average: string })[];
 }
