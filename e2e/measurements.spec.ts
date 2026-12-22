@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 
 const scale = {
 	day: '2024-02-29',
@@ -170,6 +170,33 @@ test('keep drafts edited while a retry is pending', async ({ page }) => {
 	await expect(metric).toHaveValue('steps');
 	await submit.press('Enter');
 	await expect(page).toHaveURL(/metric=steps&month=2023-05/);
+});
+
+test('keep validation feedback when a pending request adds filters to the URL', async ({
+	page
+}) => {
+	await page.clock.setFixedTime(new Date('2024-02-29T10:00:00Z'));
+	await page.route('**/api/**', (route) => route.fulfill({ json: [] }));
+	await page.goto('/measurements');
+	const main = page.getByRole('main');
+	await expect(main).toContainText('No readings for this month');
+	const pending = Promise.withResolvers<Route>();
+	await page.route('**/api/measurements?*', (route) => pending.resolve(route), { times: 1 });
+	await page.getByRole('button', { name: 'Show history' }).press('Enter');
+	const refresh = await pending.promise;
+	const month = page.getByLabel('Month', { exact: true });
+	await month.evaluate((input: HTMLInputElement) => (input.type = 'text'));
+	await month.fill('2024-13');
+	await month.press('Enter');
+	await expect(main.getByRole('alert')).toContainText('YYYY-MM');
+	await refresh.fulfill({ json: [scale] });
+	await expect(main).toContainText('72.5 kg');
+	await expect(month).toHaveValue('2024-13');
+	await expect(month).toHaveAttribute('aria-invalid', 'true');
+	await expect(main.getByRole('alert')).toContainText('YYYY-MM');
+	await page.getByRole('link', { name: 'Previous month' }).press('Enter');
+	await expect(month).toHaveValue('2024-01');
+	await expect(main.getByRole('alert')).toHaveCount(0);
 });
 
 test('validate text months and retain keyboard focus across month changes', async ({ page }) => {

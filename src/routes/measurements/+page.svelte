@@ -14,8 +14,7 @@
 	const covered = $derived(days.filter((day) => day.entries.length).length);
 	// Reset both drafts on a filter change, but keep edits made during a refresh.
 	const loadedMonth = $derived(range.month);
-	let { month, selected } = $derived({ month: loadedMonth, selected: metric });
-	let error = $state('');
+	let { month, selected, error } = $derived({ month: loadedMonth, selected: metric, error: '' });
 	let monthInput: HTMLInputElement;
 	let navigation: HTMLElement;
 
@@ -23,7 +22,6 @@
 		const focused = document.activeElement;
 		const browsing = focused && navigation.contains(focused);
 		return () => {
-			error = '';
 			if (browsing && !focused.isConnected) monthInput?.focus();
 		};
 	});
