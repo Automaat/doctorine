@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
 
@@ -23,11 +24,11 @@ func NewStore(pool *pgxpool.Pool) *Store {
 func (s *Store) List(ctx context.Context) ([]Illness, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, title, status, diagnosed_on, resolved_on, clinician, notes, created_at, updated_at
-		FROM illnesses
+		FROM illnesses WHERE owner_id=$1
 		ORDER BY
 			CASE status WHEN 'active' THEN 0 WHEN 'monitoring' THEN 1 ELSE 2 END,
 			created_at DESC
-	`)
+	`, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -46,10 +47,10 @@ func (s *Store) List(ctx context.Context) ([]Illness, error) {
 
 func (s *Store) Create(ctx context.Context, params CreateParams) (Illness, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO illnesses (title, status, diagnosed_on, resolved_on, clinician, notes)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO illnesses (title, status, diagnosed_on, resolved_on, clinician, notes, owner_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, title, status, diagnosed_on, resolved_on, clinician, notes, created_at, updated_at
-	`, params.Title, params.Status, params.DiagnosedOn, params.ResolvedOn, params.Clinician, params.Notes)
+	`, params.Title, params.Status, params.DiagnosedOn, params.ResolvedOn, params.Clinician, params.Notes, auth.OwnerID(ctx))
 	return scanIllness(row)
 }
 

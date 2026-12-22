@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
 
@@ -43,9 +44,9 @@ func (s *Store) LatestByTestKeys(ctx context.Context, keys []string) ([]LatestRe
 			er.flag
 		FROM examination_results er
 		JOIN examinations e ON e.id = er.examination_id
-		WHERE cardinality($1::text[]) = 0 OR er.test_key = ANY($1::text[])
+		WHERE er.owner_id=$2 AND (cardinality($1::text[]) = 0 OR er.test_key = ANY($1::text[]))
 		ORDER BY er.test_key, e.exam_date DESC, er.id DESC
-	`, keys)
+	`, keys, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -71,11 +72,11 @@ func (s *Store) TrendByTestKey(ctx context.Context, testKey string, days int) ([
 		SELECT e.exam_date, er.value_numeric, er.flag
 		FROM examination_results er
 		JOIN examinations e ON e.id = er.examination_id
-		WHERE er.test_key = $1
+		WHERE er.owner_id=$3 AND er.test_key = $1
 			AND er.value_numeric IS NOT NULL
 			AND e.exam_date >= ((now() at time zone 'utc')::date - $2::int)
 		ORDER BY e.exam_date ASC, er.id ASC
-	`, testKey, days)
+	`, testKey, days, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 const confirmedResult = `(r.value_numeric IS NOT NULL OR NULLIF(btrim(r.value_text),'') IS NOT NULL)`
@@ -30,14 +32,14 @@ func (a *answer) resultHistory(ctx context.Context, tx pgx.Tx, q query) error {
 	// Include ties before summarizing. Never choose a winner by record ID.
 	rows, err := tx.Query(ctx, `
 		SELECT id, examination_id, to_char(exam_date, 'YYYY-MM-DD'), source_document_id,
-			source_page, coalesce(value_text,''),
+			CASE WHEN source_document_id IS NOT NULL THEN source_page END, coalesce(value_text,''),
 			CASE WHEN value_numeric > '-Infinity' AND value_numeric < 'Infinity' THEN value_numeric END,
 			coalesce(value_prefix,''), coalesce(unit,'')
 		FROM (
 			SELECT r.*, e.exam_date, dense_rank() OVER (ORDER BY e.exam_date DESC) AS position
 			FROM examination_results r JOIN examinations e ON r.examination_id = e.id
-			WHERE r.test_key=$1 AND `+confirmedResult+`
-		) dated WHERE position <= $2 ORDER BY exam_date DESC, id LIMIT 21`, q.TestKey, dates)
+			WHERE r.owner_id=$3 AND r.test_key=$1 AND `+confirmedResult+`
+		) dated WHERE position <= $2 ORDER BY exam_date DESC, id LIMIT 21`, q.TestKey, dates, auth.OwnerID(ctx))
 	if err != nil {
 		return err
 	}

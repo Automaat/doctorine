@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -43,11 +44,11 @@ func (s pgxSource) Counts(ctx context.Context) (Counts, error) {
 	var counts Counts
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			(SELECT count(*) FROM documents),
-			(SELECT count(*) FROM illnesses WHERE status <> 'resolved'),
-			(SELECT count(*) FROM examinations),
-			(SELECT count(*) FROM examination_results WHERE flag IS NOT NULL)
-	`).Scan(&counts.Documents, &counts.Illnesses, &counts.Examinations, &counts.Flagged)
+			(SELECT count(*) FROM documents WHERE owner_id=$1),
+			(SELECT count(*) FROM illnesses WHERE owner_id=$1 AND status <> 'resolved'),
+			(SELECT count(*) FROM examinations WHERE owner_id=$1),
+			(SELECT count(*) FROM examination_results WHERE owner_id=$1 AND flag IS NOT NULL)
+	`, auth.OwnerID(ctx)).Scan(&counts.Documents, &counts.Illnesses, &counts.Examinations, &counts.Flagged)
 	if err != nil {
 		return Counts{}, err
 	}

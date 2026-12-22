@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 // Update serializes changes to one cycle. Lock evidence before the order,
@@ -26,7 +28,7 @@ func (s *Store) Update(ctx context.Context, id int, params UpdateParams) (Order,
 				return err
 			}
 		}
-		order, err := scanOrder(tx.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders WHERE id=$1 FOR UPDATE`, id))
+		order, err := scanOrder(tx.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders WHERE owner_id=$2 AND id=$1 FOR UPDATE`, id, auth.OwnerID(ctx)))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -104,9 +106,9 @@ func finishCycle(ctx context.Context, tx pgx.Tx, o Order, exams []Candidate, man
 	explanation := fmt.Sprintf("%s %s + %d months", source, day, o.CadenceMonths)
 	// Postgres clamps calendar intervals to month end, including Feb 29.
 	_, err = tx.Exec(ctx, `
-        INSERT INTO test_orders (previous_id,source,test_keys,requirements,reason,requested_on,due_on,
+        INSERT INTO test_orders (owner_id,previous_id,source,test_keys,requirements,reason,requested_on,due_on,
             cadence_months,manual_only,preparation,date_source)
-        SELECT id,source,test_keys,requirements,reason,completed_on+1,
+        SELECT owner_id,id,source,test_keys,requirements,reason,completed_on+1,
             (completed_on+make_interval(months=>cadence_months))::date,
             cadence_months,manual_only,preparation,$2
         FROM test_orders WHERE id=$1`, o.ID, explanation)

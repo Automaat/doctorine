@@ -5,7 +5,7 @@ declare global {
 			stack?: string;
 		}
 		interface Locals {
-			user: { username: string; name: string; isAdmin: boolean } | null;
+			user: { id: number; username: string; name: string; isAdmin: boolean } | null;
 		}
 	}
 }

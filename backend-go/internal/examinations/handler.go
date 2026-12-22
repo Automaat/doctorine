@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
@@ -120,6 +121,7 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request, params CreatePara
 	}
 	if len(h.notifiers) > 0 {
 		event := buildExaminationCreatedEvent(item)
+		event.OwnerID = auth.OwnerID(r.Context())
 		for _, notifier := range h.notifiers {
 			notifier.ExaminationCreated(event)
 		}

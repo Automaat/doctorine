@@ -3,6 +3,7 @@ import { env } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
 
 interface SessionUser {
+	id: number;
 	username: string;
 	name: string;
 	isAdmin: boolean;
@@ -31,17 +32,22 @@ async function resolveUser(token: string): Promise<AuthResult> {
 	if (!response.ok) return { status: 'error' };
 	try {
 		const data = (await response.json()) as {
+			id?: unknown;
 			username?: unknown;
 			display_name?: unknown;
 			is_admin?: unknown;
 		};
-		if (typeof data.username !== 'string' || data.username === '') return { status: 'invalid' };
+		if (typeof data.id !== 'number' || typeof data.username !== 'string' || data.username === '')
+			return { status: 'invalid' };
 		if (typeof data.is_admin !== 'boolean') return { status: 'invalid' };
 		const name =
 			typeof data.display_name === 'string' && data.display_name !== ''
 				? data.display_name
 				: data.username;
-		return { status: 'ok', user: { username: data.username, name, isAdmin: data.is_admin } };
+		return {
+			status: 'ok',
+			user: { id: data.id, username: data.username, name, isAdmin: data.is_admin }
+		};
 	} catch {
 		return { status: 'error' };
 	}
@@ -63,7 +69,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const user = auth?.status === 'ok' ? auth.user : null;
 	event.locals.user = user;
 
-	if (user) return resolve(event);
+	if (user) {
+		const response = await resolve(event);
+		response.headers.set('cache-control', 'private, no-store');
+		return response;
+	}
 
 	// Only discard the cookie when the backend says the session is invalid;
 	// keep it on a transient backend error so users are not logged out by a blip.

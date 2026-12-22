@@ -45,7 +45,7 @@ const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) =
 	}
 
 	const upstream = await fetch(backendURL(params.path, url.search), init);
-	const body = await upstream.arrayBuffer();
+
 	const responseHeaders = new Headers();
 	for (const name of [
 		'content-type',
@@ -61,7 +61,7 @@ const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) =
 	for (const cookie of upstream.headers.getSetCookie()) {
 		responseHeaders.append('set-cookie', cookie);
 	}
-	return new Response(body.byteLength > 0 ? body : null, {
+	return new Response(upstream.body, {
 		status: upstream.status,
 		headers: responseHeaders
 	});

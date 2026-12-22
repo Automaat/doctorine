@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
 
@@ -46,17 +47,17 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Order, error) 
 	}
 	row := s.pool.QueryRow(ctx, `
         INSERT INTO test_orders (source,test_keys,reason,due_on,notes,requirements,cadence_months,
-            manual_only,preparation,request_key,request_payload,requested_on)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(now() AT TIME ZONE 'utc')::date))
-        ON CONFLICT (request_key) DO NOTHING
+            manual_only,preparation,request_key,request_payload,requested_on,owner_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(now() AT TIME ZONE 'utc')::date),$13)
+        ON CONFLICT (owner_id,request_key) DO NOTHING
         RETURNING `+orderColumns, params.Source, params.TestKeys, params.Reason, params.DueOn, params.Notes,
-		params.Requirements, params.CadenceMonths, params.ManualOnly, params.Preparation, params.RequestKey, payload, params.StartsOn)
+		params.Requirements, params.CadenceMonths, params.ManualOnly, params.Preparation, params.RequestKey, payload, params.StartsOn, auth.OwnerID(ctx))
 	order, err := scanOrder(row)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return order, err
 	}
 	order, err = scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderColumns+` FROM test_orders
-        WHERE request_key=$1 AND request_payload=$2`, params.RequestKey, payload))
+        WHERE owner_id=$3 AND request_key=$1 AND request_payload=$2`, params.RequestKey, payload, auth.OwnerID(ctx)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrConflict
 	}
@@ -76,9 +77,9 @@ func listOrders(ctx context.Context, reader orderReader, status string) ([]Order
 	rows, err := reader.Query(ctx, `
 		SELECT `+orderColumns+`
 		FROM test_orders
-		WHERE $1 = '' OR status = $1
+		WHERE owner_id=$2 AND ($1 = '' OR status = $1)
 		ORDER BY requested_on DESC, id DESC
-	`, status)
+	`, status, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +173,8 @@ func int4Ptr(value pgtype.Int4) *int {
 // History returns the original schedule and each subsequent revision, newest first.
 func (s *Store) History(ctx context.Context) ([]json.RawMessage, error) {
 	rows, err := s.pool.Query(ctx, `SELECT snapshot || jsonb_build_object('changed_at',changed_at)
-        FROM test_order_history ORDER BY changed_at DESC,revision DESC,order_id DESC`)
+        FROM test_order_history WHERE order_id IN (SELECT id FROM test_orders WHERE owner_id=$1)
+        ORDER BY changed_at DESC,revision DESC,order_id DESC`, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}

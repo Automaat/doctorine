@@ -57,6 +57,12 @@ account. It is disabled by default.
 
 Uploads are stored under `DOCTORINE_UPLOAD_DIR`; metadata lives in Postgres.
 
+### Account data
+
+Open **Settings → Your account data** to download a private ZIP or confirm
+erasure. Read the [account upgrade and restore guide](docs/account-ownership.md)
+before upgrading a nonempty installation. External enrollment remains disabled.
+
 ### History questions
 
 Open **History** and choose a test or recent treatment events. Nothing is
@@ -67,8 +73,7 @@ a model. It cannot provide diagnoses, treatment, dosing or emergency decisions.
 - `POST /api/history/query` requires a signed-in browser session. Send
   `{"question":"tests"}` for saved test keys, then `{"question":"latest","test_key":"marker"}`
   or `{"question":"trend","test_key":"marker"}` with a key from that list.
-  Until legacy ownership is verified, only the sole account on an installation
-  can read results and citations, and that account must be an administrator.
+  Results and citations are limited to the signed-in account.
 - Results cite the exam date, exam and result IDs, and the document and page
   when available. The comparison uses the latest two distinct dates. It needs
   one exact numeric value per date and matching units. Ties are ambiguous,
@@ -108,8 +113,7 @@ the PDF in memory with a bundled font. Questions and PDF bytes stay local.
 Close the preview to release it. Downloaded copies remain on your device.
 
 `GET /api/visit-summary?from=2026-03-01&to=2026-03-31&pressure=true` requires
-an interactive session on a single-account installation with an administrator.
-Legacy examinations and orders lack per-account ownership. The browser
+an interactive session. Orders and examination results belong to the signed-in account. The browser
 rechecks access and records before creating the preview.
 
 - Results use confirmed values and ranges saved with each examination.
@@ -387,10 +391,8 @@ message contains only the count and a fixed `/login` link with previews off.
   `telegram_deliveries` is the outbox and log, unique by owner and local
   day. Both reference `users(id)` with cascading deletion. Revocation
   removes preferences and cancels pending work, retaining the daily key.
-- Legacy orders have no owner. A second account suspends delivery.
-  Before enabling multiple accounts, scope both scheduling reads to the
-  confirmed order owner, including the final locked recheck. Include
-  both tables in owner-scoped export, restore and erasure.
+- Scheduling and the final locked check use only the recipient's orders.
+  A second account suspends delivery to the installation-wide chat.
 - Pending work holds only cycle IDs and revisions. The worker refreshes
   these against active orders and clears them when leaving pending state.
   A changed or withdrawn plan cancels stale work. A crash or lost response

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
 
@@ -30,9 +31,9 @@ func NewStore(pool *pgxpool.Pool) *Store {
 func (s *Store) List(ctx context.Context) ([]Examination, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, title, exam_date, category, facility, result_status, summary, notes, created_at, updated_at
-		FROM examinations
+		FROM examinations WHERE owner_id=$1
 		ORDER BY exam_date DESC, created_at DESC
-	`)
+	`, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +89,10 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Examination, e
 	}
 
 	row := tx.QueryRow(ctx, `
-		INSERT INTO examinations (title, exam_date, category, facility, result_status, summary, notes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO examinations (title, exam_date, category, facility, result_status, summary, notes, owner_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, title, exam_date, category, facility, result_status, summary, notes, created_at, updated_at
-	`, params.Title, params.ExamDate, params.Category, params.Facility, params.ResultStatus, params.Summary, params.Notes)
+	`, params.Title, params.ExamDate, params.Category, params.Facility, params.ResultStatus, params.Summary, params.Notes, auth.OwnerID(ctx))
 	item, err := scanExamination(row)
 	if err != nil {
 		return Examination{}, err
@@ -130,8 +131,8 @@ func (s *Store) Get(ctx context.Context, id int) (Examination, error) {
 	row := s.pool.QueryRow(ctx, `
 		SELECT id, title, exam_date, category, facility, result_status, summary, notes, created_at, updated_at
 		FROM examinations
-		WHERE id = $1
-	`, id)
+		WHERE id = $1 AND owner_id=$2
+	`, id, auth.OwnerID(ctx))
 	item, err := scanExamination(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -151,7 +152,7 @@ func (s *Store) Get(ctx context.Context, id int) (Examination, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, id int) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM examinations WHERE id = $1`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM examinations WHERE id = $1 AND owner_id=$2`, id, auth.OwnerID(ctx))
 	if err != nil {
 		return err
 	}
@@ -191,9 +192,9 @@ func (s *Store) listResults(ctx context.Context, examinationIDs []int) ([]Result
 			rd.updated_at
 		FROM examination_results er
 		LEFT JOIN result_definitions rd ON rd.id = er.definition_id
-		WHERE er.examination_id = ANY($1::int[])
+		WHERE er.owner_id=$2 AND er.examination_id = ANY($1::int[])
 		ORDER BY er.examination_id, er.display_order, er.name
-	`, examinationIDs)
+	`, examinationIDs, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -215,28 +216,28 @@ func insertResult(ctx context.Context, tx pgx.Tx, examinationID int, params Resu
 		INSERT INTO examination_results (
 			examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix, unit,
 			reference_min, reference_max, flag, display_order, source_document_id, source_page, source_sha256,
-			source_reference, source_exam_date
+			source_reference, source_exam_date, owner_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		RETURNING id, examination_id, definition_id, test_key, name, value_text, value_numeric, value_prefix,
 			unit, reference_min, reference_max, flag, display_order, created_at, updated_at,
 			source_document_id, source_page, source_sha256, source_reference
 	`, examinationID, params.DefinitionID, params.TestKey, params.Name, params.ValueText, params.ValueNumeric, params.ValuePrefix,
 		params.Unit, params.ReferenceMin, params.ReferenceMax, params.Flag, params.DisplayOrder,
-		params.SourceDocumentID, params.SourcePage, params.SourceSHA256, params.SourceReference, params.SourceExamDate)
+		params.SourceDocumentID, params.SourcePage, params.SourceSHA256, params.SourceReference, params.SourceExamDate, auth.OwnerID(ctx))
 	return scanResult(row)
 }
 
 func resolveResultDefinition(ctx context.Context, tx pgx.Tx, params ResultParams) (ResultParams, error) {
 	if params.SourceDocumentID != nil {
 		// A laboratory's units and ranges apply to this result only.
-		_, err := tx.Exec(ctx, `INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max)
-			VALUES ($1,$2,$3,$4,$5) ON CONFLICT (test_key) DO NOTHING`,
-			params.TestKey, params.Name, params.Unit, params.ReferenceMin, params.ReferenceMax)
+		_, err := tx.Exec(ctx, `INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max, owner_id)
+			VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (owner_id,test_key) DO NOTHING`,
+			params.TestKey, params.Name, params.Unit, params.ReferenceMin, params.ReferenceMax, auth.OwnerID(ctx))
 		if err != nil {
 			return ResultParams{}, err
 		}
-		err = tx.QueryRow(ctx, `SELECT id FROM result_definitions WHERE test_key=$1`, params.TestKey).Scan(&params.DefinitionID)
+		err = tx.QueryRow(ctx, `SELECT id FROM result_definitions WHERE owner_id=$2 AND test_key=$1`, params.TestKey, auth.OwnerID(ctx)).Scan(&params.DefinitionID)
 		return params, err
 	}
 	if params.DefinitionID != nil {
@@ -246,8 +247,8 @@ func resolveResultDefinition(ctx context.Context, tx pgx.Tx, params ResultParams
 		err := tx.QueryRow(ctx, `
 			SELECT id, test_key, name, unit, reference_min, reference_max
 			FROM result_definitions
-			WHERE id = $1
-		`, *params.DefinitionID).Scan(
+			WHERE id = $1 AND owner_id=$2
+		`, *params.DefinitionID, auth.OwnerID(ctx)).Scan(
 			&definition.ID,
 			&definition.TestKey,
 			&definition.Name,
@@ -272,16 +273,16 @@ func resolveResultDefinition(ctx context.Context, tx pgx.Tx, params ResultParams
 
 	var id int
 	err := tx.QueryRow(ctx, `
-		INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (test_key) DO UPDATE SET
+		INSERT INTO result_definitions (test_key, name, unit, reference_min, reference_max, owner_id)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (owner_id,test_key) DO UPDATE SET
 			name = EXCLUDED.name,
 			unit = COALESCE(EXCLUDED.unit, result_definitions.unit),
 			reference_min = COALESCE(EXCLUDED.reference_min, result_definitions.reference_min),
 			reference_max = COALESCE(EXCLUDED.reference_max, result_definitions.reference_max),
 			updated_at = now() at time zone 'utc'
 		RETURNING id
-	`, params.TestKey, params.Name, params.Unit, params.ReferenceMin, params.ReferenceMax).Scan(&id)
+	`, params.TestKey, params.Name, params.Unit, params.ReferenceMin, params.ReferenceMax, auth.OwnerID(ctx)).Scan(&id)
 	if err != nil {
 		return ResultParams{}, err
 	}

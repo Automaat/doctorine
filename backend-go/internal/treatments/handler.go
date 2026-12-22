@@ -222,7 +222,7 @@ func (h *Handler) writeResult(w http.ResponseWriter, event Event, err error) {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		httputil.WriteDetailError(w, http.StatusConflict, "Event changed or unavailable. Reload before correcting it.")
-	case isDBError && dbErr.ConstraintName == "treatment_events_document_id_fkey":
+	case isDBError && dbErr.ConstraintName == "treatment_events_user_id_document_id_fkey":
 		httputil.WriteDetailError(w, http.StatusUnprocessableEntity, "Document not found")
 	case err != nil:
 		h.internalError(w, err)

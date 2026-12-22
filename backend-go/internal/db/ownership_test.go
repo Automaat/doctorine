@@ -1,0 +1,87 @@
+package db
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/tern/v2/migrate"
+)
+
+func TestExplicitLegacyOwner(t *testing.T) {
+	dsn := os.Getenv("DOCTORINE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := fmt.Sprintf("ownership_%d", time.Now().UnixNano())
+	cfg.RuntimeParams["search_path"] = schema
+	cfg.RuntimeParams["doctorine.legacy_owner_id"] = "10"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("CREATE SCHEMA " + schema)
+	defer exec("DROP SCHEMA " + schema + " CASCADE")
+	m, err := migrate.NewMigrator(ctx, conn, schema+".schema_version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.LoadMigrations(files); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MigrateTo(ctx, 18); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO users(id,username,password_hash,is_admin) VALUES(10,'first','synthetic',true),(20,'second','synthetic',false);
+ INSERT INTO test_orders(test_keys) VALUES('{marker}');
+ INSERT INTO weight_entries(measured_on,weight_kg) VALUES('2026-02-01',72);
+ INSERT INTO examinations(title,exam_date) VALUES ('synthetic','2026-02-01');
+ INSERT INTO documents(title,original_filename,storage_name,content_type,size_bytes,sha256_hex,examination_id)
+ VALUES('synthetic','test.pdf','test','application/pdf',10,repeat('b',64),1)`)
+	if err := m.MigrateTo(ctx, 19); err == nil {
+		t.Fatal("assigned ambiguous data")
+	}
+	exec("DELETE FROM users WHERE id=20")
+	migration := m.Migrations[18].UpSQL
+	for _, owner := range []string{"", "20", "10"} {
+		exec("BEGIN")
+		if _, err := conn.Exec(ctx, "SELECT set_config('doctorine.legacy_owner_id',$1,true)", owner); err != nil {
+			t.Fatal(err)
+		}
+		_, err := conn.Exec(ctx, migration)
+		exec("ROLLBACK")
+		if (err == nil) != (owner == "10") {
+			t.Fatalf("owner %q: %v", owner, err)
+		}
+	}
+	if err := m.MigrateTo(ctx, 19); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err = conn.QueryRow(ctx, `SELECT (SELECT owner_id=10 AND revision=1 FROM test_orders)
+ AND (SELECT count(*)=1 FROM test_order_history)
+ AND (SELECT owner_id=10 AND weight_kg=72 FROM weight_entries)
+ AND (SELECT owner_id=10 AND examination_id=1 AND storage_name='test' FROM documents)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("migration lost legacy data", err)
+	}
+}

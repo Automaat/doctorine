@@ -41,6 +41,7 @@ type Config struct {
 	CookieSecure  bool
 	UploadDir     string
 	WebhookURL    string
+	WebhookOwner  int
 	Telegram      *reminders.Telegram
 	OIDC          *auth.OIDCConfig
 	HomeAssistant *homeassistant.Config
@@ -87,6 +88,7 @@ func New(cfg Config, logger *slog.Logger, deps Deps) (http.Handler, func(context
 func requestObserver(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "private, no-store")
 			start := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
@@ -127,23 +129,27 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	testOrderStore := testorders.NewStore(pool)
 	// Auto-complete matching coach orders whenever an examination is created.
 	notifiers := []examinations.Notifier{testorders.NewCompleter(testOrderStore, logger)}
-	if cfg.WebhookURL != "" {
+	if cfg.WebhookURL != "" && cfg.WebhookOwner > 0 {
 		httpNotifier := examinations.NewHTTPNotifier(cfg.WebhookURL, logger)
+		httpNotifier.BindOwner(pool, cfg.WebhookOwner)
 		notifiers = append(notifiers, httpNotifier)
 		drain = httpNotifier.Shutdown
 	}
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
+		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
+		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))
+		r.Method(http.MethodDelete, "/api/account", auth.RequireSession(http.HandlerFunc(account.Delete)))
 		r.Get("/api/auth/me", authHandler.Me)
 		withings.Handler{Pool: pool, Config: cfg.Withings}.Register(r)
 		settings := auth.RequireSession(reminders.Handler{Pool: pool, Bot: cfg.Telegram})
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 			r.Method(method, "/api/reminders", settings)
 		}
-		r.Get("/api/tokens", authHandler.ListTokens)
-		r.Post("/api/tokens", authHandler.CreateToken)
-		r.Delete("/api/tokens/{id}", authHandler.RevokeToken)
+		r.Method(http.MethodGet, "/api/tokens", auth.RequireSession(http.HandlerFunc(authHandler.ListTokens)))
+		r.Method(http.MethodPost, "/api/tokens", auth.RequireSession(http.HandlerFunc(authHandler.CreateToken)))
+		r.Method(http.MethodDelete, "/api/tokens/{id}", auth.RequireSession(http.HandlerFunc(authHandler.RevokeToken)))
 
 		documentStore := documents.NewStore(pool)
 		documentsHandler := documents.NewHandler(documentStore, cfg.UploadDir, logger)

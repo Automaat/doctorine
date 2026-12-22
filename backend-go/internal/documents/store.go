@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/healthstatus"
 )
 
@@ -24,7 +25,7 @@ func NewStore(pool *pgxpool.Pool) *Store {
 }
 
 func (s *Store) List(ctx context.Context) ([]Document, error) {
-	rows, err := s.pool.Query(ctx, listSQL()+` ORDER BY d.created_at DESC`)
+	rows, err := s.pool.Query(ctx, listSQL()+` ORDER BY d.created_at DESC`, auth.OwnerID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +43,7 @@ func (s *Store) List(ctx context.Context) ([]Document, error) {
 }
 
 func (s *Store) Recent(ctx context.Context, limit int) ([]Document, error) {
-	rows, err := s.pool.Query(ctx, listSQL()+` ORDER BY d.created_at DESC LIMIT $1`, limit)
+	rows, err := s.pool.Query(ctx, listSQL()+` ORDER BY d.created_at DESC LIMIT $2`, auth.OwnerID(ctx), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -63,13 +64,13 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Document, erro
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO documents (
 			title, document_type, issued_at, original_filename, storage_name, content_type,
-			size_bytes, sha256_hex, notes, illness_id, examination_id
+			size_bytes, sha256_hex, notes, illness_id, examination_id, owner_id
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id
 	`, params.Title, params.DocumentType, params.IssuedAt, params.OriginalFilename, params.StorageName,
 		params.ContentType, params.SizeBytes, params.SHA256Hex, params.Notes, params.IllnessID,
-		params.ExaminationID)
+		params.ExaminationID, auth.OwnerID(ctx))
 	var id int
 	if err := row.Scan(&id); err != nil {
 		return Document{}, err
@@ -78,7 +79,7 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Document, erro
 }
 
 func (s *Store) Get(ctx context.Context, id int) (Document, error) {
-	row := s.pool.QueryRow(ctx, listSQL()+` WHERE d.id = $1`, id)
+	row := s.pool.QueryRow(ctx, listSQL()+` AND d.id = $2`, auth.OwnerID(ctx), id)
 	item, err := scanDocument(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -94,7 +95,7 @@ func (s *Store) Delete(ctx context.Context, id int) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM documents WHERE id = $1`, id); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM documents WHERE owner_id=$2 AND id = $1`, id, auth.OwnerID(ctx)); err != nil {
 		return Document{}, err
 	}
 	return item, nil
@@ -108,7 +109,8 @@ func listSQL() string {
 			d.examination_id, e.title, d.created_at
 		FROM documents d
 		LEFT JOIN illnesses i ON i.id = d.illness_id
-		LEFT JOIN examinations e ON e.id = d.examination_id`
+		LEFT JOIN examinations e ON e.id = d.examination_id
+        WHERE d.owner_id=$1`
 }
 
 func scanDocument(row pgx.Row) (Document, error) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/db"
 )
 
@@ -18,7 +19,7 @@ func TestLatestByTestKeys(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set DOCTORINE_TEST_DATABASE_URL to run the latest-results DB test")
 	}
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	pool, err := db.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -77,7 +78,7 @@ func TestTrendByTestKey(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set DOCTORINE_TEST_DATABASE_URL to run the trend DB test")
 	}
-	ctx := context.Background()
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 900001})
 	pool, err := db.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -124,7 +125,8 @@ func TestTrendByTestKey(t *testing.T) {
 
 func resetResults(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, `TRUNCATE examination_results, examinations RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE examination_results, examinations RESTART IDENTITY CASCADE;
+ INSERT INTO users (id,username,password_hash) VALUES (900001,'fixture-900001','test') ON CONFLICT (id) DO NOTHING`); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 }
@@ -133,7 +135,7 @@ func insertExam(ctx context.Context, t *testing.T, pool *pgxpool.Pool, date stri
 	t.Helper()
 	var id int
 	err := pool.QueryRow(ctx, `
-		INSERT INTO examinations (title, exam_date) VALUES ($1, $2) RETURNING id
+		INSERT INTO examinations (owner_id,title, exam_date) VALUES (900001,$1, $2) RETURNING id
 	`, "exam "+date, date).Scan(&id)
 	if err != nil {
 		t.Fatalf("insert exam: %v", err)
@@ -144,8 +146,8 @@ func insertExam(ctx context.Context, t *testing.T, pool *pgxpool.Pool, date stri
 func insertResult(ctx context.Context, t *testing.T, pool *pgxpool.Pool, examID int, key, name string, value float64) {
 	t.Helper()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO examination_results (examination_id, test_key, name, value_numeric)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO examination_results (owner_id,examination_id, test_key, name, value_numeric)
+		VALUES (900001,$1, $2, $3, $4)
 	`, examID, key, name, value)
 	if err != nil {
 		t.Fatalf("insert result: %v", err)
@@ -155,8 +157,8 @@ func insertResult(ctx context.Context, t *testing.T, pool *pgxpool.Pool, examID 
 func insertText(ctx context.Context, t *testing.T, pool *pgxpool.Pool, examID int, key, name, text string) {
 	t.Helper()
 	_, err := pool.Exec(ctx, `
-		INSERT INTO examination_results (examination_id, test_key, name, value_text)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO examination_results (owner_id,examination_id, test_key, name, value_text)
+		VALUES (900001,$1, $2, $3, $4)
 	`, examID, key, name, text)
 	if err != nil {
 		t.Fatalf("insert text result: %v", err)

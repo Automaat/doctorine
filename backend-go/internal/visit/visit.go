@@ -60,13 +60,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data summary
-	var sole bool
+
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, h.Pool, opts, func(tx pgx.Tx) error {
 		var orders []testorders.Order
 		var err error
-		orders, sole, err = testorders.ReviewPlan(ctx, tx, user.ID)
-		if err != nil || !sole {
+		orders, err = testorders.ReviewPlan(ctx, tx)
+		if err != nil {
 			return err
 		}
 		data, err = load(ctx, tx, user.ID, p, orders)
@@ -74,10 +74,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		httputil.WriteDetailError(w, http.StatusInternalServerError, "Cannot load visit data")
-		return
-	}
-	if !sole {
-		httputil.WriteDetailError(w, http.StatusForbidden, "Visit summaries require a single-user installation with an administrator.")
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, data)
@@ -104,11 +100,11 @@ func load(ctx context.Context, tx pgx.Tx, owner int, p period, orders []testorde
  SELECT r.id,r.examination_id,to_char(e.exam_date,'YYYY-MM-DD') AS exam_date,
         r.test_key,r.name,r.value_text,r.value_numeric,r.value_prefix,r.unit,
         r.reference_min,r.reference_max,r.source_reference,r.source_document_id,
-        r.source_page,left(r.source_sha256,10) AS source_hash
+        CASE WHEN r.source_document_id IS NOT NULL THEN r.source_page END AS source_page,left(r.source_sha256,10) AS source_hash
  FROM examination_results r JOIN examinations e ON e.id=r.examination_id
- WHERE e.exam_date BETWEEN $1 AND $2
+ WHERE r.owner_id=$3 AND e.exam_date BETWEEN $1 AND $2
    AND (r.value_numeric IS NOT NULL OR NULLIF(btrim(r.value_text),'') IS NOT NULL)
- ORDER BY e.exam_date DESC,e.id DESC,r.display_order,r.id`, p.from, p.to)
+ ORDER BY e.exam_date DESC,e.id DESC,r.display_order,r.id`, p.from, p.to, owner)
 	if err != nil {
 		return summary{}, err
 	}
