@@ -55,7 +55,7 @@
 <section class="space-y-4 rounded-md border border-line bg-surface p-4 wrap-anywhere">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h2 class="font-semibold">Seven-day preview</h2>
-		<label class="flex items-center gap-2 text-sm"
+		<label class="flex items-center gap-2 text-sm whitespace-nowrap"
 			>From
 			<input
 				class="native-field w-auto"
@@ -67,7 +67,7 @@
 	</div>
 	{#if error}<p role="alert">Could not load the schedule.</p>
 	{:else if current}
-		<div class="grid grid-cols-3 gap-1 sm:grid-cols-7">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1">
 			{#each days as day, i}
 				<Button
 					type="button"

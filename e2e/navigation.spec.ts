@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const pages = [
 	['/', 'Dashboard'],
@@ -56,6 +56,26 @@ test('keyboard users can skip the navigation and fold the sidebar', async ({ pag
 	);
 });
 
+async function checkWords(labels: Locator, width: number) {
+	const split = await labels.evaluateAll((elements) => {
+		const broken: string[] = [];
+		const range = document.createRange();
+		for (const element of elements) {
+			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+			while (walker.nextNode()) {
+				const node = walker.currentNode;
+				for (const word of (node.textContent ?? '').matchAll(/[a-z]+/gi)) {
+					range.setStart(node, word.index);
+					range.setEnd(node, word.index + word[0].length);
+					if (range.getClientRects().length > 1) broken.push(word[0]);
+				}
+			}
+		}
+		return broken;
+	});
+	expect.soft(split, `Split labels at ${width}px`).toEqual([]);
+}
+
 async function checkLayout(page: Page, width: number, colorScheme: 'light' | 'dark') {
 	await page.setViewportSize({ width, height: 812 });
 	await page.emulateMedia({ colorScheme });
@@ -70,6 +90,7 @@ async function checkLayout(page: Page, width: number, colorScheme: 'light' | 'da
 			)
 		);
 	expect.soft(overflow, `${width}px, ${colorScheme}`).toBeLessThanOrEqual(1);
+	await checkWords(page.locator('.data-table th:visible'), width);
 }
 
 for (const [path, title] of pages) {
@@ -78,9 +99,31 @@ for (const [path, title] of pages) {
 		await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(title);
 		await checkLayout(page, 320, 'light');
 		await checkLayout(page, 768, 'dark');
+		await checkLayout(page, 1024, 'light');
 		await checkLayout(page, 1440, 'light');
 	});
 }
+
+test('supplement preview keeps the date label and day names readable', async ({ page }) => {
+	await page.goto('/supplements');
+	await page.getByRole('button', { name: 'Add supplement' }).click();
+	await page.getByLabel('Name', { exact: true }).fill('Synthetic ' + crypto.randomUUID());
+	await page.getByLabel('Daily servings').fill('1');
+	await page.locator('form').getByRole('button', { name: 'Add supplement' }).click();
+	const from = page.getByText('From', { exact: true });
+	await expect(from).toBeVisible();
+	const days = page.getByRole('button', { name: /Today|Tomorrow/ });
+	await expect(days).toHaveCount(2);
+	async function checkPreview(width: number) {
+		await checkLayout(page, width, 'light');
+		await checkWords(from.or(days), width);
+	}
+	await checkPreview(320);
+	await checkPreview(375);
+	await checkPreview(768);
+	await checkPreview(1024);
+	await checkPreview(2560);
+});
 
 test('a structured exam keeps its result and the parent navigation on the details page', async ({
 	page

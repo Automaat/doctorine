@@ -226,7 +226,7 @@
 	<Section title="Reading history"
 		><div class="space-y-3">
 			<div class="table-cards overflow-x-auto rounded-md border border-line bg-surface">
-				<table class="data-table">
+				<table class="data-table wrap-break-word">
 					<thead>
 						<tr>
 							<th>Local time</th>
@@ -248,9 +248,9 @@
 									>{row.systolic} / {row.diastolic} mmHg</td
 								>
 								<td data-label="Pulse">{row.pulse === null ? '—' : row.pulse + ' bpm'}</td>
-								<td data-label="Source / session" class="break-all"
+								<td data-label="Source / session"
 									>{sourceName(row)}
-									<div>{row.session_id || '—'}</div></td
+									<div class="wrap-anywhere">{row.session_id || '—'}</div></td
 								>
 								<td data-label="Period average"
 									>{row.device_average

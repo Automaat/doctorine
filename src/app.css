@@ -181,6 +181,10 @@ body {
 	background: var(--sui-danger);
 }
 
+.table-cards {
+	container-type: inline-size;
+}
+
 .data-table {
 	width: 100%;
 	border-collapse: separate;
@@ -196,6 +200,7 @@ body {
 }
 
 .data-table th {
+	overflow-wrap: normal;
 	color: var(--sui-text-secondary);
 	font-size: 0.75rem;
 	font-weight: 700;
@@ -280,7 +285,10 @@ body {
 	#content {
 		--gutter: var(--sui-space-4);
 	}
+}
 
+/* The sidebar and dashboard columns can leave less room than the viewport suggests. */
+@container (width < 32rem) {
 	.table-cards :is(table, tbody, tr, td) {
 		display: block;
 	}
