@@ -58,6 +58,11 @@ func TestHistorySkippedMidnight(t *testing.T) {
 func enabledHistory(t *testing.T, handler http.HandlerFunc) (*client, *pgxpool.Pool) {
 	t.Helper()
 	c := fakeClient(t, authenticated(t, handler))
+	return c, historyDatabase(t, c)
+}
+
+func historyDatabase(t *testing.T, c *client) *pgxpool.Pool {
+	t.Helper()
 	pool := database(t, c)
 	if err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
 		_, err := c.lock(t.Context(), tx, true)
@@ -65,7 +70,50 @@ func enabledHistory(t *testing.T, handler http.HandlerFunc) (*client, *pgxpool.P
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return c, pool
+	return pool
+}
+
+func TestHistoryRepeatedMidnight(t *testing.T) {
+	c := fakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			fmt.Fprint(w, "fake-token")
+		case profilePath:
+			fmt.Fprint(w, `{"displayName":"synthetic","timeZone":"Asia/Amman","userProfileId":77}`)
+		case "/weight-service/weight/all/2020-10-30/2021-10-28":
+			fmt.Fprint(w, "[]")
+		case "/weight-service/weight/all/2021-10-29/2021-10-31", "/weight-service/weight/all/2021-10-29/2021-10-29":
+			// The two 00:30 weigh-ins are one hour apart.
+			fmt.Fprint(w, `[{"calendarDate":"2021-10-29","timestampGMT":1635456600000,"weight":72000},
+				{"calendarDate":"2021-10-29","timestampGMT":1635460200000,"weight":73000}]`)
+		case "/sleep-service/sleep/dailySleepSummariesByDate":
+			switch r.URL.RawQuery {
+			case "startDate=2021-09-28&endDate=2021-10-28", "startDate=2021-10-29&endDate=2021-10-31":
+			default:
+				t.Error(r.URL.String())
+			}
+			fmt.Fprint(w, "[]")
+		default:
+			t.Error(r.URL.String())
+			fmt.Fprint(w, "[]")
+		}
+	})
+	zone, err := time.LoadLocation("Asia/Amman")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.cfg.zone = zone
+	c.cfg.scopes = map[string]bool{"weight": true, "sleep": true}
+	pool := historyDatabase(t, c)
+	runHistory(t, c, pool, "--scope weight --from 2020-10-30 --to 2021-10-31", nil)
+	runHistory(t, c, pool, "--scope watch --from 2021-09-28 --to 2021-10-31", nil)
+	const args = "--scope weight --from 2021-10-29 --to 2021-10-29 --apply"
+	for _, want := range []string{`"changes":2`, `"changes":0`} {
+		if out := runHistory(t, c, pool, args, nil); !strings.Contains(out, want) || !strings.Contains(out, `"skipped":0`) {
+			t.Error(out)
+		}
+	}
+	checkHistoryRows(t, pool, 2, 1)
 }
 
 func runHistory(t *testing.T, c *client, pool *pgxpool.Pool, flags string, want error) string {

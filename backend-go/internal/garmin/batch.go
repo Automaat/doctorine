@@ -46,6 +46,15 @@ func localStart(target time.Time, zone *time.Location) time.Time {
 	if start.Format(time.DateOnly) < target.Format(time.DateOnly) {
 		_, start = start.ZoneBounds()
 	}
+	// Date may choose the second midnight when clocks go back. Try the
+	// previous offset and use it only if it was in effect at that instant.
+	if transition, _ := start.ZoneBounds(); !transition.IsZero() {
+		_, previous := transition.Add(-time.Nanosecond).Zone()
+		first := target.Add(-time.Duration(previous) * time.Second).In(zone)
+		if _, offset := first.Zone(); offset == previous && first.Before(start) {
+			return first
+		}
+	}
 	return start
 }
 
