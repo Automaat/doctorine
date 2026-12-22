@@ -288,7 +288,7 @@ body {
 }
 
 /* The sidebar and dashboard columns can leave less room than the viewport suggests. */
-@container (width < 32rem) {
+@container (width < 36rem) {
 	.table-cards :is(table, tbody, tr, td) {
 		display: block;
 	}

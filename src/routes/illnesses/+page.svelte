@@ -114,7 +114,7 @@
 									<div class="text-sm text-secondary">{illness.notes}</div>
 								{/if}
 							</td>
-							<td data-label="Status">{illness.status}</td>
+							<td data-label="Status" class="whitespace-nowrap">{illness.status}</td>
 							<td data-label="Diagnosed">{formatDate(illness.diagnosed_on)}</td>
 							<td data-label="Clinician">{illness.clinician ?? '-'}</td>
 						</tr>

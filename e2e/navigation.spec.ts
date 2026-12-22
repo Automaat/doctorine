@@ -104,6 +104,45 @@ for (const [path, title] of pages) {
 	});
 }
 
+async function checkTableLabels(page: Page) {
+	const table = page.locator('.table-cards');
+	async function checkWidth(width: number) {
+		await checkLayout(page, width, 'light');
+		await checkWords(table.locator('td'), width);
+		const overflow = await table.evaluate((el) => el.scrollWidth - el.clientWidth);
+		expect.soft(overflow, `Table overflow at ${width}px`).toBeLessThanOrEqual(1);
+	}
+	await checkWidth(550);
+	await checkWidth(600);
+	await checkWidth(610);
+	await checkWidth(640);
+	await checkWidth(800);
+	await checkWidth(860);
+	await checkWidth(900);
+}
+
+test('illness status stays readable with and without the sidebar', async ({ page }) => {
+	await page.goto('/illnesses');
+	await page.getByLabel('Title').fill('Synthetic thyroid monitoring');
+	await page.getByLabel('Status').selectOption('monitoring');
+	await page.getByLabel('Diagnosed on').fill('2026-03-10');
+	await page.getByLabel('Clinician').fill('Demo Endocrinology');
+	await page.getByLabel('Notes').fill('Synthetic record for testing reminders.');
+	await page.getByRole('button', { name: 'Add illness' }).click();
+	await expect(page.locator('td[data-label="Status"]').first()).toHaveText('monitoring');
+	await checkTableLabels(page);
+});
+
+test('reading actions stay readable with and without the sidebar', async ({ page }) => {
+	await page.goto('/blood-pressure');
+	await page.getByLabel(/Systolic/).fill('120.5');
+	await page.getByLabel(/Diastolic/).fill('80');
+	await page.getByRole('button', { name: 'Add reading' }).click();
+	await expect(page.getByText('Reading saved.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Delete' }).first()).toBeVisible();
+	await checkTableLabels(page);
+});
+
 test('supplement preview keeps the date label and day names readable', async ({ page }) => {
 	await page.goto('/supplements');
 	await page.getByRole('button', { name: 'Add supplement' }).click();

@@ -264,6 +264,7 @@
 										<Button type="button" disabled={pending} onclick={() => edit(row)}>Edit</Button>
 										<Button
 											type="button"
+											class="min-w-max"
 											disabled={pending || !!editing}
 											onclick={() => remove(row)}
 											tone="stop-quiet">Delete</Button
