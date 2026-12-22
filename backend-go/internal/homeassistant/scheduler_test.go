@@ -60,6 +60,17 @@ func TestLocalSchedule(t *testing.T) {
 	}
 }
 
+func TestRetryWallDeadline(t *testing.T) {
+	checked := time.Now()
+	due := checked.Round(0).Add(-time.Minute)
+	live := nextSync(due, &measurements.Report{State: "failed", CheckedAt: checked})
+	stored := nextSync(due, &measurements.Report{State: "failed", CheckedAt: checked.Round(0)})
+	// Equal would ignore a monotonic reading on the live deadline.
+	if live != stored || !stored.Equal(checked.Add(time.Hour)) {
+		t.Fatalf("retry must use wall time before and after restart: live=%v stored=%v", live, stored)
+	}
+}
+
 func TestWaitAcrossSuspend(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()

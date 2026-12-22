@@ -56,7 +56,8 @@ func nextSync(due time.Time, report *measurements.Report) time.Time {
 		return due
 	}
 	if report.State == "failed" && report.CheckedAt.Before(due.Add(time.Hour)) {
-		return report.CheckedAt.Add(time.Hour)
+		// Drop the live clock's monotonic reading so host sleep counts toward the retry.
+		return report.CheckedAt.Round(0).Add(time.Hour)
 	}
 	return due.AddDate(0, 0, 1)
 }
