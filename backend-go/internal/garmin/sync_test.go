@@ -25,18 +25,19 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 	ctx := t.Context()
 	recent := time.Now().In(synthetic(t).zone).AddDate(0, 0, -2)
 	older := recent.AddDate(0, 0, -14)
-	var mass atomic.Value
+	var mass, historicalMass atomic.Value
 	mass.Store("72500.2")
+	historicalMass.Store("null")
 	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
 		start, ok := strings.CutPrefix(r.URL.Path, "/weight-service/weight/all/")
 		if !ok {
 			t.Errorf("unexpected scope: %s", r.URL.Path)
 		}
-		fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d.0,"weight":%s,"bodyFat":19.2,"bodyWater":55,"bmi":23.1},
+		fmt.Fprintf(w, `[{"calendarDate":%q,"timestampGMT":%d.0,"weight":%s,"unit":null,"bodyFat":19.2,"bodyWater":55,"bmi":23.1},
 			{"calendarDate":%q,"timestampGMT":%d,"weight":1000,"bodyFat":20}`,
 			recent.Format(time.DateOnly), recent.UnixMilli(), mass.Load(), recent.Format(time.DateOnly), recent.UnixMilli()+1)
 		if from, _, _ := strings.Cut(start, "/"); from <= older.Format(time.DateOnly) {
-			fmt.Fprintf(w, `,{"calendarDate":%q,"timestampGMT":%d,"weight":72500.0}`, older.Format(time.DateOnly), older.UnixMilli())
+			fmt.Fprintf(w, `,{"calendarDate":%q,"timestampGMT":%d,"weight":%s}`, older.Format(time.DateOnly), older.UnixMilli(), historicalMass.Load())
 		}
 		fmt.Fprint(w, "]")
 	}))
@@ -50,8 +51,8 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 		Counts  map[string]int `json:"counts"`
 		Skipped int            `json:"skipped"`
 	}
-	if err := json.Unmarshal(preview.Bytes(), &summary); err != nil || summary.Skipped != 1 ||
-		!maps.Equal(summary.Counts, map[string]int{"weight": 2, "body_fat": 1, "body_water": 1, "bmi": 1}) {
+	if err := json.Unmarshal(preview.Bytes(), &summary); err != nil || summary.Skipped != 2 ||
+		!maps.Equal(summary.Counts, map[string]int{"weight": 1, "body_fat": 1, "body_water": 1, "bmi": 1}) {
 		t.Fatal(preview.String(), err)
 	}
 	checkRows := func(want int) {
@@ -62,35 +63,38 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 		}
 	}
 	checkRows(0)
-	run := func(connect bool, want int) {
+	run := func(connect bool, want, skipped int) {
 		t.Helper()
 		if !connect {
 			due(t, pool, c)
 		}
 		result, err := c.sync(ctx, pool, connect)
-		if err != nil || result.failure != nil || result.batch == nil || result.batch.skipped != 1 {
+		if err != nil || result.failure != nil || result.batch == nil || result.batch.skipped != skipped {
 			t.Fatal(result, err)
 		}
 		checkRows(want)
 	}
-	run(true, 5)
-	history, err := measurements.NewStore(pool).List(ctx, c.cfg.owner, older, older)
-	if err != nil || len(history) != 1 || history[0].Value != 72.5 || history[0].Unit != "kg" {
-		t.Fatal(history, err)
-	}
+	run(true, 4, 2)
 	first := checkWeightGroup(t, pool, c, recent, 72.5002)
+	historicalMass.Store("72500.0")
 	mass.Store("72.5002")
-	run(false, 5)
+	run(false, 4, 1)
 	mass.Store("72600")
-	run(false, 6)
+	run(false, 5, 1)
 	if updated := checkWeightGroup(t, pool, c, recent, 72.6); updated.SampleID != first.SampleID || updated.GroupID != first.GroupID {
 		t.Fatal("correction changed identity")
 	}
-	run(false, 6)
-	if err := disconnect(ctx, pool, c.cfg, false); err != nil {
-		t.Fatal(err)
+	run(false, 5, 1)
+	for range 2 {
+		if err := disconnect(ctx, pool, c.cfg, false); err != nil {
+			t.Fatal(err)
+		}
+		run(true, 6, 1)
+		history, err := measurements.NewStore(pool).List(ctx, c.cfg.owner, older, older)
+		if err != nil || len(history) != 1 || history[0].Value != 72.5 || history[0].Unit != "kg" {
+			t.Fatal(history, err)
+		}
 	}
-	run(true, 6)
 }
 
 func checkWeightGroup(t *testing.T, pool *pgxpool.Pool, c *client, day time.Time, kg float64) measurements.Sample {

@@ -184,7 +184,7 @@ func (r weighIn) kilograms() (float64, bool) {
 	}
 	for _, hint := range []json.RawMessage{r.Unit, r.WeightUnit} {
 		var declared string
-		if hint != nil && (json.Unmarshal(hint, &declared) != nil || declared != unit) {
+		if hint != nil && string(hint) != "null" && (json.Unmarshal(hint, &declared) != nil || declared != unit) {
 			return 0, false
 		}
 	}

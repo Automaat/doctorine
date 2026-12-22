@@ -88,8 +88,9 @@ Connecting an already enabled profile keeps its schedule. Do not use
   numbers up to 64 bytes long. It treats 10,000–250,000 as grams and
   10–250 as legacy kilograms, including both endpoints. These disjoint
   ranges are import limits. Values outside them, strings and conflicting or
-  unsupported `unit` or `weightUnit` fields skip the entire weigh-in. When
-  present, each unit must match the range exactly (`g` or `kg`).
+  unsupported `unit` or `weightUnit` fields skip the entire weigh-in. A null
+  unit counts as absent. Each supplied unit must match the range exactly
+  (`g` or `kg`).
   Only body mass is converted. For example, `72500.0` becomes 72.5 kg and
   `72500.2` becomes 72.5002 kg. Equivalent representations at the same
   instant do not create a revision.
