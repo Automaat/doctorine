@@ -72,12 +72,12 @@ func load(getenv func(string) string, local bool) (config, error) {
 
 // Command keeps credentials out of HTTP handlers, request logs and the database.
 func Command(ctx context.Context, args []string, getenv func(string) string, out io.Writer) error {
-	if len(args) != 1 {
+	if len(args) == 0 || (args[0] != "history" && len(args) != 1) {
 		return errConfig
 	}
 	action := args[0]
 	switch action {
-	case "preview", "connect", "run", "sync", "disconnect", "delete":
+	case "preview", "connect", "run", "sync", "disconnect", "delete", "history":
 	default:
 		return errConfig
 	}
@@ -91,6 +91,13 @@ func Command(ctx context.Context, args []string, getenv func(string) string, out
 	if action == "preview" {
 		return client.preview(ctx, output)
 	}
+	var plan historyPlan
+	if action == "history" {
+		plan, err = client.parseHistory(args[1:], time.Now())
+		if err != nil {
+			return err
+		}
+	}
 	dsn := getenv("DATABASE_URL")
 	if dsn == "" {
 		return errConfig
@@ -100,6 +107,9 @@ func Command(ctx context.Context, args []string, getenv func(string) string, out
 		return errStorage
 	}
 	defer pool.Close()
+	if action == "history" {
+		return client.history(ctx, pool, plan, output, 250*time.Millisecond)
+	}
 	if local {
 		err := disconnect(ctx, pool, cfg, action == "delete")
 		if err != nil && !errors.Is(err, errDisconnected) {

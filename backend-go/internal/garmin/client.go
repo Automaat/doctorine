@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -24,16 +25,18 @@ var (
 	errUnavailable = errors.New("temporarily unavailable Garmin service")
 	errLimited     = errors.New("rate limited by Garmin")
 	errUnsupported = errors.New("unsupported Garmin endpoint")
+	errNotFound    = fmt.Errorf("%w: not found", errUnsupported)
 	errDenied      = errors.New("access to Garmin endpoint denied")
 )
 
 type client struct {
-	cfg        config
-	http       *http.Client
-	token      string
-	renewAt    time.Time
-	retryAt    time.Time
-	generation string
+	cfg           config
+	http          *http.Client
+	token         string
+	renewAt       time.Time
+	retryAt       time.Time
+	generation    string
+	beforeRequest func(context.Context) error
 }
 
 func newClient(cfg config) *client {
@@ -44,6 +47,11 @@ func newClient(cfg config) *client {
 }
 
 func (c *client) request(ctx context.Context, method, path, auth string) ([]byte, error) {
+	if c.beforeRequest != nil {
+		if err := c.beforeRequest(ctx); err != nil {
+			return nil, err
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, origin+path, http.NoBody)
 	if err != nil {
 		return nil, errResponse
@@ -75,7 +83,12 @@ func (c *client) request(ctx context.Context, method, path, auth string) ([]byte
 	case http.StatusTooManyRequests:
 		c.retryAt = retryTime(resp.Header.Get("Retry-After"), time.Now())
 		return nil, errLimited
-	case http.StatusNotFound, http.StatusNotImplemented:
+	case http.StatusNotFound:
+		if path == tokenPath || path == profilePath {
+			return nil, errUnsupported
+		}
+		return nil, errNotFound
+	case http.StatusNotImplemented:
 		return nil, errUnsupported
 	case http.StatusBadRequest:
 		if path == tokenPath {

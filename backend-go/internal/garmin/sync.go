@@ -48,17 +48,33 @@ func (c *client) lock(ctx context.Context, tx pgx.Tx, connect bool) (connection,
 		if err != nil {
 			return state, err
 		}
+		c.generation = ""
 	}
+	return c.readConnection(ctx, tx, true)
+}
+
+type rowQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (c *client) readConnection(ctx context.Context, q rowQuerier, lock bool) (connection, error) {
+	var state connection
 	var generation string
-	err := tx.QueryRow(ctx, `SELECT enabled,backfill,next_sync,revision,generation FROM garmin_personal
-		WHERE owner_id=$1 AND profile=$2 AND account=$3 FOR UPDATE`, c.cfg.owner, c.cfg.source.Profile, account).
+	query := `SELECT enabled,backfill,next_sync,revision,generation FROM garmin_personal
+		WHERE owner_id=$1 AND profile=$2 AND account=$3`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	err := q.QueryRow(ctx, query, c.cfg.owner, c.cfg.source.Profile, opaque("account", c.cfg.name)).
 		Scan(&state.enabled, &state.backfill, &state.next, &state.revision, &generation)
 	// A sleeping worker cannot resume after disconnect and reconnect.
-	stale := !connect && c.generation != "" && c.generation != generation
+	stale := c.generation != "" && c.generation != generation
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!state.enabled || stale)) {
 		return state, errDisconnected
 	}
-	c.generation = generation
+	if err == nil {
+		c.generation = generation
+	}
 	return state, err
 }
 
