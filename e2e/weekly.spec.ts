@@ -126,7 +126,7 @@ test.describe('browser ahead of the device', () => {
 			['2026-03-28', 5000, 30],
 			[day, 600, 5]
 		] as const;
-		const rows = daily.flatMap(([date, steps, minutes]) => {
+		let rows = daily.flatMap(([date, steps, minutes]) => {
 			const reading = { ...scale, day: date, observed_at: date + 'T10:15:00Z' };
 			return [
 				{
@@ -169,6 +169,15 @@ test.describe('browser ahead of the device', () => {
 		await expect(record).toContainText('Steps · 600');
 		await record.getByText(/Sources and gaps/).click();
 		await expect(record).toContainText('Training · 5 min');
+
+		// Before the first session sync, the steps reading still marks this device day as open.
+		rows = rows.filter((row) => row.sample_id !== 'training-' + day);
+		await page.reload();
+		await expect(record).toContainText('Steps · 600');
+		await expect(record).not.toContainText('Training · 5 min');
+		await expect(card('Training')).toContainText('30 min · 1/5 days');
+		await expect(card('Training')).toContainText('Previous · 20 min · 1/5 days');
+		await expect(card('Training')).toContainText('Change +10 min · 1 paired');
 	});
 });
 

@@ -131,15 +131,30 @@ export function format(value: number | null, unit: string) {
 	);
 }
 
-function deviceDayInProgress(row: Reading, instant: number) {
-	if (!row.timezone) return false;
+function deviceDayInProgress(day: string, timezone: string, instant: number) {
 	try {
-		return row.day >= toCalendarDate(fromAbsolute(instant, row.timezone)).toString();
+		return day >= toCalendarDate(fromAbsolute(instant, timezone)).toString();
 	} catch (error) {
 		// Browser time zone data can lag the device. Keep the browser-day exclusion.
 		if (error instanceof RangeError) return false;
 		throw error;
 	}
+}
+
+function incompleteActivityDays(days: string[], daily: Reading[], today: string, instant: number) {
+	const activity = daily.flatMap(({ day, timezone, observed_at, metric, room_id }) =>
+		!room_id && timezone && (metric === 'steps' || metric === 'session')
+			? [{ day, timezone, at: Date.parse(observed_at ?? day) }]
+			: []
+	);
+	const latest = activity.sort((a, b) => b.at - a.at)[0];
+	return days.slice(7).filter((day) => {
+		if (day === today) return true;
+		const readings = activity.filter((row) => row.day === day);
+		// Before the first sync of a day, use the most recent activity zone.
+		if (!readings.length && latest) readings.push(latest);
+		return readings.some((row) => deviceDayInProgress(day, row.timezone, instant));
+	});
 }
 
 export function reviewSeries(
@@ -150,6 +165,7 @@ export function reviewSeries(
 	choices: Record<string, string>,
 	{ today, instant }: { today: string; instant: number }
 ) {
+	const incomplete = incompleteActivityDays(days, daily, today, instant);
 	return metrics
 		.map(([label, metric, definition, unit]) => {
 			const matches = (row: Reading) =>
@@ -185,13 +201,11 @@ export function reviewSeries(
 				return { day, rows, options, value, changed };
 			});
 			const cumulative = metric === 'steps' || metric === 'session';
-			const week = points.slice(7).map(({ day, rows, value }, i) => {
-				const incomplete =
-					cumulative && (day === today || rows.some((row) => deviceDayInProgress(row, instant)));
-				return { day, value, before: points[i].value, incomplete };
-			});
-			const excludedDays = week.filter((p) => p.incomplete).map((p) => p.day);
-			const included = week.filter((p) => !p.incomplete);
+			const excludedDays = cumulative ? incomplete : [];
+			const included = points
+				.slice(7)
+				.map(({ day, value }, i) => ({ day, value, before: points[i].value }))
+				.filter(({ day }) => !excludedDays.includes(day));
 			const periodDays = included.length;
 			const current = mean(included.map((p) => p.value));
 			const prior = mean(included.map((p) => p.before));

@@ -119,6 +119,34 @@ describe('review windows', () => {
 		expect(training.excludedDays).toEqual([today]);
 		expect(training.current).toEqual({ count: 1, value: 20 });
 	});
+	it('uses the latest activity zone for missing days without carrying over old travel zones', () => {
+		const steps = { ...weight, metric: 'steps', definition: 'daily_total', unit: 'count' };
+		const warsaw = { ...steps, day: days[12], observed_at: '2026-03-28T15:00:00Z' };
+		const travel = {
+			...steps,
+			day: days[6],
+			timezone: 'Pacific/Honolulu',
+			observed_at: '2026-03-22T21:00:00Z'
+		};
+		const summary = (at: string) =>
+			reviewSeries(
+				days,
+				[warsaw, travel],
+				[],
+				[],
+				{},
+				{
+					today: '2026-03-30',
+					instant: Date.parse(at)
+				}
+			).find((item) => item.metric === 'steps')!;
+		const open = summary('2026-03-29T11:00:00Z');
+		expect(open.excludedDays).toEqual([today]);
+		expect(open.prior.count).toBe(0);
+		const closed = summary('2026-03-30T06:00:00Z');
+		expect(closed.excludedDays).toEqual([]);
+		expect(closed.prior.count).toBe(1);
+	});
 	it('uses one selected current revision by source, profile and sample', () => {
 		const manual = { ...weight, observed_at: null, source_id: 'manual', priority: 0, value: 75 };
 		const other = { ...weight, profile: 'two', value: 76, revision: 2 };
