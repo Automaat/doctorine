@@ -1,0 +1,129 @@
+package homeassistant
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
+)
+
+type contextDay struct {
+	Owner      int           `json:"account_id"`
+	Day        string        `json:"day"`
+	SleepStart time.Time     `json:"sleep_start"`
+	SleepEnd   time.Time     `json:"sleep_end"`
+	Fallback   bool          `json:"fallback"`
+	Types      []contextType `json:"types"`
+}
+
+type contextType struct {
+	Purpose   string         `json:"purpose"`
+	Available bool           `json:"available"`
+	Granted   bool           `json:"granted"`
+	Revision  int            `json:"revision"`
+	Daily     bool           `json:"daily"`
+	State     string         `json:"state"`
+	CheckedAt *time.Time     `json:"checked_at"`
+	Day       contextSummary `json:"day"`
+	Sleep     contextSummary `json:"sleep"`
+}
+
+func (h handler) contextDay(r *http.Request, tx pgx.Tx, owner int) (any, error) {
+	ctx := r.Context()
+	result := contextDay{Owner: owner, Types: []contextType{}}
+	var tz, id string
+	var connected bool
+	err := tx.QueryRow(ctx, `SELECT timezone,config_id,connected FROM home_assistant WHERE owner_id=$1`, owner).Scan(&tz, &id, &connected)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	zone, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().In(zone)
+	result.Day = r.URL.Query().Get("day")
+	if result.Day == "" {
+		result.Day = now.Format(time.DateOnly)
+	}
+	day, err := time.Parse(time.DateOnly, result.Day)
+	if err != nil || day.Year() < 1 || result.Day > now.Format(time.DateOnly) {
+		return nil, errContextRequest
+	}
+	active := connected && owner == h.config.owner && id == h.config.id
+	result.Types, err = h.contextTypes(ctx, tx, owner, active)
+	if err != nil || len(result.Types) == 0 {
+		return result, err
+	}
+
+	readings, err := measurements.NewTxStore(tx).List(ctx, owner, day.AddDate(0, 0, -3), day.AddDate(0, 0, 2))
+	if err != nil {
+		return nil, err
+	}
+	night := summarize(day, day, zone, "", nil, readings)[0]
+	result.SleepStart, result.SleepEnd, result.Fallback = night.Start, night.End, night.Fallback
+	y, m, d := day.Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, zone)
+	end := time.Date(y, m, d+1, 0, 0, 0, 0, zone)
+	if now.Before(end) {
+		end = now
+	}
+	left, right := start, end
+	if night.Start.Before(left) {
+		left = night.Start
+	}
+	if night.End.After(right) {
+		right = night.End
+	}
+	for i := range result.Types {
+		t := &result.Types[i]
+		rows, err := tx.Query(ctx, `SELECT observed_at,coalesce(presence,''),value
+  FROM home_context_points WHERE owner_id=$1 AND purpose=$2 AND observed_at BETWEEN $3 AND $4 ORDER BY observed_at`,
+			owner, t.Purpose, left.Add(-maxGap), right.Add(maxGap))
+		if err != nil {
+			return nil, err
+		}
+		points, err := pgx.CollectRows(rows, pgx.RowToStructByPos[contextPoint])
+		if err != nil {
+			return nil, err
+		}
+		t.Day = summarizeContext(points, start, end)
+		t.Sleep = summarizeContext(points, night.Start, night.End)
+	}
+	return result, nil
+}
+
+func (h handler) contextTypes(ctx context.Context, tx pgx.Tx, owner int, active bool) ([]contextType, error) {
+	rows, err := tx.Query(ctx, `SELECT p.purpose,coalesce(c.granted,false),coalesce(c.revision,0),
+ s.purpose IS NOT NULL,coalesce(s.daily_revision=c.revision,false),coalesce(s.daily_mapping,''),coalesce(s.state,''),s.checked_at
+ FROM unnest(ARRAY['presence','temperature','humidity','light']) p(purpose)
+ LEFT JOIN source_consents c ON c.owner_id=$1 AND c.source=$2 AND c.purpose=p.purpose
+ LEFT JOIN home_context_sync s ON s.owner_id=$1 AND s.purpose=p.purpose`, owner, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	types := []contextType{}
+	for rows.Next() {
+		var t contextType
+		var saved, scheduled bool
+		var mapping string
+		if err := rows.Scan(&t.Purpose, &t.Granted, &t.Revision, &saved, &scheduled, &mapping, &t.State, &t.CheckedAt); err != nil {
+			return nil, err
+		}
+		entity := h.config.entities[t.Purpose]
+		t.Available = active && entity != ""
+		t.Daily = t.Available && t.Granted && scheduled && mapping == digest(entity)
+		if saved || t.Available {
+			types = append(types, t)
+		}
+	}
+	return types, rows.Err()
+}

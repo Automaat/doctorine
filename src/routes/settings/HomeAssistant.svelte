@@ -2,6 +2,7 @@
 	import { Button, FormError, Plate } from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
+	import HomeContext from './HomeContext.svelte';
 	import {
 		homeAssistant,
 		historyState,
@@ -112,8 +113,8 @@
 					{/if}
 					{#if connection.saved}
 						<p class="text-sm text-secondary">
-							Disconnecting keeps your history. Removal deletes all imported room readings and room
-							choices.
+							Disconnecting keeps history and stops daily context refresh. Removal deletes imported
+							room readings, room choices and optional context history.
 						</p>
 						{#if confirmDelete}
 							<Button
@@ -167,4 +168,9 @@
 			{/if}
 		</div></Plate
 	>
+{/if}
+{#if connection?.context}
+	{#key connection}
+		<HomeContext today={connection.today} timezone={connection.timezone} />
+	{/key}
 {/if}

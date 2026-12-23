@@ -342,6 +342,10 @@ duration within the window and is null without coverage. Peak also includes
 isolated valid points and is null without observations. Individual readings remain in the
 [measurement history](backend-go/internal/measurements/README.md).
 
+For separate, optional presence, temperature, humidity and illuminance
+summaries see [Home Assistant context](docs/journal.md#home-assistant-context).
+The room schedule never opts you into these sources.
+
 Run `go test -race -count=1 ./internal/homeassistant` in `backend-go` with
 `DOCTORINE_TEST_DATABASE_URL` pointing to disposable local PostgreSQL for
 the lifecycle tests. They use synthetic accounts and a loopback HA server.

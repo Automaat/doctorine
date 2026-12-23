@@ -15,6 +15,7 @@ import (
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
+	"github.com/Automaat/doctorine/backend-go/internal/journal"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
@@ -32,6 +33,7 @@ type status struct {
 	Today     string               `json:"today"`
 	Timezone  string               `json:"timezone"`
 	Health    *measurements.Report `json:"health"`
+	Context   bool                 `json:"context,omitempty"`
 }
 
 var (
@@ -52,6 +54,9 @@ func Register(r chi.Router, pool *pgxpool.Pool, c *Config) {
 	r.Post("/api/home-assistant/sync", h.serve(h.sync))
 	r.Post("/api/home-assistant/disconnect", h.serve(h.disconnect))
 	r.Delete("/api/home-assistant", h.serve(h.remove))
+	r.Get("/api/home-assistant/context", h.serve(h.contextDay))
+	r.Post("/api/home-assistant/context/sync", h.serve(h.contextAction(false)))
+	r.Post("/api/home-assistant/context/schedule", h.serve(h.contextAction(true)))
 }
 
 type action func(*http.Request, pgx.Tx, int) (any, error)
@@ -63,6 +68,7 @@ func lockBusy(err error) bool {
 
 func (h handler) serve(fn action) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
 		user, ok := auth.UserFrom(r.Context())
 		if !ok || user == nil {
 			httputil.WriteDetailError(w, http.StatusUnauthorized, "Not authenticated")
@@ -79,6 +85,10 @@ func (h handler) serve(fn action) http.HandlerFunc {
 			return err
 		})
 		switch {
+		case errors.Is(err, errContextRequest):
+			httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid context request")
+		case errors.Is(err, journal.ErrDenied):
+			httputil.WriteDetailError(w, http.StatusForbidden, "Consent required")
 		case errors.Is(err, errSelection):
 			httputil.WriteDetailError(w, http.StatusBadRequest, "Check the room and dates (1 to 31 days)")
 		case errors.Is(err, errDisconnected), errors.Is(err, pgx.ErrNoRows), lockBusy(err):
@@ -120,6 +130,12 @@ func (h handler) status(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 	s.Today = time.Now().In(loc).Format(time.DateOnly)
 	if !s.Saved {
 		return s, nil
+	}
+	s.Context = s.Available && len(h.config.entities) > 0
+	if !s.Context {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM home_context_sync WHERE owner_id=$1)", owner).Scan(&s.Context); err != nil {
+			return nil, err
+		}
 	}
 	err = tx.QueryRow(ctx, `SELECT room_id FROM home_assistant_rooms WHERE owner_id=$1 AND effective_on<=$2
   ORDER BY effective_on DESC LIMIT 1`, owner, s.Today).Scan(&s.Room)
@@ -220,6 +236,9 @@ func (h handler) refresh(ctx context.Context, tx pgx.Tx, clock func() time.Time)
 
 func (h handler) disconnect(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 	_, err := tx.Exec(r.Context(), "UPDATE home_assistant SET connected=false WHERE owner_id=$1", owner)
+	if err == nil {
+		_, err = tx.Exec(r.Context(), "UPDATE home_context_sync SET daily_revision=NULL,daily_mapping=NULL WHERE owner_id=$1", owner)
+	}
 	return nil, err
 }
 

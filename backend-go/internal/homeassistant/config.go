@@ -22,6 +22,7 @@ type Config struct {
 	zone        *time.Location
 	id          string
 	autoSync    bool
+	entities    map[string]string
 }
 
 var (
@@ -33,7 +34,8 @@ var (
 func LoadConfig(getenv func(string) string) (*Config, error) {
 	base, token := getenv("DOCTORINE_HA_URL"), getenv("DOCTORINE_HA_TOKEN")
 	raw, tz, id := getenv("DOCTORINE_HA_SENSORS"), getenv("DOCTORINE_HA_TIMEZONE"), getenv("DOCTORINE_HA_OWNER_ID")
-	if base == "" && token == "" && raw == "" && tz == "" && id == "" {
+	enabled := getenv("DOCTORINE_HA_CONTEXT_ENABLED") == "true"
+	if !enabled && base == "" && token == "" && raw == "" && tz == "" && id == "" {
 		return &Config{}, nil
 	}
 	u, err := url.Parse(base)
@@ -66,10 +68,17 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	if err != nil {
 		return nil, errConfig
 	}
-	return &Config{
+	cfg := &Config{
 		owner: owner, base: base, token: token, rooms: rooms, zone: loc,
 		id: digest(base, tz, string(mapping)), autoSync: getenv("DOCTORINE_HA_AUTO_SYNC") == "true",
-	}, nil
+	}
+	if enabled {
+		cfg.entities, err = contextEntities(getenv("DOCTORINE_HA_CONTEXT_ENTITIES"), seen)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return cfg, nil
 }
 
 func digest(fields ...string) string {

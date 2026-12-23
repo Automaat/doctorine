@@ -181,6 +181,7 @@ func run() int {
 			workers.Go(func() { cfg.JournalTelegram.Run(ctx, pool) })
 		}
 		workers.Go(func() { cfg.HomeAssistant.Run(ctx, pool, logger) })
+		workers.Go(func() { cfg.HomeAssistant.RunContext(ctx, pool, logger) })
 		if cfg.Telegram != nil {
 			workers.Go(func() { cfg.Telegram.Run(ctx, pool, logger) })
 		}
