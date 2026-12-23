@@ -16,14 +16,15 @@ import (
 )
 
 type ComparisonRequest struct {
-	AccountID    int    `json:"account_id"`
-	From         string `json:"from"`
-	To           string `json:"to"`
-	Question     string `json:"question"`
-	Lag          string `json:"lag,omitempty"`
-	Pattern      string `json:"pattern,omitempty"`
-	Private      bool   `json:"private,omitempty"`
-	TreatmentDay string `json:"treatment_day,omitempty"`
+	AccountID       int    `json:"account_id"`
+	From            string `json:"from"`
+	To              string `json:"to"`
+	Question        string `json:"question"`
+	Lag             string `json:"lag,omitempty"`
+	Pattern         string `json:"pattern,omitempty"`
+	Private         bool   `json:"private,omitempty"`
+	TreatmentDay    string `json:"treatment_day,omitempty"`
+	IncludePrevious bool   `json:"include_previous,omitempty"`
 }
 
 type ComparisonReport struct {
@@ -34,6 +35,7 @@ type ComparisonReport struct {
 	OffsetDays  []string           `json:"offset_days"`
 	ContextDays []string           `json:"context_days"`
 	Questions   []ComparisonResult `json:"questions"`
+	Previous    *ComparisonReport  `json:"previous,omitempty"`
 }
 
 type ComparisonQuestion struct {
@@ -124,7 +126,8 @@ func (r ComparisonRequest) bounds(owner int) (time.Time, time.Time, error) {
 	if owner < 1 || r.AccountID != owner || e1 != nil || e2 != nil || from.Year() < 2 || to.Year() > 9998 || to.Before(from) || to.After(from.AddDate(0, 0, 365)) ||
 		(!known && r.Lag != "") || !slices.Contains([]string{"", "all", "isolated", "run"}, r.Pattern) ||
 		(r.TreatmentDay != "" && (!r.Private || r.Question != "treatment" || !validDay(r.TreatmentDay) || r.TreatmentDay < r.From || r.TreatmentDay > r.To)) ||
-		(r.Private && r.Question == "all") {
+		(r.Private && r.Question == "all") ||
+		(r.IncludePrevious && (r.Question != "all" || r.Lag != "" || r.Pattern != "" && r.Pattern != "all")) {
 		return from, to, errComparison
 	}
 	return from, to, nil

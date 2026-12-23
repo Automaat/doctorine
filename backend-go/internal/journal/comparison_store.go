@@ -257,11 +257,21 @@ func (data *comparisonData) adapters(ctx context.Context, tx pgx.Tx, owner int, 
 	return nil
 }
 
+type comparisonSelection struct {
+	catalog []ComparisonQuestion
+	sources []comparisonSource
+	grants  map[Scope]bool
+}
+
 // ReadComparisons uses the authenticated owner and a single read-only snapshot.
 func ReadComparisons(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequest, adapters ...ComparisonAdapter) (ComparisonReport, error) {
 	from, to, err := r.bounds(owner)
 	if err != nil {
 		return ComparisonReport{}, err
+	}
+	priorFrom := from.Add(-to.Sub(from)).AddDate(0, 0, -1)
+	if r.IncludePrevious && priorFrom.Year() < 2 {
+		return ComparisonReport{}, errComparison
 	}
 	catalog, sources, err := selectQuestions(r.Question, r.Private, adapters)
 	if err != nil {
@@ -271,31 +281,62 @@ func ReadComparisons(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequ
 	if err != nil {
 		return ComparisonReport{}, err
 	}
-	enabled := grants[Scope{"doctorine", "journal"}]
-	sensitive := catalog[0].Outcome == "libido"
-	private := enabled && r.Private && (!sensitive || grants[Scope{"doctorine", "sensitive"}])
-	data := newComparisonData(from, to)
-	if enabled {
-		if err := data.readDays(ctx, tx, owner, from, to, private && sensitive, grants); err != nil {
+	selection := comparisonSelection{catalog: catalog, sources: sources, grants: grants}
+	current, err := selection.read(ctx, tx, owner, r, from, to)
+	if err != nil {
+		return ComparisonReport{}, err
+	}
+	if r.IncludePrevious {
+		previous, err := selection.read(ctx, tx, owner, r, priorFrom, from.AddDate(0, 0, -1))
+		if err != nil {
 			return ComparisonReport{}, err
+		}
+		current.attachPrevious(previous)
+	}
+	return current.report, nil
+}
+
+func (data *comparisonData) attachPrevious(previous *comparisonData) {
+	// Only annotate the boundary. Keep each period's matching and coverage independent.
+	last := previous.days[len(previous.days)-1]
+	first := data.days[0]
+	if last.offset != nil && first.offset != nil && *last.offset != *first.offset && !first.arms["clock"] {
+		data.report.OffsetDays = append([]string{first.date}, data.report.OffsetDays...)
+	}
+	data.report.Previous = &previous.report
+}
+
+func (s comparisonSelection) read(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequest, from, to time.Time) (*comparisonData, error) {
+	enabled := s.grants[Scope{"doctorine", "journal"}]
+	sensitive := s.catalog[0].Outcome == "libido"
+	private := enabled && r.Private && (!sensitive || s.grants[Scope{"doctorine", "sensitive"}])
+	data := newComparisonData(from, to)
+	data.report.Questions = []ComparisonResult{}
+	if enabled {
+		if err := data.readDays(ctx, tx, owner, from, to, private && sensitive, s.grants); err != nil {
+			return nil, err
 		}
 		if private && r.Question == "thyroid" {
 			if err := data.readThyroid(ctx, tx, owner); err != nil {
-				return ComparisonReport{}, err
+				return nil, err
 			}
 		}
 		if private && r.Question == "treatment" {
-			r.TreatmentDay, err = selectedDate(ctx, tx, owner, r.TreatmentDay)
+			date, err := selectedDate(ctx, tx, owner, r.TreatmentDay)
 			if err != nil {
-				return ComparisonReport{}, err
+				return nil, err
 			}
+			r.TreatmentDay = date
 		}
-		if err := data.adapters(ctx, tx, owner, from, to, sources); err != nil {
-			return ComparisonReport{}, err
+		if err := data.adapters(ctx, tx, owner, from, to, s.sources); err != nil {
+			return nil, err
 		}
 		data.summarize()
 	}
-	for _, q := range catalog {
+	for _, q := range s.catalog {
+		if r.IncludePrevious && (!enabled || q.Private) {
+			continue
+		}
 		result := questionResult(q, r)
 		switch {
 		case !enabled || (q.Private && !private):
@@ -315,5 +356,5 @@ func ReadComparisons(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequ
 		}
 		data.report.Questions = append(data.report.Questions, result)
 	}
-	return data.report, nil
+	return data, nil
 }
