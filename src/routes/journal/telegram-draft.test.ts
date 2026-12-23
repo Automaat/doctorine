@@ -1,0 +1,160 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { afterEach, expect, it, vi } from 'vitest';
+import { api, ApiError } from '$lib/apiClient';
+import Telegram from './Telegram.svelte';
+
+vi.mock('$lib/api', () => ({ resolveApiUrl: () => '' }));
+
+const path = '/api/journal/telegram';
+const schedule = {
+	morning: '08:00',
+	daytime: 1,
+	evening: '',
+	quiet_start: '22:00',
+	quiet_end: '07:00',
+	paused: false
+};
+const paired = { status: 'paired', revision: 3, timezone: 'UTC', shortcut: true, schedule };
+const draft = { ...schedule, morning: '09:15', paused: true };
+const refresh = 'Refresh connection and entries';
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const morning = () => screen.getByLabelText<HTMLInputElement>('Morning before 11:00');
+const pause = () => screen.getByLabelText<HTMLInputElement>('Pause interviews and quick shortcut');
+
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+async function edit() {
+	vi.spyOn(api, 'get').mockResolvedValue(paired);
+	vi.spyOn(api, 'post').mockRejectedValue(new Error('Unexpected request'));
+	const view = render(Telegram, { account: 7, disabled: false, refresh: vi.fn() });
+	await fireEvent.click(await screen.findByText(/Optional schedule/));
+	await fireEvent.input(morning(), { target: { value: draft.morning } });
+	await fireEvent.click(pause());
+	return view;
+}
+
+it.each([
+	['Send energy menu', 'menu', 3],
+	['Send persistent quick menu', 'quick', 4],
+	['Disable quick shortcut', 'hide', 4],
+	[refresh, undefined, 3]
+] as const)(
+	'keeps unsaved pause and time across %s until explicit save',
+	async (label, action, revision) => {
+		await edit();
+		const result = { ...paired, revision, shortcut: action !== 'hide' };
+		if (action) vi.mocked(api.post).mockResolvedValueOnce(result);
+		await click(label);
+		if (action) {
+			expect(api.post).toHaveBeenCalledExactlyOnceWith(path, {
+				account_id: 7,
+				action,
+				...(action === 'hide' ? { revision: 3 } : {})
+			});
+		} else {
+			expect(api.get).toHaveBeenCalledTimes(2);
+			expect(api.post).not.toHaveBeenCalled();
+		}
+		expect(morning().value).toBe(draft.morning);
+		expect(pause().checked).toBe(true);
+		expect(screen.getByText(/Optional schedule/).textContent).toContain('On');
+		vi.mocked(api.post).mockResolvedValueOnce({
+			...result,
+			revision: revision + 1,
+			schedule: draft
+		});
+		await click('Save schedule');
+		expect(api.post).toHaveBeenLastCalledWith(path, {
+			account_id: 7,
+			action: 'schedule',
+			revision,
+			schedule: draft
+		});
+		expect(screen.getByText(/Optional schedule/).textContent).toContain('Paused');
+	}
+);
+
+it.each([
+	[refresh, 4, schedule.morning],
+	['Send energy menu', 4, '10:00'],
+	['Send persistent quick menu', 5, schedule.morning],
+	['Send persistent quick menu', 4, '10:00']
+] as const)(
+	'loads the stored schedule after an unexpected change via %s (revision %i, morning %s)',
+	async (label, revision, time) => {
+		await edit();
+		const updated = { ...schedule, morning: time };
+		const result = { ...paired, schedule: updated, revision };
+		if (label === refresh) vi.mocked(api.get).mockResolvedValueOnce(result);
+		else vi.mocked(api.post).mockResolvedValueOnce(result);
+		await click(label);
+		expect(morning().value).toBe(time);
+		expect(pause().checked).toBe(false);
+		vi.mocked(api.post).mockResolvedValueOnce({ ...result, revision: revision + 1 });
+		await click('Save schedule');
+		expect(api.post).toHaveBeenLastCalledWith(path, {
+			account_id: 7,
+			action: 'schedule',
+			schedule: updated,
+			revision
+		});
+	}
+);
+
+it('retains a failed draft for retry and recovers from a revision conflict on refresh', async () => {
+	await edit();
+	vi.mocked(api.post)
+		.mockRejectedValueOnce(new Error('Offline'))
+		.mockRejectedValueOnce(new ApiError(409, 'Revision conflict'));
+	await click('Save schedule');
+	await click(refresh);
+	expect(morning().value).toBe(draft.morning);
+	expect(pause().checked).toBe(true);
+	await click('Save schedule');
+	expect(api.post).toHaveBeenNthCalledWith(2, path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 3,
+		schedule: draft
+	});
+	expect(screen.getByText(/Refresh to check/)).toBeTruthy();
+	vi.mocked(api.get).mockResolvedValueOnce({
+		...paired,
+		revision: 4,
+		schedule: { ...schedule, morning: '07:30' }
+	});
+	await click(refresh);
+	expect(morning().value).toBe('07:30');
+	expect(pause().checked).toBe(false);
+	expect(screen.queryByText(/Refresh to check/)).toBeNull();
+});
+
+it('clears the draft on disconnect, even if the same revision appears again', async () => {
+	await edit();
+	vi.mocked(api.post).mockResolvedValueOnce({ status: 'disconnected' });
+	await click('Disconnect Telegram');
+	expect(screen.queryByText(/Optional schedule/)).toBeNull();
+	await click(refresh);
+	expect(morning().value).toBe(schedule.morning);
+	expect(pause().checked).toBe(false);
+});
+
+it('clears edits on account change and ignores the previous account’s late response', async () => {
+	const { rerender } = await edit();
+	const late = Promise.withResolvers<typeof paired>();
+	vi.mocked(api.post).mockReturnValueOnce(late.promise);
+	await click('Send energy menu');
+	await rerender({ account: 8 });
+	await screen.findByText(/Optional schedule/);
+	expect(morning().value).toBe(schedule.morning);
+	expect(pause().checked).toBe(false);
+	late.resolve({ ...paired, revision: 4, schedule: draft });
+	await late.promise;
+	await tick();
+	expect(morning().value).toBe(schedule.morning);
+	expect(pause().checked).toBe(false);
+});
