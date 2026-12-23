@@ -86,6 +86,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			return nil
 		}
 		s.offset = u.ID + 1
+		s.lastUpdate = time.Now()
 		if b.valid(u.Callback, s, time.Now()) {
 			accepted, err := b.apply(ctx, tx, &s, u.Callback.Data)
 			if err != nil {

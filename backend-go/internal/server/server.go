@@ -55,6 +55,23 @@ type Deps struct {
 	Pool *pgxpool.Pool
 }
 
+// ResolveJournalOwner keeps an erased account's configuration from disabling
+// the API or assigning its bot to a different account on restart.
+func (cfg *Config) ResolveJournalOwner(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
+	if cfg.JournalTelegram == nil {
+		return nil
+	}
+	found, err := cfg.JournalTelegram.HasOwner(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if !found {
+		logger.Warn("journal Telegram disabled because the configured account is absent")
+		cfg.JournalTelegram = nil
+	}
+	return nil
+}
+
 // New builds the HTTP handler and a drain func that blocks until background work
 // (e.g. outbound webhooks) finishes or its context is done. Callers invoke drain
 // after the HTTP server has shut down.

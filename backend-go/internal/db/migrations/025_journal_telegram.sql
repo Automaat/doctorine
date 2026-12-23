@@ -7,6 +7,7 @@ CREATE TABLE journal_telegram (
     expires_at timestamptz NOT NULL,
     rated boolean NOT NULL,
     next_update bigint NOT NULL,
+    last_update_at timestamptz NOT NULL DEFAULT now(),
     pending_ack text NOT NULL DEFAULT '',
     ack_until timestamptz NOT NULL DEFAULT now(),
     retry_at timestamptz NOT NULL,

@@ -59,7 +59,10 @@ callback queries and skips other queued updates without reading message text.
 4. **Disconnect Telegram** cancels the link and outstanding buttons locally.
    Revoking Telegram consent also disconnects. Granting it again requires
    fresh pairing. Neither action deletes existing journal history or messages
-   already in Telegram. Use account erasure for Doctorine data.
+   already in Telegram. The account keeps its send and retry cooldowns.
+   Use account erasure for Doctorine data. If the configured account is
+   missing on restart, the API disables the journal bot and keeps the
+   remaining accounts available. Remove the obsolete configuration.
 
 | Backend variable                       | Required value                                                          |
 | -------------------------------------- | ----------------------------------------------------------------------- |
@@ -199,7 +202,8 @@ is forbidden.
 `GET /api/journal/telegram` returns only `status`, one of `unavailable`,
 `disconnected`, `pending`, `paired` or `conflict`. POST to the same route
 with the current `account_id` and `action` of `pair`, `menu` or `disconnect`.
-HTTP 429 indicates a cooldown and 503 a delivery or consumer failure.
+HTTP 429 indicates a cooldown or a previous poll finishing after disconnect.
+Wait briefly and retry. HTTP 503 indicates a delivery or consumer failure.
 Only the configured owner's authenticated session can perform these actions.
 
 Extend the single consumer in `internal/journal` for future scheduled buttons.

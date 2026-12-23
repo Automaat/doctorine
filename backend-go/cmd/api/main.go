@@ -171,8 +171,8 @@ func run() int {
 			return 2
 		}
 		deps.Pool = pool
-		if cfg.JournalTelegram != nil && !cfg.JournalTelegram.HasOwner(ctx, pool) {
-			logger.Error("journal Telegram owner unavailable")
+		if err := cfg.ResolveJournalOwner(ctx, pool, logger); err != nil {
+			logger.Error("journal Telegram owner lookup failed")
 			return 2
 		}
 		var workers sync.WaitGroup

@@ -92,7 +92,7 @@ func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error
  DO UPDATE SET granted=EXCLUDED.granted,revision=EXCLUDED.revision,updated_at=now()`,
 			owner, c.Source, c.Purpose, c.Granted, c.Revision)
 		if err == nil && c.Source == "telegram" && c.Purpose == "journal" && !c.Granted {
-			_, err = tx.Exec(ctx, "DELETE FROM journal_telegram WHERE owner_id=$1", owner)
+			return disconnectTelegram(ctx, tx, owner)
 		}
 		return err
 	})

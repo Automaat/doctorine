@@ -23,6 +23,7 @@ type telegramState struct {
 	expires           time.Time
 	rated             bool
 	offset            int64
+	lastUpdate        time.Time
 	ack               string
 	ackUntil          time.Time
 	retryAt, nextSend time.Time
@@ -32,9 +33,10 @@ func (s *telegramState) active(now time.Time) bool {
 	return (s.Status == "pending" || s.Status == "paired") && s.prompt != "" && now.Before(s.expires)
 }
 
-func (b *Telegram) HasOwner(ctx context.Context, pool *pgxpool.Pool) bool {
-	var id int
-	return pool.QueryRow(ctx, "SELECT id FROM users WHERE id=$1", b.owner).Scan(&id) == nil
+func (b *Telegram) HasOwner(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	var exists bool
+	err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM users WHERE id=$1)", b.owner).Scan(&exists)
+	return exists, err
 }
 
 type querier interface {
@@ -43,26 +45,40 @@ type querier interface {
 
 func (b *Telegram) state(ctx context.Context, q querier) (telegramState, error) {
 	var s telegramState
-	err := q.QueryRow(ctx, `SELECT status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until
- FROM journal_telegram WHERE owner_id=$1 AND binding=$2`, b.owner, b.binding[:]).Scan(
-		&s.Status, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil)
+	err := q.QueryRow(ctx, `SELECT status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at
+ FROM journal_telegram WHERE owner_id=$1 AND (binding=$2 OR (status='disconnected' AND length(binding)=0))`, b.owner, b.binding[:]).Scan(
+		&s.Status, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil, &s.lastUpdate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return telegramState{Status: "disconnected"}, nil
 	}
 	if s.Status == "pending" && !s.active(time.Now()) {
 		s.Status = "disconnected"
 	}
+	// After a quiet week Telegram can choose a lower ID. A high offset
+	// permanently confirms it, so reset before any probe or long poll.
+	if time.Since(s.lastUpdate) > 6*24*time.Hour {
+		s.offset = 0
+	}
 	return s, err
 }
 
 func (b *Telegram) persist(ctx context.Context, tx pgx.Tx, s telegramState) error {
 	_, err := tx.Exec(ctx, `INSERT INTO journal_telegram
- (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(owner_id) DO UPDATE SET
+ (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(owner_id) DO UPDATE SET
  binding=excluded.binding,status=excluded.status,prompt=excluded.prompt,message_id=excluded.message_id,
  expires_at=excluded.expires_at,rated=excluded.rated,next_update=excluded.next_update,
- retry_at=excluded.retry_at,next_send=excluded.next_send,pending_ack=excluded.pending_ack,ack_until=excluded.ack_until`,
-		b.owner, b.binding[:], s.Status, s.prompt, s.messageID, s.expires, s.rated, s.offset, s.retryAt, s.nextSend, s.ack, s.ackUntil)
+ retry_at=excluded.retry_at,next_send=excluded.next_send,pending_ack=excluded.pending_ack,ack_until=excluded.ack_until,
+ last_update_at=excluded.last_update_at`,
+		b.owner, b.binding[:], s.Status, s.prompt, s.messageID, s.expires, s.rated, s.offset, s.retryAt, s.nextSend, s.ack, s.ackUntil, s.lastUpdate)
+	return err
+}
+
+// Keep only the account's cooldowns. Re-pairing cannot shorten a provider backoff.
+func disconnectTelegram(ctx context.Context, tx pgx.Tx, owner int) error {
+	_, err := tx.Exec(ctx, `UPDATE journal_telegram SET status='disconnected',binding='',prompt='',message_id=0,
+ expires_at='epoch',rated=false,next_update=0,last_update_at='epoch',pending_ack='',ack_until='epoch'
+ WHERE owner_id=$1`, owner)
 	return err
 }
 
@@ -134,8 +150,7 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 		}
 		if action == "disconnect" {
 			s.Status = "disconnected"
-			_, err := tx.Exec(ctx, "DELETE FROM journal_telegram WHERE owner_id=$1", b.owner)
-			return err
+			return disconnectTelegram(ctx, tx, b.owner)
 		}
 		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
 			return err
@@ -155,11 +170,10 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 		probe := !s.active(time.Now())
 		if probe {
 			if err := b.consumerLock(ctx, tx); err != nil {
+				if errors.Is(err, ErrConflict) {
+					return &rateLimitError{}
+				}
 				return err
-			}
-			// Telegram can randomize the next update ID after a week without updates.
-			if time.Since(s.expires) > 6*24*time.Hour {
-				s.offset = 0
 			}
 		}
 		delivery = b.issue(ctx, &s, pair, probe)

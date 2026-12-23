@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -185,4 +186,52 @@ func TestJournalBoundaries(t *testing.T) {
 	if err != nil || !clean || read("bravo", day, 1)[0].Activity != "bravo-only" {
 		t.Fatal("incorrect erasure", err)
 	}
+}
+
+func TestTelegramOwnerErasureRestart(t *testing.T) {
+	pool := accountDB(t)
+	dir := t.TempDir()
+	seedAccounts(t, pool, dir)
+	settings := map[string]string{
+		"ENABLED": "true", "BOT_TOKEN": "71:synthetic", "CHAT_ID": "42", "USER_ID": "42", "OWNER_ID": "2", "TIMEZONE": "UTC",
+	}
+	restart := func(wantEnabled bool) http.Handler {
+		t.Helper()
+		bot, enabled, err := journal.LoadTelegram(func(key string) string { return settings[strings.TrimPrefix(key, "DOCTORINE_JOURNAL_TELEGRAM_")] })
+		if err != nil || !enabled {
+			t.Fatal("invalid configuration", err)
+		}
+		cfg := Config{UploadDir: dir, JournalTelegram: &bot}
+		if err := cfg.ResolveJournalOwner(t.Context(), pool, slog.Default()); err != nil || (cfg.JournalTelegram != nil) != wantEnabled {
+			t.Fatal("incorrect worker availability", err)
+		}
+		h, _ := New(cfg, slog.New(slog.DiscardHandler), Deps{Pool: pool})
+		return h
+	}
+	h := restart(true)
+	call := func(who, method, path, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+who)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d", path, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	const route = "/api/journal/telegram"
+	if !strings.Contains(call("bravo", "GET", route, "", 200), "disconnected") {
+		t.Fatal("configured owner unavailable")
+	}
+	call("bravo", "DELETE", "/api/account", `{"id":2,"confirm":"DELETE bravo"}`, 204)
+	h = restart(false)
+	call("alice", "GET", "/health", "", 200)
+	call("alice", "GET", "/api/auth/me", "", 200)
+	if !strings.Contains(call("alice", "GET", route, "", 200), "unavailable") {
+		t.Fatal("reassigned deleted owner's integration")
+	}
+	call("alice", "POST", route, `{"account_id":1,"action":"pair"}`, 403)
+	call("bravo", "GET", route, "", 401)
 }
