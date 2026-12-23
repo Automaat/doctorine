@@ -47,7 +47,11 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 	if before.ack != "" {
 		return b.acknowledge(ctx, pool)
 	}
-	if !before.active(time.Now()) {
+	if b.due(before, time.Now()).kind != "" {
+		_, err = b.action(ctx, pool, "scheduled")
+		return err
+	}
+	if !before.listening(time.Now()) {
 		return nil
 	}
 	var answer bool
@@ -72,7 +76,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 		s, err := b.state(ctx, tx)
-		if err != nil || s.prompt != before.prompt || !s.active(time.Now()) {
+		if err != nil || s.prompt != before.prompt || !s.listening(time.Now()) {
 			return err
 		}
 		if transportErr != nil {
@@ -114,7 +118,7 @@ func (b *Telegram) batch(ctx context.Context, tx pgx.Tx, before telegramState) (
 	for size := 20; ; size /= 2 {
 		s, err := b.state(ctx, tx)
 		if err != nil || s.prompt != before.prompt || s.offset != before.offset || s.ack != "" ||
-			!s.active(time.Now()) || time.Now().Before(s.retryAt) {
+			!s.listening(time.Now()) || time.Now().Before(s.retryAt) {
 			return nil, err
 		}
 		var granted bool
@@ -171,10 +175,19 @@ var callbackID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 func (b *Telegram) valid(c telegramCallback, s telegramState, now time.Time) bool {
 	m := c.Message
-	return s.active(now) && callbackID.MatchString(c.ID) && c.Inline == "" &&
-		c.From.ID == b.user && c.From.Bot != nil && !*c.From.Bot &&
-		b.matches(m.Chat) && b.sentByBot(m) && m.ID == s.messageID &&
-		m.Date > 0 && m.Date <= now.Unix()+5 && now.Sub(time.Unix(m.Date, 0)) < promptLifetime &&
+	if !callbackID.MatchString(c.ID) || c.Inline != "" || c.From.ID != b.user || c.From.Bot == nil || *c.From.Bot ||
+		!b.matches(m.Chat) || m.Date == nil || *m.Date < 0 || *m.Date > now.Unix()+5 {
+		return false
+	}
+	// Telegram can return only chat, message ID and date zero for an old
+	// shortcut. This form may request a new menu but never record an entry.
+	accessible := *m.Date > 0 && b.sentByBot(m)
+	if s.openRequest(c.Data) {
+		inaccessible := *m.Date == 0 && m.From == nil && m.Forward == nil && m.ForwardDate == 0 && !m.Automatic
+		return (accessible || inaccessible) && m.ID == s.progress.Shortcut.MessageID && !s.schedule.Paused && !s.schedule.quiet(now.In(b.zone)) &&
+			!s.active(now) && !now.Before(s.nextSend) && !now.Before(s.progress.OpenUntil)
+	}
+	return accessible && s.active(now) && m.ID == s.messageID && now.Sub(time.Unix(*m.Date, 0)) < promptLifetime &&
 		strings.HasPrefix(c.Data, s.prompt+":")
 }
 
@@ -191,6 +204,13 @@ func (b *Telegram) apply(ctx context.Context, tx pgx.Tx, s *telegramState, data 
 	}
 	if s.Status != "paired" {
 		return false, nil
+	}
+	if s.openRequest(data) {
+		s.progress.OpenUntil = time.Now().Add(promptLifetime)
+		return true, nil
+	}
+	if s.progress.Kind != "" && s.progress.Kind != "menu" {
+		return b.applyButtons(ctx, tx, s, action)
 	}
 	entry := Entry{Source: "telegram", ClientID: s.prompt, Revision: 1}
 	switch {

@@ -6,6 +6,7 @@
 	import Editor from './Editor.svelte';
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
+	import DeviceSummary from './DeviceSummary.svelte';
 	import { propose, localTime, minutes, kinds, scales, type Consent, type Entry } from './journal';
 	let { account }: { account: number } = $props();
 	let consents = $state<Consent[]>([]);
@@ -248,6 +249,9 @@
 		{:else if !events.length && !error}<p class="text-sm text-secondary">
 				No entries for this day.
 			</p>{/if}
+		{#if !busy && !history && events.some((e) => !e.withdrawn && e.scores?.morning_rest)}
+			{#key day}<DeviceSummary {day} />{/key}
+		{/if}
 		<ol class="space-y-3">
 			{#each events as e}
 				<li class="space-y-2 rounded-md border border-line bg-surface p-4 wrap-anywhere">

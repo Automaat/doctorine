@@ -18,6 +18,9 @@ const promptLifetime = 5 * time.Minute
 
 type telegramState struct {
 	Status            string `json:"status"`
+	schedule          schedule
+	revision          int64
+	progress          progress
 	bound             bool
 	prompt            string
 	messageID         int64
@@ -46,9 +49,9 @@ type querier interface {
 
 func (b *Telegram) state(ctx context.Context, q querier) (telegramState, error) {
 	var s telegramState
-	err := q.QueryRow(ctx, `SELECT status,binding=$2,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at
+	err := q.QueryRow(ctx, `SELECT status,binding=$2,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at,schedule,schedule_revision,progress
  FROM journal_telegram WHERE owner_id=$1 AND (binding=$2 OR (status='disconnected' AND length(binding)=0))`, b.owner, b.binding[:]).Scan(
-		&s.Status, &s.bound, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil, &s.lastUpdate)
+		&s.Status, &s.bound, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil, &s.lastUpdate, &s.schedule, &s.revision, &s.progress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return telegramState{Status: "disconnected"}, nil
 	}
@@ -65,20 +68,21 @@ func (b *Telegram) state(ctx context.Context, q querier) (telegramState, error) 
 
 func (b *Telegram) persist(ctx context.Context, tx pgx.Tx, s telegramState) error {
 	_, err := tx.Exec(ctx, `INSERT INTO journal_telegram
- (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(owner_id) DO UPDATE SET
+ (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at,schedule,schedule_revision,progress)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(owner_id) DO UPDATE SET
  binding=excluded.binding,status=excluded.status,prompt=excluded.prompt,message_id=excluded.message_id,
  expires_at=excluded.expires_at,rated=excluded.rated,next_update=excluded.next_update,
  retry_at=excluded.retry_at,next_send=excluded.next_send,pending_ack=excluded.pending_ack,ack_until=excluded.ack_until,
- last_update_at=excluded.last_update_at`,
-		b.owner, b.binding[:], s.Status, s.prompt, s.messageID, s.expires, s.rated, s.offset, s.retryAt, s.nextSend, s.ack, s.ackUntil, s.lastUpdate)
+ last_update_at=excluded.last_update_at,schedule=excluded.schedule,schedule_revision=excluded.schedule_revision,progress=excluded.progress`,
+		b.owner, b.binding[:], s.Status, s.prompt, s.messageID, s.expires, s.rated, s.offset, s.retryAt, s.nextSend, s.ack, s.ackUntil, s.lastUpdate, s.schedule, s.revision, s.progress)
 	return err
 }
 
 // Keep only the account's cooldowns. Re-pairing cannot shorten a provider backoff.
 func disconnectTelegram(ctx context.Context, tx pgx.Tx, owner int) error {
 	_, err := tx.Exec(ctx, `UPDATE journal_telegram SET status='disconnected',binding='',prompt='',message_id=0,
- expires_at='epoch',rated=false,next_update=0,last_update_at='epoch',pending_ack='',ack_until='epoch'
+ expires_at='epoch',rated=false,next_update=0,last_update_at='epoch',pending_ack='',ack_until='epoch',
+ schedule='{}',progress='{}',schedule_revision=schedule_revision+1
  WHERE owner_id=$1`, owner)
 	return err
 }
@@ -106,15 +110,21 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		state, err := h.bot.state(ctx, h.pool)
-		respond(w, state, err)
+		respond(w, h.bot.view(state), err)
 		return
 	}
-	var req struct {
-		AccountID int    `json:"account_id"`
-		Action    string `json:"action"`
-	}
-	if !decode(w, r, &req) || req.AccountID != owner || (req.Action != "pair" && req.Action != "menu" && req.Action != "disconnect") {
+	var req telegramRequest
+	if !decode(w, r, &req) || req.AccountID != owner || !req.valid() {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid Telegram action")
+		return
+	}
+	if req.Revision != nil {
+		var settings schedule
+		if req.Schedule != nil {
+			settings = *req.Schedule
+		}
+		state, err := h.bot.configure(ctx, h.pool, *req.Revision, settings, req.Action == "hide")
+		respond(w, h.bot.view(state), err)
 		return
 	}
 	state, err := h.bot.action(ctx, h.pool, req.Action)
@@ -125,7 +135,7 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errConsumer), errors.Is(err, errTransport):
 		httputil.WriteDetailError(w, http.StatusServiceUnavailable, "Telegram unavailable")
 	default:
-		respond(w, state, err)
+		respond(w, h.bot.view(state), err)
 	}
 }
 
@@ -198,19 +208,28 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 	}
 
 	pair := action == "pair"
+	plan := deliveryPlan{kind: action}
 	var s telegramState
 	err := b.withDelivery(ctx, pool, func(lock pgx.Tx) error {
 		var probe bool
 		err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
 			s = current
-			if (pair && s.Status != "disconnected") || (!pair && (action != "menu" || s.Status != "paired")) {
+			if action == "scheduled" {
+				plan = b.due(s, time.Now())
+				if plan.kind == "" {
+					return ErrConflict
+				}
+			} else if (pair && s.Status != "disconnected") || (!pair && ((action != "menu" && action != "quick") || s.Status != "paired")) {
+				return ErrConflict
+			}
+			if action == "quick" && s.schedule.Paused {
 				return ErrConflict
 			}
 			if time.Now().Before(s.nextSend) || time.Now().Before(s.retryAt) {
 				return &rateLimitError{}
 			}
-			probe = !s.active(time.Now())
-			if probe {
+			probe = !s.listening(time.Now())
+			if probe || action == "scheduled" {
 				if err := b.consumerLock(ctx, lock); err != nil {
 					if errors.Is(err, ErrConflict) {
 						return &rateLimitError{}
@@ -227,12 +246,12 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 		if err != nil {
 			return err
 		}
-		return b.issue(ctx, pool, &s, pair, probe)
+		return b.issue(ctx, pool, &s, plan, probe)
 	})
 	return s, err
 }
 
-func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramState, pair, probe bool) error {
+func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramState, plan deliveryPlan, probe bool) error {
 	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	steps := []func(context.Context) error{b.checkWebhook, b.checkChat}
@@ -246,7 +265,7 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 	var id int64
 	steps = append(steps, func(ctx context.Context) error {
 		var err error
-		id, err = b.send(ctx, pair, nonce)
+		id, err = b.send(ctx, plan, nonce)
 		return err
 	})
 
@@ -255,14 +274,19 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 	var delivery error
 	for i, step := range steps {
 		err := b.authorized(requestCtx, pool, func(tx pgx.Tx, current telegramState) error {
-			if !current.bound || current.Status != s.Status {
+			if !current.bound || current.Status != s.Status || current.revision != s.revision {
+				return ErrConflict
+			}
+			now := time.Now()
+			if plan.automatic() && b.due(current, now) != plan {
 				return ErrConflict
 			}
 			if time.Now().Before(current.retryAt) {
 				return &rateLimitError{}
 			}
 			if i == len(steps)-1 {
-				current.nextSend = time.Now().Add(10 * time.Second)
+				current.claim(plan, now)
+				current.nextSend = now.Add(10 * time.Second)
 				return b.persist(requestCtx, tx, current)
 			}
 			return nil
@@ -281,20 +305,13 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 		return delivery
 	}
 	err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
-		if !current.bound || current.Status != s.Status {
+		if !current.bound || current.Status != s.Status || current.revision != s.revision {
 			return ErrConflict
 		}
 		if delivery != nil {
 			current.failure(delivery)
 		} else {
-			if pair {
-				current.Status = "pending"
-			}
-			current.messageID = id
-			current.prompt = nonce
-			current.rated = false
-			current.expires = time.Now().Add(promptLifetime)
-			current.nextSend = time.Now().Add(10 * time.Second)
+			current.delivered(plan, nonce, id)
 		}
 		*s = current
 		return b.persist(ctx, tx, current)

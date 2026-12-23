@@ -157,8 +157,8 @@ func TestJournalBoundaries(t *testing.T) {
 		t.Fatal("private content in logs")
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO journal_telegram
- (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send)
- VALUES(1,'binding','paired','private-prompt',42,now(),false,9,now(),now())`); err != nil {
+ (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,schedule,progress)
+ VALUES(1,'binding','paired','private-prompt',42,now(),false,9,now(),now(),'{"morning":"08:15"}','{"shortcut":{"nonce":"private-nonce"}}')`); err != nil {
 		t.Fatal(err)
 	}
 	data := call("alice", "GET", "account/export", "", 200)
@@ -167,14 +167,14 @@ func TestJournalBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"source_consents.jsonl": "sensitive", "journal_entries.jsonl": "alice-only", "journal_telegram.jsonl": "paired"} {
+	for name, want := range map[string]string{"source_consents.jsonl": "sensitive", "journal_entries.jsonl": "alice-only", "journal_telegram.jsonl": "08:15"} {
 		file, err := z.Open(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		b, err := io.ReadAll(file)
 		file.Close()
-		if err != nil || !strings.Contains(string(b), want) {
+		if err != nil || !strings.Contains(string(b), want) || bytes.Contains(b, []byte("private-")) {
 			t.Fatal("missing", name)
 		}
 	}
