@@ -9,6 +9,7 @@ import (
 
 type activity struct {
 	identity
+	extendedActivity
 	ID         int64                    `json:"activityId"`
 	Owner      int64                    `json:"ownerId"`
 	Name       string                   `json:"ownerDisplayName"`
@@ -60,6 +61,9 @@ func (c *client) activities(ctx context.Context, b *batch) error {
 		}
 		group := recordID("activity", a.ID)
 		b.add(group, "session", "training_duration", "min", a.Seconds/60, start, &end)
+		if b.cfg.extendedEnabled {
+			a.queue(b, group, start, end, a.Seconds)
+		}
 		if b.cfg.contextEnabled {
 			a.addContext(b, group, start, end)
 		}

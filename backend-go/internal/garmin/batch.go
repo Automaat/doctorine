@@ -23,6 +23,7 @@ type batch struct {
 	samples        []measurements.Sample
 	contexts       []measurements.GarminContext
 	contextChanges int
+	extended       []func()
 	states         map[string]string
 	existing       map[string]measurements.Sample
 	skipped        int
@@ -182,6 +183,7 @@ func (c *client) collectEndpoints(ctx context.Context, b *batch, endpoints []end
 		}
 		start := len(b.samples)
 		contextStart := len(b.contexts)
+		extendedStart := len(b.extended)
 		err := e.fetch(ctx, b)
 		if err == nil {
 			continue
@@ -199,6 +201,7 @@ func (c *client) collectEndpoints(ctx context.Context, b *batch, endpoints []end
 		}
 		b.samples = b.samples[:start]
 		b.contexts = b.contexts[:contextStart]
+		b.extended = b.extended[:extendedStart]
 		for _, metric := range e.metrics {
 			b.states[metric] = state
 		}

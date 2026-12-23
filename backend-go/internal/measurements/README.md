@@ -73,6 +73,16 @@ same-day conflicts before assignment. A downgrade refuses duplicate dates.
 
 ### Garmin context
 
+Both measurement reading endpoints include an optional `activity_category`
+on Garmin `session` rows. The category comes from the owner's saved activity
+context only when source, profile, group, local day and both instants match.
+The field is absent for unknown categories and stale windows. For per-workout
+[extended metrics](../garmin/README.md#optional-stress-recovery-and-training),
+request the training metrics alongside `session`. Match their source, profile,
+group, day, interval and timezone within the authenticated account. Each
+metric has an independent revision. A day can have several workouts, even at
+the same time.
+
 `GET /api/measurements/garmin-context?from=2026-03-01&to=2026-03-31`
 returns an array for the authenticated owner, ordered by day, start,
 profile and group. Both dates are required and inclusive (1–31 days).

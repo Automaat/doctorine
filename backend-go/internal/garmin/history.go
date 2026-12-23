@@ -162,7 +162,7 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 	}
 	changes := b.changes(revision + 1)
 	total := len(changes)
-	if len(b.contexts) == 0 && (!plan.apply || total == 0) {
+	if !b.hasExtendedScope() && len(b.contexts) == 0 && (!plan.apply || total == 0) {
 		return total, c.checkHistory(ctx, pool, revision)
 	}
 	// Fetch without holding the scheduler lock. Never apply IDs or corrections
@@ -174,6 +174,13 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 		}
 		if state.revision != revision {
 			return errChanged
+		}
+		if b.hasExtendedScope() {
+			if err := b.applyExtended(ctx, tx); err != nil {
+				return err
+			}
+			changes = b.changes(revision + 1)
+			total = len(changes)
 		}
 		contexts, err := b.changedContexts(ctx, tx)
 		if err != nil {

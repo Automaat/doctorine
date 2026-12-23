@@ -1,7 +1,15 @@
 import { parseDate, type CalendarDate } from '@internationalized/date';
 import type { Reading } from '../weekly/review';
 
-export type Sample = Reading & { group_id?: string };
+export type Sample = Reading & { group_id?: string; activity_category?: string };
+
+export const training = [
+	['training_moving', 'moving_duration', 'min', 'Moving time'],
+	['training_elapsed', 'elapsed_duration', 'min', 'Elapsed time'],
+	['training_aerobic_effect', 'garmin_training_effect', 'score', 'Aerobic training effect'],
+	['training_anaerobic_effect', 'garmin_training_effect', 'score', 'Anaerobic training effect']
+] as const;
+export const sessionMetrics = ['session', ...training.map(([metric]) => metric)].join(',');
 
 export const composition = [
 	['body_fat', 'mass_fraction', 'percent', 'Body fat'],
@@ -25,9 +33,14 @@ export const series = [
 	['resting_heart_rate', 'daily_resting', 'bpm', 'Resting heart rate'],
 	['hrv', 'garmin_overnight_average', 'ms', 'HRV · Garmin overnight'],
 	['stress', 'garmin_daily_average', 'score', 'Average stress'],
+	['stress_max', 'garmin_daily_max', 'score', 'Maximum stress'],
+	['stress_time', 'daily_total', 'min', 'Time under stress'],
+	['stress_rest', 'daily_total', 'min', 'Rest time during stress monitoring'],
 	['body_battery', 'garmin_at_wake', 'score', 'Body Battery at wake'],
 	['body_battery_high', 'garmin_daily_max', 'score', 'Body Battery high'],
 	['body_battery_low', 'garmin_daily_min', 'score', 'Body Battery low'],
+	['body_battery_charged', 'daily_total', 'points', 'Body Battery charged'],
+	['body_battery_drained', 'daily_total', 'points', 'Body Battery drained'],
 	['sleep', 'total', 'min', 'Sleep duration'],
 	['sleep_score', 'garmin_overall', 'score', 'Sleep score'],
 	['sleep_awake', 'awake_duration', 'min', 'Time awake'],
@@ -75,10 +88,11 @@ function groupKey(row: Sample) {
 export function history(days: string[], selected: (typeof series)[number], rows: Sample[]) {
 	// Each response is scoped to one owner and already excludes superseded revisions.
 	const scale = selected[0] === 'weight';
+	const sessions = selected[0] === 'session';
 	const groups = new Map<string, Sample[]>();
 	const byDay = new Map<string, Sample[]>();
 	for (const row of rows) {
-		if (scale && row.group_id) {
+		if ((scale || sessions) && row.group_id) {
 			const key = groupKey(row);
 			const group = groups.get(key) ?? [];
 			group.push(row);
@@ -96,23 +110,31 @@ export function history(days: string[], selected: (typeof series)[number], rows:
 		return {
 			day,
 			entries: readings.map((row) => {
-				const group = row.group_id && scale ? groups.get(groupKey(row)) : undefined;
-				return { row, parts: group ? scaleParts(row, group) : null };
+				const group = row.group_id ? groups.get(groupKey(row)) : undefined;
+				if (sessions && row.source_id === 'garmin-personal' && group) {
+					return { row, parts: relatedParts(row, group, training) };
+				}
+				return { row, parts: scale && group ? relatedParts(row, group, composition) : null };
 			})
 		};
 	});
 }
 
-function scaleParts(weight: Sample, group: Sample[]) {
-	if (!weight.observed_at || group.filter((row) => row.metric === 'weight').length !== 1)
+function relatedParts(
+	parent: Sample,
+	group: Sample[],
+	fields: typeof training | typeof composition
+) {
+	if (!parent.observed_at || group.filter((row) => row.metric === parent.metric).length !== 1)
 		return null;
-	return composition.map((field) => {
+	return fields.map((field) => {
 		const parts = group.filter((row) => matches(row, field));
 		const [part] = parts;
 		return parts.length === 1 &&
-			part.day === weight.day &&
-			part.observed_at === weight.observed_at &&
-			part.timezone === weight.timezone
+			part.day === parent.day &&
+			part.observed_at === parent.observed_at &&
+			part.ended_at === parent.ended_at &&
+			part.timezone === parent.timezone
 			? part
 			: null;
 	});

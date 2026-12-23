@@ -41,7 +41,8 @@ type Sample struct {
 type Reading struct {
 	Source
 	Sample
-	Day string `json:"day"`
+	Day              string  `json:"day"`
+	ActivityCategory *string `json:"activity_category,omitempty"`
 }
 
 type Report struct {

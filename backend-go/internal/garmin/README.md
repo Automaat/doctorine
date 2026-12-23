@@ -23,17 +23,19 @@ Use the backend image's `api` binary in a separate worker process. Apply
 the normal backend migrations first. Supply these variables only to the
 worker using your private environment or secret manager.
 
-| Variable                          | Value                                                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `DOCTORINE_MODE`                  | Exactly `personal`. Commercial and unset modes disable all remote operations.                         |
-| `DOCTORINE_GARMIN_OWNER_ID`       | Existing Doctorine user ID. Check it against the intended account before connecting.                  |
-| `DOCTORINE_GARMIN_PROFILE_ID`     | Positive Garmin profile ID, such as the `userProfileId` of your daily summary.                        |
-| `DOCTORINE_GARMIN_DISPLAY_NAME`   | Exact `displayName` returned by your Garmin profile settings.                                         |
-| `DOCTORINE_GARMIN_TIMEZONE`       | Matching IANA `timeZone`, e.g. `Europe/Warsaw`.                                                       |
-| `DOCTORINE_GARMIN_SCOPES`         | Comma-separated subset of `daily,sleep,activities,hrv,weight`. Only these data endpoints are queried. |
-| `DOCTORINE_GARMIN_API_KEY`        | Personal API key from Garmin Connect Web. Keep it out of arguments, logs and source control.          |
-| `DOCTORINE_GARMIN_KEY_EXPIRES_AT` | Key expiry as an RFC 3339 instant with offset.                                                        |
-| `DATABASE_URL`                    | Doctorine PostgreSQL database. Only the standalone `garmin preview` works without it.                 |
+| Variable                            | Value                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `DOCTORINE_MODE`                    | Exactly `personal`. Commercial and unset modes disable all remote operations.                         |
+| `DOCTORINE_GARMIN_OWNER_ID`         | Existing Doctorine user ID. Check it against the intended account before connecting.                  |
+| `DOCTORINE_GARMIN_PROFILE_ID`       | Positive Garmin profile ID, such as the `userProfileId` of your daily summary.                        |
+| `DOCTORINE_GARMIN_DISPLAY_NAME`     | Exact `displayName` returned by your Garmin profile settings.                                         |
+| `DOCTORINE_GARMIN_TIMEZONE`         | Matching IANA `timeZone`, e.g. `Europe/Warsaw`.                                                       |
+| `DOCTORINE_GARMIN_SCOPES`           | Comma-separated subset of `daily,sleep,activities,hrv,weight`. Only these data endpoints are queried. |
+| `DOCTORINE_GARMIN_API_KEY`          | Personal API key from Garmin Connect Web. Keep it out of arguments, logs and source control.          |
+| `DOCTORINE_GARMIN_KEY_EXPIRES_AT`   | Key expiry as an RFC 3339 instant with offset.                                                        |
+| `DOCTORINE_GARMIN_CONTEXT_ENABLED`  | Worker only. Boolean, off by default. Enables candidate clocks for `sleep` or `activities`.           |
+| `DOCTORINE_GARMIN_EXTENDED_ENABLED` | Worker only. Boolean, off by default. Enables optional metrics for `daily` or `activities`.           |
+| `DATABASE_URL`                      | Required for every command except the database-free [preview cases](#preview-and-consent) below.      |
 
 1. `api garmin preview` verifies the profile and prints 30-day counts, skipped
    rows, metric states and a key expiry warning. It contacts Garmin without
@@ -58,6 +60,39 @@ worker using your private environment or secret manager.
    revisions, health and connection state. Both local operations need only the
    database, owner ID and profile ID. They wait for any active sync, invalidate
    pending retries and leave other sources alone.
+
+## Preview and consent
+
+`api garmin preview` verifies the configured Garmin profile and fetches the
+usual 30 days. It writes no readings, context or schedule. Both flags belong
+only on the personal worker. Omitted or `false` means off. The selected
+scopes determine which flags take effect.
+
+| Context flag | Extended flag | Configured scopes                | Preview database and consent check               |
+| ------------ | ------------- | -------------------------------- | ------------------------------------------------ |
+| Off          | Off           | Any                              | None                                             |
+| On           | Off           | Any                              | None                                             |
+| Either       | On            | Neither `daily` nor `activities` | None                                             |
+| Off          | On            | `daily` or `activities` or both  | `DATABASE_URL` and the extended grant check      |
+| On           | On            | `daily` or `activities` or both  | `DATABASE_URL` and the extended grant check only |
+
+When required, a missing `DATABASE_URL` stops preview before the fetch.
+After a successful fetch, the worker checks `garmin-personal/extended` for
+the configured owner in a transaction. A missing or revoked grant omits
+extended counts and metric states. A database error fails preview.
+
+Ordinary metric counts and states do not require either optional grant.
+With the context flag on and `sleep` or `activities` selected, preview also
+reports `contexts`, the count of candidate windows, even when zero. It never
+checks `garmin-personal/context` or prints window details, including when
+both flags are on and the extended grant is absent. Otherwise it omits
+`contexts`.
+
+History preview (without `--apply`) always requires the database and an
+enabled connection. Like history apply and scheduled sync, it checks the
+owner's context grant for candidate windows and the extended grant for
+enabled daily or activity metrics after fetching. Each grant controls only
+its own data. Weight-only history uses neither grant.
 
 ## Backfill history or recover missed weigh-ins
 
@@ -116,13 +151,10 @@ settings** (`garmin-personal/context`). No journal entry grant is needed. Set
 `DOCTORINE_GARMIN_CONTEXT_ENABLED=true` only on the personal worker and
 restart it. Omission or `false` keeps metric-only imports. The worker uses
 the configured `sleep` and `activities` scopes, profile checks and schedule.
-No new scope, endpoint request or reconnect is needed. Preview reports
-`contexts` as a count without printing times or activity details. Standalone
-preview has no database and only counts candidate windows. Scheduled sync
-and history check the owner's consent after fetching, within the transaction.
-Missing or revoked consent skips context and leaves metric imports running.
-Use
-`history --scope watch` with the usual inclusive dates for older records.
+No new scope, endpoint request or reconnect is needed. [Standalone preview](#preview-and-consent)
+counts candidate windows. History and scheduled sync exclude those windows
+when clock consent is absent or revoked, leaving metric imports running.
+Use `history --scope watch` with the usual inclusive dates for older records.
 History reports `context_changes` separately and includes it in `changes`.
 An unchanged replay reports zero changes.
 
@@ -158,6 +190,66 @@ delete removes the profile's context **and metrics**. Account erasure
 removes the owner's data. For a database rollback, first restore the
 previous API and worker versions. Downgrading migration 024 drops all
 stored Garmin context and leaves measurement tables intact.
+
+## Optional stress, recovery and training
+
+The existing imports already cover average daily and sleep stress, Body
+Battery at wake and daily extremes, resting heart rate, overnight HRV,
+sleep, daily activity and intensity, and session duration. Workout categories
+come from the separate [clock option](#optional-sleep-and-activity-clocks).
+The extension adds these fields from the Personal API
+[OpenAPI schema](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/).
+
+| Scope      | Field                     | Metric                      | Definition               | Unit   |
+| ---------- | ------------------------- | --------------------------- | ------------------------ | ------ |
+| daily      | `maxStressLevel`          | `stress_max`                | `garmin_daily_max`       | score  |
+| daily      | `stressDuration`          | `stress_time`               | `daily_total`            | min    |
+| daily      | `restStressDuration`      | `stress_rest`               | `daily_total`            | min    |
+| daily      | `bodyBatteryChargedValue` | `body_battery_charged`      | `daily_total`            | points |
+| daily      | `bodyBatteryDrainedValue` | `body_battery_drained`      | `daily_total`            | points |
+| activities | `movingDuration`          | `training_moving`           | `moving_duration`        | min    |
+| activities | `elapsedDuration`         | `training_elapsed`          | `elapsed_duration`       | min    |
+| activities | `aerobicTrainingEffect`   | `training_aerobic_effect`   | `garmin_training_effect` | score  |
+| activities | `anaerobicTrainingEffect` | `training_anaerobic_effect` | `garmin_training_effect` | score  |
+
+1. With migrations 023 and 024 applied, the owner grants **Garmin · Stress,
+   recovery and training** in **Journal → Consent settings**
+   (`garmin-personal/extended`). This needs no journal or clock grant.
+2. Set `DOCTORINE_GARMIN_EXTENDED_ENABLED=true` on the personal worker only
+   and restart it. The default is off. No new migration, scope, connection,
+   schedule or provider request is needed. The worker uses whichever of
+   `daily` and `activities` are already configured.
+3. Use `api garmin preview` for counts, `history --scope watch` for older
+   dates and the normal scheduler for ongoing imports. The
+   [preview rules](#preview-and-consent) explain when the worker needs
+   `DATABASE_URL` and which counts remain visible without consent.
+4. Open **Measurement history** for daily coverage or **Training sessions**
+   for each workout's type, durations and effort. The
+   [measurement API](../measurements/README.md#garmin-context) retains the
+   same source priority and group IDs. No route or free text is collected.
+
+Daily values require wellness data. Maximum stress uses 0–100. Stress and
+rest durations must fit the local day. Charge and drain are nonnegative
+daily totals, separate from the battery level. Durations use seconds divided
+by 60. Moving time cannot exceed session duration. Elapsed time covers at
+least the session duration and at most 31 days. The two
+[training effects](https://www8.garmin.com/manuals/webhelp/fenix5/EN-US/GUID-7275629E-743A-4658-A284-C84F42A66AE5.html)
+use 0–5. Recovery time and training readiness are unsupported by this
+import. No recovery score is inferred.
+
+Zero counts as a reading where valid. Missing, null, malformed and
+out-of-range fields leave gaps. An available endpoint with no valid value
+reports `missing`, while an unsupported endpoint reports `unsupported` in
+scheduled sync. Corrections reuse the sample ID. Missing fields on an
+unchanged workout retain earlier readings. A corrected interval or time
+zone retracts omitted workout fields during extended import. A missing
+workout leaves history intact.
+
+To roll back, revoke the grant or remove the flag and restart the worker.
+History remains readable and exports include `measurement_samples.jsonl`,
+`measurement_health.jsonl` and `source_consents.jsonl`. No schema downgrade
+is needed. Disconnect retains history. Garmin delete removes all readings
+for this connection. Account erasure removes the owner's data and consent.
 
 ## Data semantics
 

@@ -122,6 +122,9 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 		}
 		result.next = state.next
 		if len(b.states) > 0 {
+			if err := b.applyExtended(ctx, tx); err != nil {
+				return err
+			}
 			if err := store.Import(ctx, c.cfg.owner, c.cfg.source, b.changes(state.revision), b.reports(time.Now())); err != nil {
 				return err
 			}
@@ -142,6 +145,7 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 func (c *client) failed(b *batch, state *connection, err error) {
 	b.samples = nil
 	b.contexts = nil
+	b.extended = nil
 	state.next = time.Now().Add(15 * time.Minute)
 	if errors.Is(err, errLimited) {
 		state.next = c.retryAt

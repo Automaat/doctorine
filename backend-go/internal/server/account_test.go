@@ -95,7 +95,7 @@ func seedAccounts(t *testing.T, pool *pgxpool.Pool, dir string) {
 	}
 }
 
-func checkArchive(t *testing.T, data []byte, owner, other string) {
+func checkArchive(t *testing.T, data []byte, owner, other string) string {
 	t.Helper()
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -103,6 +103,7 @@ func checkArchive(t *testing.T, data []byte, owner, other string) {
 	}
 	found := false
 	foundContext := false
+	var samples string
 	for _, f := range z.File {
 		r, err := f.Open()
 		if err != nil {
@@ -122,6 +123,9 @@ func checkArchive(t *testing.T, data []byte, owner, other string) {
 		if f.Name == "garmin_context.jsonl" && strings.Contains(string(b), owner) && strings.Contains(string(b), "345") {
 			foundContext = true
 		}
+		if f.Name == "measurement_samples.jsonl" {
+			samples = string(b)
+		}
 	}
 	if !foundContext {
 		t.Fatal("missing Garmin context")
@@ -129,12 +133,20 @@ func checkArchive(t *testing.T, data []byte, owner, other string) {
 	if !found {
 		t.Fatal("missing original")
 	}
+	return samples
 }
 
 func TestAccountBoundaries(t *testing.T) {
 	pool := accountDB(t)
 	dir := t.TempDir()
 	seedAccounts(t, pool, dir)
+	if _, err := pool.Exec(t.Context(), `
+INSERT INTO measurement_samples(owner_id,source_id,profile,sample_id,revision,metric,definition,unit,value,
+     observed_at,timezone,local_day,quality,room_id,group_id)
+ SELECT id,'garmin-personal',username,'daily-stress_time',1,'stress_time','daily_total','min',0,
+     '2026-01-02T00:00Z','UTC','2026-01-02','reported','','daily' FROM users;`); err != nil {
+		t.Fatal(err)
+	}
 	handler, _ := New(Config{UploadDir: dir}, nil, Deps{Pool: pool})
 	call := func(who, method, path, body string, want int) string {
 		t.Helper()
@@ -197,7 +209,9 @@ func TestAccountBoundaries(t *testing.T) {
 	call("alice", "DELETE", "account", `{"id":2,"confirm":"DELETE bravo"}`, 400)
 	erase := `{"id":1,"confirm":"DELETE alice"}`
 	call(pat, "DELETE", "account", erase, 403)
-	checkArchive(t, []byte(call("alice", "GET", "account/export", "", 200)), "alice", "bravo")
+	if samples := checkArchive(t, []byte(call("alice", "GET", "account/export", "", 200)), "alice", "bravo"); !strings.Contains(samples, "stress_time") {
+		t.Fatal("missing extended Garmin readings")
+	}
 	call("alice", "DELETE", "account", erase, 204)
 	call("alice", "GET", "auth/me", "", 401)
 	call(pat, "GET", "overview", "", 401)
@@ -207,13 +221,15 @@ func TestAccountBoundaries(t *testing.T) {
 	if err := auth.NewStore(pool).UpsertAdmin(t.Context(), "alice", "test"); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"users", "sessions", "personal_access_tokens", "treatment_events", "telegram_preferences", "test_order_history", "measurement_sources", "garmin_context", "health_export_connections", "examination_results"} {
+	for _, table := range []string{"users", "sessions", "personal_access_tokens", "treatment_events", "telegram_preferences", "test_order_history", "measurement_sources", "measurement_samples", "garmin_context", "health_export_connections", "examination_results"} {
 		var n int
 		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 1 {
 			t.Fatal(table, n, err)
 		}
 	}
-	checkArchive(t, []byte(call("bravo", "GET", "account/export", "", 200)), "bravo", "alice")
+	if samples := checkArchive(t, []byte(call("bravo", "GET", "account/export", "", 200)), "bravo", "alice"); !strings.Contains(samples, "stress_time") {
+		t.Fatal("missing extended Garmin readings")
+	}
 	if got := call("bravo", "POST", "history/query", query, 200); !strings.Contains(got, `"document_id":2`) {
 		t.Fatal(got)
 	}

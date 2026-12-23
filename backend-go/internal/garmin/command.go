@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Automaat/doctorine/backend-go/internal/db"
@@ -19,15 +20,16 @@ import (
 var errConfig = errors.New("invalid or disabled Garmin personal configuration")
 
 type config struct {
-	owner          int
-	profile        int64
-	name           string
-	zone           *time.Location
-	key            string
-	expires        time.Time
-	source         measurements.Source
-	scopes         map[string]bool
-	contextEnabled bool
+	owner           int
+	profile         int64
+	name            string
+	zone            *time.Location
+	key             string
+	expires         time.Time
+	source          measurements.Source
+	scopes          map[string]bool
+	contextEnabled  bool
+	extendedEnabled bool
 }
 
 func load(getenv func(string) string, local bool) (config, error) {
@@ -53,6 +55,12 @@ func load(getenv func(string) string, local bool) (config, error) {
 			return cfg, errConfig
 		}
 	}
+	if flag := get("EXTENDED_ENABLED"); flag != "" {
+		cfg.extendedEnabled, e1 = strconv.ParseBool(flag)
+		if e1 != nil {
+			return cfg, errConfig
+		}
+	}
 	cfg.scopes = map[string]bool{}
 	for scope := range strings.SplitSeq(get("SCOPES"), ",") {
 		switch scope {
@@ -62,6 +70,7 @@ func load(getenv func(string) string, local bool) (config, error) {
 			return cfg, errConfig
 		}
 	}
+	cfg.extendedEnabled = cfg.extendedEnabled && (cfg.scopes["daily"] || cfg.scopes["activities"])
 	cfg.name = get("DISPLAY_NAME")
 	cfg.key = get("API_KEY")
 	zone := get("TIMEZONE")
@@ -95,8 +104,8 @@ func Command(ctx context.Context, args []string, getenv func(string) string, out
 	}
 	client := newClient(cfg)
 	output := json.NewEncoder(out)
-	if action == "preview" {
-		return client.preview(ctx, output)
+	if action == "preview" && !cfg.extendedEnabled {
+		return client.preview(ctx, nil, output)
 	}
 	var plan historyPlan
 	if action == "history" {
@@ -114,6 +123,9 @@ func Command(ctx context.Context, args []string, getenv func(string) string, out
 		return errStorage
 	}
 	defer pool.Close()
+	if action == "preview" {
+		return client.preview(ctx, pool, output)
+	}
 	if action == "history" {
 		return client.history(ctx, pool, plan, output, 250*time.Millisecond)
 	}
@@ -157,12 +169,19 @@ func (c *client) run(ctx context.Context, pool *pgxpool.Pool, action string, out
 	}
 }
 
-func (c *client) preview(ctx context.Context, output *json.Encoder) error {
+func (c *client) preview(ctx context.Context, pool *pgxpool.Pool, output *json.Encoder) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	b := newBatch(c.cfg, time.Now(), 30, nil)
 	if err := c.collect(ctx, b); err != nil {
 		return err
+	}
+	if c.cfg.extendedEnabled {
+		if pool == nil || pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			return b.applyExtended(ctx, tx)
+		}) != nil {
+			return errStorage
+		}
 	}
 	summary := b.summary()
 	summary["key_expiring"] = time.Until(c.cfg.expires) <= 7*24*time.Hour

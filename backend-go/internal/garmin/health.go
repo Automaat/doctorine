@@ -31,6 +31,7 @@ func (id identity) conflicts(profile int64) bool {
 type dailySummary struct {
 	identity
 	dailyMetrics
+	extendedDaily
 	Date     string           `json:"calendarDate"`
 	Wellness *bool            `json:"includesWellnessData"`
 	Activity watchField[bool] `json:"includesActivityData"`
@@ -79,6 +80,9 @@ func (c *client) daily(ctx context.Context, b *batch) error {
 			b.add(group, "body_battery", "garmin_at_wake", "score", float64(*r.Battery), at, nil)
 		}
 		r.addWellness(b, group, at)
+		if b.cfg.extendedEnabled {
+			r.queue(b, group, at)
+		}
 	}
 	return nil
 }

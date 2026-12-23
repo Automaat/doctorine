@@ -74,10 +74,10 @@ var sleepMetricNames = []string{
 	"sleep_heart_rate", "sleep_respiration", "sleep_stress",
 }
 
-// Missing fields survive a partial replay only while their sleep window still matches.
-func (b *batch) reconcileSleep(group string, start, end time.Time, current []measurements.Sample) {
+// Missing fields survive a partial replay only while their window still matches.
+func (b *batch) reconcileWindow(group string, start, end time.Time, metrics []string, current []measurements.Sample) {
 	start, end = start.Truncate(time.Microsecond), end.Truncate(time.Microsecond)
-	for _, metric := range sleepMetricNames {
+	for _, metric := range metrics {
 		previous, found := b.existing[group+"-"+metric]
 		if !found || slices.ContainsFunc(current, func(s measurements.Sample) bool { return s.Metric == metric }) {
 			continue
@@ -133,7 +133,7 @@ func (r night) addSleep(b *batch, start, end time.Time) {
 	}
 	// With no usable measurements, require explicit confirmation before hiding prior readings.
 	if len(b.samples) > before || (r.Confirmed.value != nil && *r.Confirmed.value) {
-		b.reconcileSleep(group, start, end, b.samples[before:])
+		b.reconcileWindow(group, start, end, sleepMetricNames, b.samples[before:])
 		if b.cfg.contextEnabled {
 			b.addContext(group, "sleep", "", start, end, r.StartLocal, r.EndLocal)
 		}
