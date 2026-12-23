@@ -80,6 +80,8 @@ journal entries overlapping the range or supplying a recovery marker) and
   Missing, unknown or mismatched clocks keep the source date, as do daily
   summaries. See `original_day` and `alignment` on each reading. Preferred
   sources are selected per aligned date, metric, definition and unit.
+  For overlapping sleep intervals with the same definition and unit, the
+  preferred source wins before date filtering, even across a clock change.
   Separate HRV definitions and activities remain distinct.
 
 ## Optional aggregate adapter

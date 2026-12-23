@@ -59,11 +59,23 @@ func (t *Timeline) align(clocks []measurements.GarminContext, samples []measurem
 			d.ClockStatus = "stale"
 		}
 	}
-	// Choose the preferred profile per comparable series after realignment.
+	// Select duplicate intervals before clipping to the requested days. A preferred
+	// sleep can move outside the range while its secondary copy stays inside.
 	slices.SortStableFunc(samples, func(a, b measurements.Reading) int {
 		return cmp.Or(cmp.Compare(a.Priority, b.Priority), cmp.Compare(a.SourceID, b.SourceID), cmp.Compare(a.Profile, b.Profile))
 	})
+	var sleeps []measurements.Reading
 	for _, r := range samples {
+		if r.Metric == "sleep" && r.ObservedAt != nil && r.EndedAt != nil {
+			if slices.ContainsFunc(sleeps, func(other measurements.Reading) bool {
+				return other.ObservedAt != nil && other.EndedAt != nil && other.Source != r.Source &&
+					other.Definition == r.Definition && other.Unit == r.Unit &&
+					other.ObservedAt.Before(*r.EndedAt) && r.ObservedAt.Before(*other.EndedAt)
+			}) {
+				continue
+			}
+			sleeps = append(sleeps, r)
+		}
 		c, found := byGroup[clockKey{r.SourceID, r.Profile, r.GroupID}]
 		day, alignment := r.Day, "source"
 		if found && (r.Metric == "sleep" && c.Kind == "sleep" || r.Metric == "session" && c.Kind == "activity") {

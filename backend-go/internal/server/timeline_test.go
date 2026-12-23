@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -153,16 +154,52 @@ func TestTimelineDeviceDay(t *testing.T) {
 		{SampleID: "sleep", Revision: 1, GroupID: "group", Metric: "sleep", Definition: "total", Unit: "min", Value: 404, Quality: "measured", ObservedAt: &start, EndedAt: &end, Timezone: "UTC"},
 		{SampleID: "hrv", Revision: 1, Metric: "hrv", Definition: "garmin_overnight_average", Unit: "ms", Value: 45, Quality: "measured", ObservedAt: &end, Timezone: "UTC"},
 	}
-	if err := measurements.NewStore(pool).Import(ctx, 1, source, samples, nil); err != nil {
+	store := measurements.NewStore(pool)
+	if err := store.Import(ctx, 1, source, samples, nil); err != nil {
 		t.Fatal(err)
 	}
-	const path = "journal/timeline?from=2026-01-01&to=2026-01-02"
+	phone := measurements.Source{SourceID: "health-auto-export", Profile: "phone", Priority: 20}
+	nextStart, nextEnd := start.AddDate(0, 0, 1), end.AddDate(0, 0, 1)
+	next := samples[0]
+	next.SampleID, next.GroupID, next.Value = "next", "next", 380
+	next.ObservedAt, next.EndedAt = &nextStart, &nextEnd
+	if err := store.Import(ctx, 1, phone, []measurements.Sample{samples[0], next}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() []measurements.Reading {
+		t.Helper()
+		rows, err := store.List(ctx, 1, start, nextEnd)
+		if err != nil || len(rows) != 4 {
+			t.Fatal("expected original samples", err)
+		}
+		return rows
+	}
+	before := stored()
+	const path = "journal/timeline?from=2026-01-01&to=2026-01-03"
 	var timeline journal.Timeline
 	if err := json.Unmarshal(call("alice", "GET", path, "", 200), &timeline); err != nil {
 		t.Fatal(err)
 	}
-	if len(timeline.Days) != 2 {
+	if len(timeline.Days) != 3 {
 		t.Fatal("missing days")
+	}
+	for i, day := range timeline.Days {
+		var single journal.Timeline
+		url := "journal/timeline?from=" + day.Day + "&to=" + day.Day
+		if err := json.Unmarshal(call("alice", "GET", url, "", 200), &single); err != nil ||
+			len(single.Days) != 1 || !reflect.DeepEqual(single.Days[0], day) {
+			t.Fatalf("single-day response differs on %s: %v", day.Day, err)
+		}
+		covered := slices.ContainsFunc(day.Readings, func(r journal.TimelineReading) bool { return r.Metric == "sleep" })
+		if covered != (i != 1) {
+			t.Fatalf("unexpected sleep coverage on %s", day.Day)
+		}
+	}
+	if third := timeline.Days[2]; len(third.Readings) != 1 || third.Readings[0].Source != phone || third.Readings[0].Value != 380 {
+		t.Fatal("lost independent neighboring night")
+	}
+	if !reflect.DeepEqual(before, stored()) {
+		t.Fatal("timeline changed stored readings")
 	}
 	first, second := timeline.Days[0], timeline.Days[1]
 	if len(first.Clocks) != 1 || first.Clocks[0].Profile != "alice" || *first.Clocks[0].StartOffset != 345 || *first.Clocks[0].EndOffset != -420 ||

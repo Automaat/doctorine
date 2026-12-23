@@ -67,6 +67,44 @@ func TestTimelineOpenAndReversedDates(t *testing.T) {
 	}
 }
 
+func TestTimelineRealignedSleepPriority(t *testing.T) {
+	start := time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC)
+	end := start.Add(8 * time.Hour)
+	offset := 540
+	clock := measurements.GarminContext{
+		SourceID: "garmin-personal", Profile: "a", GroupID: "sleep", Kind: "sleep", Day: "2026-03-05",
+		StartedAt: start, EndedAt: end, EndOffset: &offset, EndProvenance: "device",
+	}
+	watch := measurements.Reading{
+		Source: measurements.Source{SourceID: clock.SourceID, Profile: clock.Profile, Priority: 10},
+		Sample: measurements.Sample{
+			Metric: "sleep", Definition: "total", Unit: "min", Value: 400,
+			GroupID: clock.GroupID, ObservedAt: &start, EndedAt: &end,
+		},
+		Day: clock.Day,
+	}
+	phone := watch
+	phone.Source = measurements.Source{SourceID: "health-auto-export", Profile: "b", Priority: 20}
+	for _, days := range [][]TimelineDay{
+		{{Day: clock.Day}}, {{Day: clock.Day}, {Day: "2026-03-06"}},
+	} {
+		result := Timeline{Days: days}
+		result.align([]measurements.GarminContext{clock}, []measurements.Reading{phone, watch})
+		if len(days[0].Readings) != 0 {
+			t.Fatal("secondary copy counted on vacated profile date")
+		}
+		if len(days) == 2 && (len(days[1].Readings) != 1 || days[1].Readings[0].Source != watch.Source) {
+			t.Fatal("missing preferred reading on device wake date")
+		}
+	}
+	phone.Definition = "other"
+	result := Timeline{Days: []TimelineDay{{Day: clock.Day}}}
+	result.align([]measurements.GarminContext{clock}, []measurements.Reading{phone, watch})
+	if len(result.Days[0].Readings) != 1 {
+		t.Fatal("suppressed a distinct series")
+	}
+}
+
 func TestTimelineClockProvenance(t *testing.T) {
 	const day = "2026-02-02"
 	start := time.Date(2026, 2, 1, 23, 30, 0, 0, time.UTC)
