@@ -75,6 +75,28 @@ func TestPressureSyncReplayAndPriority(t *testing.T) {
 	}
 }
 
+func TestPressureSyncConflictRecovery(t *testing.T) {
+	f := newSyncFixture(t)
+	f.call(t, "alice", "POST", "consents", pressureConsent, 200)
+	token := f.enroll(t, pressureGrant)
+	next := strings.Replace(reading, readingID, strings.Repeat("a", 64), 1)
+	correction := strings.Replace(reading, `"revision":1`, `"revision":2`, 1)
+	f.call(t, token, "POST", "sync/v1", pressureBatch(0, next, correction), 409)
+	f.verifyCommitted(t, 0, 0, 0)
+	f.pressureHistory(t, "alice", 0, 0)
+	f.call(t, token, "POST", "sync/v1", pressureBatch(0, reading), 200)
+	skipped := strings.Replace(reading, `"revision":1`, `"revision":3`, 1)
+	f.call(t, token, "POST", "sync/v1", pressureBatch(1, skipped), 409)
+	f.verifyCommitted(t, 1, 0, 0)
+	f.call(t, token, "POST", "sync/v1", pressureBatch(1, correction), 200)
+	f.call(t, "alice", "POST", "sync/clients/revoke", `{"account_id":1,"id":1}`, 200)
+	replacement := f.enroll(t, pressureGrant)
+	f.call(t, replacement, "POST", "sync/v1", pressureBatch(0, next, correction), 409)
+	f.pressureHistory(t, "alice", 1, 1)
+	f.call(t, replacement, "POST", "sync/v1", pressureBatch(0, next), 200)
+	f.pressureHistory(t, "alice", 2, 2)
+}
+
 func TestPressureSyncPermissionsAndAtomicity(t *testing.T) {
 	f := newSyncFixture(t)
 	f.consent(t)

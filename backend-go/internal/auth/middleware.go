@@ -12,8 +12,10 @@ import (
 
 const CookieName = "doctorine_token"
 
-type userKey struct{}
-type sessionKey struct{}
+type (
+	userKey    struct{}
+	sessionKey struct{}
+)
 
 // IsSession distinguishes interactive reads from personal token access.
 func IsSession(ctx context.Context) bool {

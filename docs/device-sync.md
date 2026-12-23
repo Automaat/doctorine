@@ -169,6 +169,14 @@ go run ./cmd/pressure-import -account 1 -cursor 0 \
    Keep the exact file until acknowledgment. Use the returned cursor next time.
    Stop and reconcile on a conflict. The converter does no background sync.
 
+The converter cannot see server history. Before uploading a cumulative
+export after re-pairing, compare the converted `monitor_id` and `reading_id`
+with `profile` and `group_id` in the owner's `GET /api/blood-pressure` history
+for the relevant dates. Check the account export for withdrawn or moved
+readings. Exclude panels previously uploaded by another client from the
+NDJSON input. Reconvert only new panels, keeping the same monitor ID.
+Correct earlier panels through the owner session.
+
 ### Supported panel
 
 - Each line must be shorter than 64 KiB, with `resourceType` equal to
@@ -178,8 +186,14 @@ go run ./cmd/pressure-import -account 1 -cursor 0 \
   `device.reference`. The converter cannot verify who owns the file.
 - Use status `final`, `amended` or `corrected`. Use a positive decimal
   `meta.versionId` starting at `"1"` and increasing by one per correction.
-  An absent version means revision 1. Split successive versions into
+  An absent version means revision 1. Upload each version in order in
   separate batches. Keep at most 100 distinct readings per batch.
+  A first export already at version 2 requires version 1 on the server.
+  A missing initial or intermediate revision returns 409 and rolls back
+  the entire batch without advancing the cursor. Set the affected panel
+  aside, reconvert unaffected panels at the same cursor and upload them.
+  Import the missing versions in order if available. If unavailable, leave
+  the panel out. Never renumber a version or assign a new observation ID.
 - Use one `http://loinc.org` coding per concept. The panel code is
   `85354-9`. Include exactly one systolic component `8480-6` and one
   diastolic component `8462-4`. The only optional component is pulse
@@ -217,6 +231,12 @@ values and inclusion status. Each local day uses one source for the period
 summary. Manual readings take priority, followed by Withings, Health Auto
 Export and then FHIR monitors in ascending ID order. Other readings remain
 visible. Synced pressure is visible only in an owner session.
+
+Priority applies per source-local day. Two independent IDs with matching
+values and instants can both count if their offsets place them on different
+days. Matching values and times alone cannot confirm shared identity.
+If you entered a monitor reading manually, leave it out of the input or
+withdraw the imported copy after confirming it represents the same reading.
 
 The original client can resend the same current revision or replace the
 whole group at the next revision. Omit pulse to remove it. A different

@@ -18,6 +18,7 @@ func TestPressureSyncSchema(t *testing.T) {
 		strings.Replace(row, `"systolic_mmhg":120,`, "", 1),
 		strings.Replace(row, `"diastolic_mmhg":81,`, "", 1),
 		strings.Replace(row, `"diastolic_mmhg":81`, `"diastolic_mmhg":81,"Diastolic_mmhg":82`, 1),
+		strings.Replace(row, `"diastolic_mmhg":81`, `"diastolic_mmhg":81,"dia\u017ftolic_mmhg":82`, 1),
 		strings.Replace(row, "diastolic_mmhg", "diastolic_kpa", 1),
 		strings.Replace(row, "pulse_bpm", "pulse", 1),
 		strings.Replace(row, `"pulse_bpm":70`, `"pulse_bpm":null`, 1),

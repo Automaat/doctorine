@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -30,7 +31,7 @@ func validValue(dec *json.Decoder, depth int) bool {
 		if token == json.Delim('{') {
 			key, err := dec.Token()
 			name, ok := key.(string)
-			name = strings.ToLower(name)
+			name = strings.Map(foldKeyRune, name)
 			if err != nil || !ok || keys[name] {
 				return false
 			}
@@ -42,4 +43,15 @@ func validValue(dec *json.Decoder, depth int) bool {
 	}
 	_, err = dec.Token()
 	return err == nil
+}
+
+// Match encoding/json's case-insensitive field lookup, including ſ and S.
+func foldKeyRune(r rune) rune {
+	for {
+		next := unicode.SimpleFold(r)
+		if next <= r {
+			return next
+		}
+		r = next
+	}
 }
