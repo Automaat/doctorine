@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var errDaytimeWindow = errors.New("daytime window conflicts with interview count")
+
 type telegramRequest struct {
 	AccountID int       `json:"account_id"`
 	Action    string    `json:"action"`
@@ -24,7 +26,7 @@ type telegramRequest struct {
 func (r telegramRequest) valid() bool {
 	switch r.Action {
 	case "schedule":
-		return r.Revision != nil && r.Schedule != nil && r.Schedule.valid()
+		return r.Revision != nil && r.Schedule != nil && r.Schedule.validFields()
 	case "hide":
 		return r.Revision != nil && r.Schedule == nil
 	case "pair", "menu", "quick", "disconnect":
@@ -91,9 +93,13 @@ func clockMinute(value string) int {
 }
 
 func (p schedule) valid() bool {
+	return p.validFields() && (p.Window.Start == "" || p.Daytime == 1)
+}
+
+func (p schedule) validFields() bool {
 	if p.Window.Start != "" || p.Window.End != "" {
 		start, end := clockMinute(p.Window.Start), clockMinute(p.Window.End)
-		if p.Daytime != 1 || start < 11*60 || start >= end || end > 18*60 {
+		if start < 11*60 || start >= end || end > 18*60 {
 			return false
 		}
 	}
@@ -145,9 +151,13 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 			s.progress.Shortcut = shortcut{}
 		}
 		if !hide {
-			if p.Window.reset {
+			// Older editors echo unknown fields when switching to Off or Two.
+			if p.Daytime != 1 && p.Window.Start != "" && p.Window != s.schedule.Window {
+				return errDaytimeWindow
+			}
+			if p.Window.reset || p.Daytime != 1 {
 				p.Window = daytimeWindow{}
-			} else if p.Daytime == 1 && p.Window == (daytimeWindow{}) {
+			} else if p.Window == (daytimeWindow{}) {
 				p.Window = s.schedule.Window
 			}
 			s.schedule = p

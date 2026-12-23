@@ -118,7 +118,8 @@ window. Enter both times in the displayed time zone. Start is inclusive,
 end is exclusive and both must be whole minutes between 11:00 and 18:00
 on the same day. The end must be later than the start. No custom times are
 prefilled. Clear the checkbox and save to return to the fixed window.
-Saving **Off** or **Two** also removes the custom range.
+Saving **Off** or **Two** also removes the custom range. Returning to **One**
+uses 11:00–14:00 until you select and save a custom window again.
 
 Doctorine picks one random minute per owner and local date from the saved
 range, excluding quiet and nonexistent minutes. If none are available, it
@@ -144,6 +145,9 @@ applies to a snoozed interview.
 Before answering, **Za 15 min** postpones the interview once
 if it stays on the same local day and outside quiet hours. A new menu or
 schedule replaces the current interview and cancels a pending snooze.
+The next automatic interview also cancels a pending snooze when its send
+is claimed, even if delivery fails. For example, an evening interview can
+replace a snoozed daytime interview.
 Refresh the journal to review or withdraw entries. After recording morning
 rest, **Show device summary** optionally reads the day's available sleep
 duration and score in Doctorine. No device reading is needed for a rating.
@@ -318,8 +322,10 @@ distinct quiet times even when paused.
 For `daytime: 1`, set `schedule.daytime_window` to an object containing
 `start` and `end` in HH:MM. Omitting the field preserves an existing
 custom window for legacy clients. Send JSON `null` to restore the fixed
-window. A window object with any other count, a missing or invalid time,
-or an empty or reversed interval returns HTTP 400. The paired response
+window. Switching to 0 or 2 clears the window. An older client can echo the
+unchanged saved window when switching modes at the current revision. A
+different window with either count, a missing or invalid time, or an empty
+or reversed interval returns HTTP 400. The paired response
 includes the object only when configured.
 
 ```json

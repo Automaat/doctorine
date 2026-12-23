@@ -101,7 +101,11 @@ it('replaces stale range drafts when a shortcut response changes only the saved 
 	await click('Send persistent quick menu');
 	expect(start().value).toBe(windowTimes.start);
 	expect(end().value).toBe('17:00');
+	expect(screen.queryByText(/Saving Off or Two/)).toBeNull();
+	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '0' } });
+	expect(screen.getByText(/Saving Off or Two removes your custom window/)).toBeTruthy();
 	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '2' } });
+	expect(screen.getByText(/Saving Off or Two removes your custom window/)).toBeTruthy();
 	expect(screen.queryByLabelText('Daytime start')).toBeNull();
 	await click('Save schedule');
 	expect(api.post).toHaveBeenLastCalledWith(path, {

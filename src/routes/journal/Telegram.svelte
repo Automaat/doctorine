@@ -261,6 +261,11 @@
 							interview was attempted. Missed times are skipped.
 						</p>
 					{/if}
+				{:else if current.schedule?.daytime_window}
+					<p class="text-sm text-secondary">
+						Saving Off or Two removes your custom window. If you switch back to One, choose the
+						window again.
+					</p>
 				{/if}
 				<div class="flex flex-wrap gap-3">
 					<label class="field-label"

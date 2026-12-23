@@ -124,6 +124,10 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			settings = *req.Schedule
 		}
 		state, err := h.bot.configure(ctx, h.pool, *req.Revision, settings, req.Action == "hide")
+		if errors.Is(err, errDaytimeWindow) {
+			httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid Telegram action")
+			return
+		}
 		respond(w, h.bot.view(state), err)
 		return
 	}
