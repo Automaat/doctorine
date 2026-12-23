@@ -20,6 +20,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/history"
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
 	"github.com/Automaat/doctorine/backend-go/internal/illnesses"
+	"github.com/Automaat/doctorine/backend-go/internal/journal"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 	"github.com/Automaat/doctorine/backend-go/internal/metrics"
 	"github.com/Automaat/doctorine/backend-go/internal/overview"
@@ -136,6 +137,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
+		journal.Register(r, pool)
 		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
 		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))
 		r.Method(http.MethodDelete, "/api/account", auth.RequireSession(http.HandlerFunc(account.Delete)))

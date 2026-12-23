@@ -1,0 +1,95 @@
+package journal
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrDenied   = errors.New("consent required")
+	ErrConflict = errors.New("conflicting revision")
+)
+
+type Scope struct {
+	Source  string `json:"source"`
+	Purpose string `json:"purpose"`
+}
+
+var catalog = []Scope{
+	{"doctorine", "journal"},
+	{"doctorine", "sensitive"},
+	{"telegram", "journal"},
+}
+
+type Consent struct {
+	Scope
+	Granted  bool  `json:"granted"`
+	Revision int32 `json:"revision"`
+}
+
+// RequireConsent holds the grant against concurrent revocation until tx ends.
+// Call before writing, with the authenticated owner and a server-selected scope.
+func RequireConsent(ctx context.Context, tx pgx.Tx, owner int, source, purpose string) error {
+	if !slices.Contains(catalog, Scope{source, purpose}) {
+		return ErrDenied
+	}
+	var granted bool
+	err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3 FOR SHARE`, owner, source, purpose).Scan(&granted)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !granted) {
+		return ErrDenied
+	}
+	return err
+}
+
+func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, error) {
+	rows, err := pool.Query(ctx, `SELECT source,purpose,granted,revision FROM source_consents WHERE owner_id=$1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	saved := make(map[Scope]Consent)
+	for rows.Next() {
+		var c Consent
+		if err := rows.Scan(&c.Source, &c.Purpose, &c.Granted, &c.Revision); err != nil {
+			return nil, err
+		}
+		saved[c.Scope] = c
+	}
+	result := make([]Consent, 0, len(catalog))
+	for _, scope := range catalog {
+		c := saved[scope]
+		c.Scope = scope
+		result = append(result, c)
+	}
+	return result, rows.Err()
+}
+
+func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		var old Consent
+		err := tx.QueryRow(ctx, `SELECT granted,revision FROM source_consents
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3`, owner, c.Source, c.Purpose).Scan(&old.Granted, &old.Revision)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if old.Revision == c.Revision && old.Granted == c.Granted {
+			return nil
+		}
+		if c.Revision != old.Revision+1 {
+			return ErrConflict
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO source_consents(owner_id,source,purpose,granted,revision)
+ VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner_id,source,purpose)
+ DO UPDATE SET granted=EXCLUDED.granted,revision=EXCLUDED.revision,updated_at=now()`,
+			owner, c.Source, c.Purpose, c.Granted, c.Revision)
+		return err
+	})
+}

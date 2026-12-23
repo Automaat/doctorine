@@ -59,6 +59,9 @@ Uploads are stored under `DOCTORINE_UPLOAD_DIR`; metadata lives in Postgres.
 
 ### Account data
 
+Open **Journal** to opt in to repeated check-ins, preview Polish entries and
+correct or withdraw events. See the [journal and consent API](docs/journal.md).
+
 Open **Settings → Your account data** to download a private ZIP or confirm
 erasure. Read the [account upgrade and restore guide](docs/account-ownership.md)
 before upgrading a nonempty installation. External enrollment remains disabled.

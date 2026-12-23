@@ -175,6 +175,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"examinations", "examination_results", "result_definitions", "test_orders", "weight_entries",
 		"measurement_sources", "measurement_samples", "measurement_health", "blood_pressure_entries",
 		"home_assistant", "home_assistant_rooms",
+		"journal_entries", "source_consents",
 	} {
 		sets[table] = "SELECT * FROM " + table + " WHERE owner_id=$1"
 	}

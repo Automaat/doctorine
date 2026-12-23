@@ -1,0 +1,157 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
+	"github.com/Automaat/doctorine/backend-go/internal/journal"
+)
+
+func TestJournalConsentLock(t *testing.T) {
+	pool := accountDB(t)
+	ctx := t.Context()
+	seedAccounts(t, pool, t.TempDir())
+	if _, err := pool.Exec(ctx, `INSERT INTO source_consents(owner_id,source,purpose,granted,revision)
+ VALUES (1,'doctorine','journal',true,1),(1,'unknown','journal',true,1)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := journal.RequireConsent(ctx, tx, 1, "unknown", "journal"); !errors.Is(err, journal.ErrDenied) {
+		t.Fatal("unknown source allowed", err)
+	}
+	if err := journal.RequireConsent(ctx, tx, 1, "doctorine", "journal"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, "SELECT FROM source_consents WHERE owner_id=1 AND source='doctorine' FOR UPDATE NOWAIT")
+	var locked *pgconn.PgError
+	if !errors.As(err, &locked) || locked.Code != "55P03" {
+		t.Fatal("grant was not locked through commit", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE source_consents SET granted=false WHERE owner_id=1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJournalBoundaries(t *testing.T) {
+	pool := accountDB(t)
+	dir := t.TempDir()
+	seedAccounts(t, pool, dir)
+	var logs bytes.Buffer
+	h, _ := New(Config{UploadDir: dir}, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Pool: pool})
+	call := func(who, method, path, body string, want int) []byte {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, "/api/"+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+who)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("%s %s: got %d want %d", method, path, w.Code, want)
+		}
+		return w.Body.Bytes()
+	}
+	const grant = `{"account_id":1,"source":"doctorine","purpose":"journal","granted":true,"revision":1}`
+	const entry = `{"account_id":1,"entry":{"source":"doctorine","client_id":"shared","revision":1,"observed_at":"2026-01-02T00:05:00+05:30","kind":"hobby","activity":"alice-only"}}`
+	const day = "journal?from=2026-01-02&to=2026-01-02"
+	const next = "journal?from=2026-01-03&to=2026-01-03"
+	const private = `{"account_id":1,"entry":{"source":"doctorine","client_id":"score","revision":1,"observed_at":"2026-01-02T17:00:00Z","kind":"check_in","scores":{"libido":3,"mood":1}}}`
+	pat := auth.PersonalTokenPrefix + "alice"
+	call("", "GET", day, "", 401)
+	call(pat, "GET", day, "", 403)
+	call(pat, "POST", "consents", grant, 403)
+	call(pat, "POST", "journal", entry, 403)
+	call("bravo", "POST", "consents", grant, 400)
+	call("bravo", "POST", "journal", entry, 400)
+	call("alice", "POST", "consents", strings.Replace(grant, "journal", "unknown", 1), 400)
+	if strings.Contains(string(call("alice", "GET", "consents", "", 200)), "true") {
+		t.Fatal("implicit grant")
+	}
+	call("alice", "POST", "journal", entry, 403)
+	call("alice", "POST", "consents", grant, 200)
+	call("alice", "POST", "consents", grant, 200)
+	call("alice", "POST", "journal", private, 403)
+	call("alice", "POST", "consents", strings.Replace(grant, "journal", "sensitive", 1), 200)
+	call("alice", "POST", "consents", strings.Replace(grant, "doctorine", "telegram", 1), 200)
+	for _, body := range []string{private, entry, strings.Replace(private, "libido", "focus", 1)} {
+		call("alice", "POST", "journal", strings.Replace(body, "doctorine", "telegram", 1), 400)
+	}
+	call("alice", "POST", "journal", strings.Replace(entry, `"activity"`, `"text"`, 1), 400)
+	call("alice", "POST", "journal", private, 200)
+	call("alice", "POST", "journal", entry, 200)
+	call("alice", "POST", "journal", entry, 200)
+	call("alice", "POST", "journal", strings.Replace(entry, "alice-only", "changed", 1), 409)
+	call("alice", "POST", "journal", strings.Replace(entry, `"revision":1`, `"revision":3`, 1), 409)
+	read := func(who, path string, n int) []journal.Entry {
+		t.Helper()
+		var rows []journal.Entry
+		if err := json.Unmarshal(call(who, "GET", path, "", 200), &rows); err != nil || rows == nil || len(rows) != n {
+			t.Fatalf("expected %d, got %d: %v", n, len(rows), err)
+		}
+		return rows
+	}
+	read("alice", day, 2)
+	read("bravo", day+"&history=true", 0)
+	other := strings.NewReplacer(`"account_id":1`, `"account_id":2`, "alice-only", "bravo-only")
+	call("bravo", "POST", "journal", other.Replace(entry), 403)
+	call("bravo", "POST", "consents", other.Replace(grant), 200)
+	call("bravo", "POST", "journal", other.Replace(entry), 200)
+	corrected := strings.NewReplacer(`"revision":1`, `"revision":2`, "01-02", "01-03").Replace(entry)
+	call("alice", "POST", "journal", corrected, 200)
+	call("alice", "POST", "journal", entry, 200)
+	read("alice", day, 1)
+	read("alice", day+"&history=true", 2)
+	read("alice", next, 1)
+	revoke := strings.NewReplacer("true", "false", `"revision":1`, `"revision":2`).Replace(grant)
+	call("alice", "POST", "consents", revoke, 200)
+	call("alice", "POST", "consents", grant, 409)
+	call("alice", "POST", "journal", entry, 403)
+	const undo = `{"account_id":1,"entry":{"source":"doctorine","client_id":"shared","revision":3,"withdrawn":true}}`
+	call("alice", "POST", "journal", undo, 200)
+	call("alice", "POST", "journal", undo, 200)
+	read("alice", next, 0)
+	read("alice", next+"&history=true", 2)
+	if strings.Contains(logs.String(), "alice-only") || strings.Contains(logs.String(), "libido") {
+		t.Fatal("private content in logs")
+	}
+	data := call("alice", "GET", "account/export", "", 200)
+	checkArchive(t, data, "alice", "bravo")
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"source_consents.jsonl": "sensitive", "journal_entries.jsonl": "alice-only"} {
+		file, err := z.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(file)
+		file.Close()
+		if err != nil || !strings.Contains(string(b), want) {
+			t.Fatal("missing", name)
+		}
+	}
+	call("alice", "DELETE", "account", `{"id":1,"confirm":"DELETE alice"}`, 204)
+	var clean bool
+	err = pool.QueryRow(t.Context(), `SELECT NOT EXISTS(SELECT FROM journal_entries WHERE owner_id=1)
+ AND NOT EXISTS(SELECT FROM source_consents WHERE owner_id=1)`).Scan(&clean)
+	if err != nil || !clean || read("bravo", day, 1)[0].Activity != "bravo-only" {
+		t.Fatal("incorrect erasure", err)
+	}
+}

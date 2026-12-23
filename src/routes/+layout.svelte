@@ -34,6 +34,7 @@
 		{
 			label: 'Tracking',
 			items: [
+				{ href: '/journal', label: 'Journal', icon: 'book' },
 				{ href: '/supplements', label: 'Supplements', icon: 'tag' },
 				{ href: '/treatments', label: 'Treatments', icon: 'editor' },
 				{ href: '/weights', label: 'Weight', icon: 'sliders' },
