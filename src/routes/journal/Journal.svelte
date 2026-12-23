@@ -4,6 +4,7 @@
 	import { api } from '$lib/apiClient';
 	import Editor from './Editor.svelte';
 	import Telegram from './Telegram.svelte';
+	import OutdoorContext from './OutdoorContext.svelte';
 	import { propose, localTime, minutes, kinds, scales, type Consent, type Entry } from './journal';
 	let { account }: { account: number } = $props();
 	let consents = $state<Consent[]>([]);
@@ -22,6 +23,8 @@
 		consents.some((c) => c.source === 'doctorine' && c.purpose === 'sensitive' && c.granted)
 	);
 	const labels: Record<string, string> = {
+		'open_meteo/weather': 'Open-Meteo · Weather and sunshine',
+		'open_meteo/air': 'Open-Meteo · Air and pollen',
 		'doctorine/journal': 'Doctorine · Journal entries',
 		'doctorine/sensitive': 'Doctorine · Sensitive ratings (libido)',
 		'telegram/journal': 'Telegram · Safe journal buttons only',
@@ -131,6 +134,13 @@
 			Choose what to record. Revoking stops new entries and keeps history. Telegram needs separate
 			pairing. Only safe buttons and 1–5 ratings are allowed there.
 		</p>
+		{#if consents.some((c) => c.source === 'open_meteo')}
+			<p class="text-sm text-secondary">
+				Open-Meteo receives the selected one-degree cell, UTC dates, requested metrics and server IP
+				on refresh. No account or journal data is sent. Granting access alone sends nothing. Daily
+				refresh requires a second opt-in and saves your area code. Revoking stops it.
+			</p>
+		{/if}
 		{#each consents as c}
 			<div class="flex items-center justify-between gap-3">
 				<div class="text-sm">
@@ -216,6 +226,10 @@
 	</div>
 {:else if !busy}
 	<p>Grant Doctorine journal access to add entries.</p>
+{/if}
+
+{#if day && !draft && !busy && consents.some((c) => c.source === 'open_meteo' && c.revision > 0)}
+	{#key day}<OutdoorContext {day} {account} {consents} />{/key}
 {/if}
 
 <Section title={history ? 'Revision history' : 'Entries'}>

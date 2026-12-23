@@ -111,7 +111,8 @@ The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
 `telegram/journal` and `garmin-personal/context`. The last controls
 [Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
 independently of metric imports. For `home-assistant`, grant `presence`,
-`temperature`, `humidity` and `light` separately. Change one scope with `POST /api/consents`.
+`temperature`, `humidity` and `light` separately. For `open_meteo`, grant `weather`
+and `air` separately. Change one scope with `POST /api/consents`.
 
 ```json
 { "account_id": 1, "source": "doctorine", "purpose": "journal", "granted": true, "revision": 1 }
@@ -314,6 +315,143 @@ Restart with the current schema to retain historical reads. For an application
 rollback, use the offline procedure below with a matching pre-026 snapshot,
 schema 025 and prior images. The down migration destroys context data.
 
+## Outdoor context
+
+Open **Journal → Consent settings**. Weather and air have independent
+permissions, both off by default. Each refresh discloses a one-degree grid
+point, UTC date range, requested metrics and the server IP to Open-Meteo.
+The provider can infer a region and an interest in that date. Requests contain
+no account identifiers, journal data, cookies or health details. Granting
+permission alone sends nothing. Doctorine never reads GPS, tracks or entry
+content to select an area.
+
+1. Ask the operator which opaque code covers the desired area. Grant the
+   desired purpose and select a code under **Outdoor context**.
+2. Select one of the last seven completed days in that area's local calendar.
+   **Refresh this day** fetches only that purpose and replaces that day's
+   aggregate on success. Use it again after six hours to pick up corrections.
+3. Optionally select **Enable daily refresh** for each purpose. This saves
+   only the area code as a location reference. On API startup and hourly, the
+   worker checks yesterday in the selected zone. It skips saved and withdrawn
+   summaries, including observations saved under a different area. Changing
+   the schedule never relabels past observations. To correct a saved day,
+   select the intended area and use manual refresh. Older gaps require manual refresh.
+4. **Disconnect daily refresh** stops future checks for that purpose. Revoke
+   its consent to stop manual collection too. **Withdraw summary** clears that
+   day's values and stops the schedule. Previously saved days stay readable
+   and exportable. Regranting never restarts a schedule. Only a new manual
+   refresh can replace a withdrawn day.
+
+### Operator configuration
+
+Leave `DOCTORINE_OUTDOOR_AREAS` unset, empty or `[]` to disable both adapters.
+Use one API process. No additional job, API key or endpoint setting is needed.
+Before enabling, check [Open-Meteo usage terms](https://open-meteo.com/en/terms)
+and quotas for the intended use. The following JSON is a synthetic parser
+fixture only.
+
+```json
+[{ "id": "cell-a", "latitude": 0, "longitude": 0, "timezone": "UTC" }]
+```
+
+Provide at most 32 objects. Use exactly the four case-sensitive keys above,
+each once. IDs must be unique, match `^[a-z][a-z0-9_-]{0,31}$` and contain
+no personal or geographic details. Use JSON integers for latitude (−90 to 90) and longitude (−180 to 180). Strings, decimals, exponents, booleans and
+null are rejected. Use UTC or a loadable IANA zone, excluding Local. Invalid
+configuration fails startup without printing the input. Keep the mapping
+private and tell users the meaning of the codes separately.
+
+Restart the API to apply changes. Startup compares catalog fingerprints
+before accepting traffic. Removed or changed definitions, including a change
+of timezone, disconnect their subscriptions. Restoring a code later requires
+a new opt-in. Prior observations keep the original opaque `area_code` and
+are marked `retired` in the API and export. The journal labels these as a
+previous definition even after a code is reused. The server keeps coordinates in configuration only. Treat the
+global catalog fingerprints as private because the grid is coarse. They are
+excluded from API responses and exports. Browser selections expire on restart.
+
+### Coverage and limits
+
+The [Open-Meteo forecast API](https://open-meteo.com/en/docs) supplies
+2 m temperature (°C), surface pressure (hPa), cloud cover (%) and sunshine
+duration (seconds). The [Open-Meteo air quality API](https://open-meteo.com/en/docs/air-quality-api)
+uses Copernicus Atmosphere Monitoring Service (CAMS ENSEMBLE) data for
+particulate matter (PM2.5 and PM10 in μg/m³) and available alder, birch,
+grass, mugwort, olive and ragweed pollen (grains/m³). These model estimates
+describe an area. Coverage varies by season and model.
+
+Doctorine requests Unix timestamps for the UTC dates covering the selected
+local day, in one request per purpose. It uses the area's IANA timezone to
+include observations at the first instant of the date and exclude those at
+the start of the next date. Half-hour and quarter-hour offsets are preserved
+exactly. Clock changes can produce 23 or 25 hourly observations. When a
+clock change skips or repeats midnight, the day starts at its first valid
+instant. A skipped calendar date has no observations.
+
+Point measurements are means of the available samples. Each metric records
+its unit, sample count and quality (`complete`, `partial` or `unavailable`).
+Zero is a measurement. Missing values stay null. Sunshine sums the durations
+of complete preceding hours ending through the next local midnight. When
+an hourly interval straddles either day boundary, sunshine alone is
+unavailable (`unaligned_interval`). Missing hours also prevent a sunshine
+total. Temperature, pressure, cloud cover, particles and pollen remain
+eligible for both manual and daily refresh.
+
+Manual and automatic work share one attempt per account, day and purpose
+per six hours, including failures and changes of area. Each attempt has a
+five-second HTTP timeout, no redirects and a 128 KiB response limit. A failed
+request preserves the previous result. When every reading is unavailable,
+`no_coverage` is true. The attempt leaves any saved values, retrieval time,
+revision and recorded area unchanged. An initial empty response creates no
+observation and remains eligible for retry. A partial response with usable
+measurements, including zero, is a new observation. Automatic retries end when the target
+day is no longer yesterday. There is one saved summary per key, no raw hourly
+cache and no cross-account reuse. Only aggregated values, source date,
+opaque area code, retirement and coverage flags, retrieval and attempt
+times, revision and withdrawal state are retained for
+the day. Summary correction replaces the earlier values.
+
+### Outdoor session API
+
+`GET /api/journal/outdoors?day=2026-01-02&account_id=1` returns `areas`
+(id, selection token, first and last eligible dates and day support) and
+`states` for both purposes, including schedule, revisions and daily summaries.
+POST to the same path without query parameters. For example, to fetch a day,
+replace the placeholder with the selected area's current token.
+
+```json
+{
+	"account_id": 1,
+	"day": "2026-01-02",
+	"purpose": "weather",
+	"action": "refresh",
+	"selection": "<token>",
+	"grant_revision": 1,
+	"settings_revision": 0,
+	"day_revision": 0
+}
+```
+
+Use `weather` or `air`. Send the current settings revision on every action.
+`refresh` and `start` require the current grant revision and selection.
+`refresh` and `withdraw` check the current day revision. `stop` disconnects
+without requiring a grant. Success returns updated state. Reload on conflict.
+HTTP 409 also covers a busy purpose. HTTP 422 means a nonexistent local date,
+429 a cooldown and 502 an unavailable
+source. Account export includes `outdoor_settings.jsonl` and
+`outdoor_days.jsonl`. Account erasure deletes both and the grants.
+
+### Outdoor rollback
+
+Tern 027 adds empty catalog, subscription and daily tables. Stop collection
+by revoking grants and restarting with an empty area list. Keep the current
+schema for continued read, withdrawal and export access. Before upgrading,
+take a protected offline snapshot of schema 026, files, configuration and
+matching images. To revert, use the isolated restore and reconciliation
+steps below with that snapshot and verify schema 026. Keep all collectors
+disabled until fresh user opt-in. The 027 down migration destroys outdoor
+history and preferences.
+
 ## Upgrade and rollback
 
 Tern 023 adds empty owner-scoped tables after 022. The account archive includes
@@ -329,7 +467,7 @@ PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 **To stop collection**, revoke the applicable grants in Consent settings and
 disable any connected collectors. For Telegram, disconnect, set
 `DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
-current application and schema 026.
+current application and schema 027.
 Existing history, withdrawal and export remain available.
 
 Before upgrading from 024, take the same protected offline snapshot described

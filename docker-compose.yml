@@ -35,6 +35,7 @@ services:
       - DOCTORINE_JOURNAL_TELEGRAM_OWNER_ID=${DOCTORINE_JOURNAL_TELEGRAM_OWNER_ID:-}
       - DOCTORINE_JOURNAL_TELEGRAM_TIMEZONE=${DOCTORINE_JOURNAL_TELEGRAM_TIMEZONE:-}
       - DOCTORINE_TELEGRAM_BOT_TOKEN=${DOCTORINE_TELEGRAM_BOT_TOKEN:-}
+      - DOCTORINE_OUTDOOR_AREAS=${DOCTORINE_OUTDOOR_AREAS:-}
     # No host port: the frontend reaches the API over the Compose network
     # (http://backend-go:8000). For host debugging use docker-compose.debug.yml.
     volumes:
