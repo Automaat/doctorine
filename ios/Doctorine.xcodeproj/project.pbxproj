@@ -1,0 +1,441 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2DA6D0624569F6BA535B436A /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91E47420DE899F8D3C1725A5 /* ContentView.swift */; };
+		78D642B3DEC50BAA7602D5CD /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3007EA09922978ADA6022163 /* Session.swift */; };
+		83EF2091502DD04F837C7EB1 /* Transport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 046524093A6F0B8D101C6767 /* Transport.swift */; };
+		A3D18E49D1B9D79501295212 /* Scenarios.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3869EB714ABED722F4CDA1E /* Scenarios.swift */; };
+		B9CFD099B0DA6825FE5A9AE7 /* DoctorineApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35E8D21133B849FB22698620 /* DoctorineApp.swift */; };
+		D17D86D24E66395AA7DD5A2D /* Journal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4A3D5B41C31A67867FE5E3 /* Journal.swift */; };
+		D3D0E18D11BC09DBCD0167DE /* Vault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E252A747D49898A74F2243 /* Vault.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		FF45695881B381403C00ABAA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1CA064C050F42A8CF783D922 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E10DF0F0FA15D3C8BA6C29B;
+			remoteInfo = Doctorine;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0131E0EAF334CD1C31CA9CB1 /* DoctorineTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DoctorineTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		046524093A6F0B8D101C6767 /* Transport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Transport.swift; sourceTree = "<group>"; };
+		09E252A747D49898A74F2243 /* Vault.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Vault.swift; sourceTree = "<group>"; };
+		3007EA09922978ADA6022163 /* Session.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		35E8D21133B849FB22698620 /* DoctorineApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DoctorineApp.swift; sourceTree = "<group>"; };
+		6B4A3D5B41C31A67867FE5E3 /* Journal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Journal.swift; sourceTree = "<group>"; };
+		91E47420DE899F8D3C1725A5 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		E4EAF039ABAA8B4E46098C28 /* Doctorine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Doctorine.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F3869EB714ABED722F4CDA1E /* Scenarios.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Scenarios.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1471381A9E7857A90A0BF418 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2C058D215FBC88DD68772003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1518701B15305B7219E696EB /* Doctorine */ = {
+			isa = PBXGroup;
+			children = (
+				91E47420DE899F8D3C1725A5 /* ContentView.swift */,
+				35E8D21133B849FB22698620 /* DoctorineApp.swift */,
+				6B4A3D5B41C31A67867FE5E3 /* Journal.swift */,
+				3007EA09922978ADA6022163 /* Session.swift */,
+				046524093A6F0B8D101C6767 /* Transport.swift */,
+				09E252A747D49898A74F2243 /* Vault.swift */,
+			);
+			name = Doctorine;
+			path = Doctorine;
+			sourceTree = "<group>";
+		};
+		502A5A5E79D55D1CD3ADC786 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E4EAF039ABAA8B4E46098C28 /* Doctorine.app */,
+				0131E0EAF334CD1C31CA9CB1 /* DoctorineTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		511AF6DBCC4316C4E62172A8 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				F3869EB714ABED722F4CDA1E /* Scenarios.swift */,
+			);
+			name = Tests;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		644D924D6D8AFB8F7CB648AE = {
+			isa = PBXGroup;
+			children = (
+				502A5A5E79D55D1CD3ADC786 /* Products */,
+				1518701B15305B7219E696EB /* Doctorine */,
+				511AF6DBCC4316C4E62172A8 /* Tests */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4BC7685AF84A867C1D549D82 /* DoctorineTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B58ACCAE83CDF18990A60FE0 /* Build configuration list for PBXNativeTarget "DoctorineTests" */;
+			buildPhases = (
+				4C368BA5C6D32097F1FD48B5 /* Sources */,
+				2C058D215FBC88DD68772003 /* Frameworks */,
+				82177B5B551E27F8FFE8C6DF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9398B90CB8258D84A670452C /* PBXTargetDependency */,
+			);
+			name = DoctorineTests;
+			productName = DoctorineTests;
+			productReference = 0131E0EAF334CD1C31CA9CB1 /* DoctorineTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		7E10DF0F0FA15D3C8BA6C29B /* Doctorine */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FC1303411425C0B6CCB4314D /* Build configuration list for PBXNativeTarget "Doctorine" */;
+			buildPhases = (
+				675984806BC4CF933BFDCC75 /* Sources */,
+				1471381A9E7857A90A0BF418 /* Frameworks */,
+				A94532C018084D06D6A1165B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Doctorine;
+			productName = Doctorine;
+			productReference = E4EAF039ABAA8B4E46098C28 /* Doctorine.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1CA064C050F42A8CF783D922 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = A7482BC76A2D12A82775BBBC /* Build configuration list for PBXProject "Doctorine" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 644D924D6D8AFB8F7CB648AE;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 502A5A5E79D55D1CD3ADC786 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E10DF0F0FA15D3C8BA6C29B /* Doctorine */,
+				4BC7685AF84A867C1D549D82 /* DoctorineTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		82177B5B551E27F8FFE8C6DF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A94532C018084D06D6A1165B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4C368BA5C6D32097F1FD48B5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3D18E49D1B9D79501295212 /* Scenarios.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		675984806BC4CF933BFDCC75 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2DA6D0624569F6BA535B436A /* ContentView.swift in Sources */,
+				B9CFD099B0DA6825FE5A9AE7 /* DoctorineApp.swift in Sources */,
+				D17D86D24E66395AA7DD5A2D /* Journal.swift in Sources */,
+				78D642B3DEC50BAA7602D5CD /* Session.swift in Sources */,
+				83EF2091502DD04F837C7EB1 /* Transport.swift in Sources */,
+				D3D0E18D11BC09DBCD0167DE /* Vault.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9398B90CB8258D84A670452C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Doctorine;
+			target = 7E10DF0F0FA15D3C8BA6C29B /* Doctorine */;
+			targetProxy = FF45695881B381403C00ABAA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		25952BFBFFC0584336EF2D08 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		30A8554DA9292DF90D9B5AAA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your private journal on this device.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.Doctorine;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		32CD442EBE956944DBC0553F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your private journal on this device.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.Doctorine;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		33C9002E5037B83A6FD4AECA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		85F6C06035A701609A37832B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.DoctorineTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Doctorine.app/Doctorine";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D7EAFF67D3E6A7B5CB81DDC0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.DoctorineTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Doctorine.app/Doctorine";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A7482BC76A2D12A82775BBBC /* Build configuration list for PBXProject "Doctorine" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				33C9002E5037B83A6FD4AECA /* Debug */,
+				25952BFBFFC0584336EF2D08 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B58ACCAE83CDF18990A60FE0 /* Build configuration list for PBXNativeTarget "DoctorineTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				85F6C06035A701609A37832B /* Release */,
+				D7EAFF67D3E6A7B5CB81DDC0 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FC1303411425C0B6CCB4314D /* Build configuration list for PBXNativeTarget "Doctorine" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				30A8554DA9292DF90D9B5AAA /* Release */,
+				32CD442EBE956944DBC0553F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1CA064C050F42A8CF783D922 /* Project object */;
+}
