@@ -107,9 +107,13 @@ One batch can be outstanding.
 
 - For an unsent batch use `discard` to delete it locally, or `upload`
   later. While offline, keep the encrypted batch in place.
-- After a lost receipt, HTTP 404, 408, 429 or server error, wait at least 30 seconds and use
-  `upload` with the original pairing. It retries the original bytes after
-  restart. Never reassign a batch to a different device, key or account.
+- After a lost receipt, a server error or a 4xx other than 400, 401, 403
+  or 409, wait at least 30 seconds and use `upload` with the original
+  pairing. Fix any intermediary error such as 405 or 421 first. An earlier
+  attempt may have committed. Keep the batch intact and retry the exact
+  bytes, even after restart. Never reassign it to another device, key or
+  account. If the Mac clock moves back and the saved deadline is more than
+  30 seconds away, the next explicit upload starts a fresh 30-second delay.
 - A 401 or 403 stops this client permanently, including a 403 from the HTTPS
   proxy. Repairing the proxy does not resume a rejected queue. Keep the
   original Keychain item and encrypted file intact. Do not erase or rebind
@@ -138,6 +142,17 @@ or cursor number alone never confirms a write.
    for the original client. The only choices are the last confirmed receipt
    (zero initially) or one higher. The choice sets the next upload position.
    Only a matching server receipt advances the confirmed cursor.
+
+   **Stop if the server cursor is outside those two choices.** For example,
+   after two lost receipts, each followed by an owner edit and a 409, the
+   server can be at 2 while the last confirmed cursor is 0. Do not guess a
+   cursor or use `correct` to force a retry. Keep the encrypted queue,
+   original Keychain item and later local edits intact. Never erase or
+   rebind them. Reconcile each pending and held day with the owner history
+   and account export. Preserve saved revisions and leave unresolved dates
+   paused. After reconciliation, revoke the old grant. A new client can
+   submit new dates only.
+
 3. Enter `hold` for conflicting, already saved or uncertain days. When the
    server cursor differs from the rejected request, hold the entire batch.
    At the same cursor you can enter `retry` for each verified missing,

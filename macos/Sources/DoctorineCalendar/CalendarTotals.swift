@@ -69,7 +69,8 @@ struct EventsPage: Decodable {
       if let date, dateTime == nil, let value = window.dates.date(from: date),
         window.dates.string(from: value) == date
       {
-        return value
+        // A date-only boundary uses the first midnight when clocks repeat it.
+        return window.dates.calendar.startOfDay(for: value)
       }
       if let dateTime, date == nil {
         let parser = ISO8601DateFormatter()

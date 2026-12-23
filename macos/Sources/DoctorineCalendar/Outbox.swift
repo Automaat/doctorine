@@ -2,6 +2,8 @@ import DoctorineSync
 import Foundation
 
 struct Outbox: Codable {
+  private static let retryDelay: TimeInterval = 30
+
   enum Review: String {
     case retry, hold
   }
@@ -70,7 +72,11 @@ struct Outbox: Codable {
     send: (Data, URL) async -> (status: Int, receipt: Int?)
   ) async throws {
     try checkAccess(now: now)
-    guard var request = pending, (request.retryAfter ?? .distantPast) <= now else {
+    guard var request = pending else { throw CalendarFailure.conflict }
+    // A longer remaining delay means the wall clock moved backwards.
+    if let deadline = request.retryAfter, deadline > now,
+      deadline.timeIntervalSince(now) <= Self.retryDelay
+    {
       throw CalendarFailure.conflict
     }
     let batch = try JSONDecoder().decode(Batch.self, from: request.body)
@@ -78,7 +84,7 @@ struct Outbox: Codable {
       throw CalendarFailure.conflict
     }
     request.attempted = true
-    request.retryAfter = now.addingTimeInterval(30)
+    request.retryAfter = now.addingTimeInterval(Self.retryDelay)
     pending = request
     try persist(self)
     let result = await send(request.body, origin)
@@ -93,7 +99,7 @@ struct Outbox: Codable {
       pending = nil
       // Only a receipt makes a later local edit eligible for the next revision.
       if !local.isEmpty { try enqueue(local, now: now) }
-    } else if (400..<500).contains(result.status) && ![404, 408, 429].contains(result.status) {
+    } else if [400, 401, 403, 409].contains(result.status) {
       pending?.rejection = result.status
     }
     try persist(self)

@@ -11,3 +11,6 @@ import Testing
 @Test func calendarSpeculativePeers() async throws { try await Scenarios.speculativePeers() }
 @Test func calendarEventBoundaries() async throws { try await Scenarios.eventBoundaries() }
 @Test func calendarReplayOriginal() async throws { try await Scenarios.replayOriginal() }
+@Test func calendarRepeatedMidnight() async throws { try await Scenarios.repeatedMidnight() }
+@Test func calendarProxyRetry() async throws { try await Scenarios.proxyRetry() }
+@Test func calendarClockRollback() async throws { try await Scenarios.clockRollback() }

@@ -222,6 +222,24 @@ enum Scenarios {
     try check(!String(decoding: JSONEncoder().encode(state), as: UTF8.self).contains("private-"))
   }
 
+  static func repeatedMidnight() async throws {
+    for (name, before, fold, after) in [
+      ("Atlantic/Azores", "2026-10-24", "2026-10-25", "2026-10-26"),
+      ("America/Havana", "2025-11-01", "2025-11-02", "2025-11-03"),
+    ] {
+      let zone = TimeZone(identifier: name)!
+      let window = try Window(from: before, through: after, zone: zone)
+      for (start, end, expected) in [(before, fold, [86400, 0, 0]), (fold, after, [0, 90000, 0])] {
+        let rows = try await preview(
+          [
+            #"{"items":[{"status":"confirmed","iCalUID":"all","start":{"date":"\#(start)"},"end":{"date":"\#(end)"}}]}"#
+          ], window: window)
+        try check(rows.map(\.day) == [before, fold, after])
+        try check(rows.map(\.values) == expected.map { ["meetings": 0, "busy_seconds": $0] })
+      }
+    }
+  }
+
   static func snapshots() async throws {
     for (start, end, offset, seconds) in [
       ("2026-03-08", "2026-03-09", -300, 82800), ("2026-11-01", "2026-11-02", -240, 90000),
@@ -577,6 +595,64 @@ enum Scenarios {
       try await rejects { _ = try replacement.open(data) }
       try await rejects { _ = try binding.seal(different) }
     }
+  }
+
+  static func proxyRetry() async throws {
+    let cipher = CalendarCipher(token: "synthetic")
+    for code in [405, 421] {
+      var state = try await queuedRevision()
+      let body = state.pending!.body
+      var durable = Data()
+      var committed: Data?
+      try await state.upload(
+        now: now, persist: { durable = try cipher.seal($0) },
+        send: { request, _ in
+          committed = request
+          return (0, nil)
+        })
+      try check(committed == body)
+      try await state.upload(
+        now: now.addingTimeInterval(30), persist: { durable = try cipher.seal($0) },
+        send: { request, _ in request == committed ? (code, nil) : (409, nil) })
+      var restored = try cipher.open(durable)
+      try check(restored.pending?.body == body && restored.cursor == 1)
+      try await rejects { try restored.discard(confirmedCursor: 1) }
+      try await rejects { try restored.discard(confirmedCursor: 2) }
+      try await rejects {
+        try await restored.upload(
+          now: now.addingTimeInterval(59), persist: { _ in }, send: { _, _ in (200, 2) })
+      }
+      try await restored.upload(
+        now: now.addingTimeInterval(60), persist: { _ in },
+        send: { request, _ in request == committed ? (200, 2) : (409, nil) })
+      try check(restored.cursor == 2 && restored.pending == nil)
+    }
+  }
+
+  static func clockRollback() async throws {
+    var state = try await queuedRevision()
+    let body = state.pending!.body
+    let cipher = CalendarCipher(token: "synthetic")
+    var durable = Data()
+    try await state.upload(
+      now: now, persist: { durable = try cipher.seal($0) }, send: { _, _ in (0, nil) })
+    let corrected = now.addingTimeInterval(-7 * 86400)
+    var restored = try cipher.open(durable)
+    try await restored.upload(
+      now: corrected, persist: { durable = try cipher.seal($0) },
+      send: { request, _ in request == body ? (503, nil) : (409, nil) })
+    var retry = try cipher.open(durable)
+    try check(retry.pending?.body == body && retry.cursor == 1)
+    for delay in [0.0, 29.0] {
+      try await rejects {
+        try await retry.upload(
+          now: corrected.addingTimeInterval(delay), persist: { _ in }, send: { _, _ in (200, 2) })
+      }
+    }
+    try await retry.upload(
+      now: corrected.addingTimeInterval(30), persist: { _ in },
+      send: { request, _ in request == body ? (200, 2) : (409, nil) })
+    try check(retry.cursor == 2 && retry.pending == nil)
   }
 
   static func timeoutRecovery() async throws {
