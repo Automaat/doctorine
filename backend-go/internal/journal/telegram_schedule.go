@@ -184,7 +184,10 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 		}
 		s.progress.Sent[plan.slot] = plan.day
 	}
-	s.progress.ResumeAt = time.Time{}
+	// A manual menu replaces a snoozed interview only once delivered.
+	if plan.automatic() {
+		s.progress.ResumeAt = time.Time{}
+	}
 	s.progress.OpenUntil = time.Time{}
 	if plan.kind == "evening" {
 		s.progress.EveningAt = now

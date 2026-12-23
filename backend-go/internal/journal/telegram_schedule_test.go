@@ -295,10 +295,20 @@ func TestTelegramSnooze(t *testing.T) {
 }
 
 func TestTelegramConcurrentSnooze(t *testing.T) {
-	for _, tc := range []struct{ kind, failure string }{
-		{"menu", ""}, {"quick", ""}, {"menu", "sendMessage"}, {"quick", "sendMessage"}, {"quick", "unavailable"},
+	for _, tc := range []struct{ kind, stage, failure string }{
+		{"menu", "sendMessage", ""},
+		{"quick", "sendMessage", ""},
+		{"menu", "before", "sendMessage"},
+		{"quick", "before", "sendMessage"},
+		{"menu", "getWebhookInfo", "sendMessage"},
+		{"quick", "getWebhookInfo", "sendMessage"},
+		{"menu", "getChat", "sendMessage"},
+		{"quick", "getChat", "sendMessage"},
+		{"menu", "sendMessage", "sendMessage"},
+		{"quick", "sendMessage", "sendMessage"},
+		{"quick", "sendMessage", "unavailable"},
 	} {
-		t.Run(tc.kind+"/"+tc.failure, func(t *testing.T) {
+		t.Run(tc.kind+"/"+tc.stage+"/"+tc.failure, func(t *testing.T) {
 			ctx := t.Context()
 			b, f, pool, p := pairedInterview(t)
 			if _, err := b.configure(ctx, pool, 0, p, false); err != nil {
@@ -313,28 +323,36 @@ func TestTelegramConcurrentSnooze(t *testing.T) {
 			replica := fakeBot(t, f)
 			replica.zone = b.zone
 			var deadline time.Time
-			f.onCall = func(method string) {
-				if method != "sendMessage" {
-					return
-				}
+			deferred := tc.stage != "before"
+			snooze := func() {
 				f.onCall = nil
 				f.queue = append(f.queue, f.callback(2, f.buttons[3][1].Data))
-				// The outstanding send owns the delivery lock, so the ack waits.
-				if _, ok := errors.AsType[*rateLimitError](replica.poll(ctx, pool)); !ok {
-					t.Fatal("expected deferred acknowledgment")
+				// Only an outstanding send holds the delivery lock and defers the ack.
+				err := replica.poll(ctx, pool)
+				if _, limited := errors.AsType[*rateLimitError](err); limited != deferred || !deferred && err != nil {
+					t.Fatal("unexpected acknowledgment result", err)
 				}
 				s, err := b.state(ctx, pool)
-				if err != nil || s.ack == "" || time.Until(s.progress.ResumeAt) < 14*time.Minute {
-					t.Fatal("snooze did not overlap delivery", err)
+				if err != nil || (s.ack != "") != deferred || time.Until(s.progress.ResumeAt) < 14*time.Minute {
+					t.Fatal("snooze not accepted", err)
 				}
 				deadline = s.progress.ResumeAt
+			}
+			if deferred {
+				f.onCall = func(method string) {
+					if method == tc.stage {
+						snooze()
+					}
+				}
+			} else {
+				snooze()
 			}
 			f.fail = tc.failure
 			start := time.Now()
 			_, sendErr := b.action(ctx, pool, tc.kind)
 			f.fail = ""
 			s, err := b.state(ctx, pool)
-			if err != nil || s.ack == "" || s.nextSend.Before(start.Add(10*time.Second)) {
+			if err != nil || deadline.IsZero() || (s.ack != "") != deferred || s.nextSend.Before(start.Add(10*time.Second)) {
 				t.Fatal("lost acknowledgment or send cooldown", err)
 			}
 			if tc.failure == "" {
