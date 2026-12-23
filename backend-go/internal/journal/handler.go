@@ -28,6 +28,7 @@ func Register(r chi.Router, pool *pgxpool.Pool, bot *Telegram) {
 func RegisterWithSignals(r chi.Router, pool *pgxpool.Pool, bot *Telegram, adapter AggregateAdapter) {
 	h := handler{pool: pool, adapter: adapter}
 	h.registerClients(r)
+	RegisterComparisons(r, pool)
 	r.Method(http.MethodGet, "/api/journal/timeline", auth.RequireSession(http.HandlerFunc(h.timeline)))
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		r.Method(method, "/api/consents", auth.RequireSession(http.HandlerFunc(h.consent)))
