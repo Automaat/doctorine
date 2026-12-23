@@ -41,17 +41,17 @@ func (b *Telegram) Run(ctx context.Context, pool *pgxpool.Pool) {
 
 func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 	before, err := b.state(ctx, pool)
-	if err != nil || time.Now().Before(before.retryAt) {
+	if err != nil || b.now().Before(before.retryAt) {
 		return err
 	}
 	if before.ack != "" {
 		return b.acknowledge(ctx, pool)
 	}
-	if b.due(before, time.Now()).kind != "" {
+	if b.due(before, b.now()).kind != "" {
 		_, err = b.action(ctx, pool, "scheduled")
 		return err
 	}
-	if !before.listening(time.Now()) {
+	if !before.listening(b.now()) {
 		return nil
 	}
 	var answer bool
@@ -76,11 +76,11 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 		s, err := b.state(ctx, tx)
-		if err != nil || s.prompt != before.prompt || !s.listening(time.Now()) {
+		if err != nil || s.prompt != before.prompt || !s.listening(b.now()) {
 			return err
 		}
 		if transportErr != nil {
-			s.failure(transportErr)
+			s.failure(transportErr, b.now())
 			return b.persist(ctx, tx, s)
 		}
 		for _, u := range updates {
@@ -88,7 +88,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 				continue
 			}
 			s.offset = u.ID + 1
-			s.lastUpdate = time.Now()
+			s.lastUpdate = b.now()
 			if !b.valid(u.Callback, s, s.lastUpdate) {
 				continue
 			}
@@ -98,7 +98,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			}
 			if accepted {
 				s.ack = u.Callback.ID
-				s.ackUntil = time.Now().Add(15 * time.Second)
+				s.ackUntil = b.now().Add(15 * time.Second)
 				answer = true
 				// Leave the tail unconfirmed until this action is durable and answered.
 				break
@@ -118,7 +118,7 @@ func (b *Telegram) batch(ctx context.Context, tx pgx.Tx, before telegramState) (
 	for size := 20; ; size /= 2 {
 		s, err := b.state(ctx, tx)
 		if err != nil || s.prompt != before.prompt || s.offset != before.offset || s.ack != "" ||
-			!s.listening(time.Now()) || time.Now().Before(s.retryAt) {
+			!s.listening(b.now()) || b.now().Before(s.retryAt) {
 			return nil, err
 		}
 		var granted bool
@@ -139,10 +139,10 @@ func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
 	return b.withDelivery(ctx, pool, func(_ pgx.Tx) error {
 		var ack string
 		err := b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
-			if s.ack == "" || time.Now().Before(s.retryAt) {
+			if s.ack == "" || b.now().Before(s.retryAt) {
 				return nil
 			}
-			if time.Now().Before(s.ackUntil) && s.Status == "paired" {
+			if b.now().Before(s.ackUntil) && s.Status == "paired" {
 				ack = s.ack
 				return nil
 			}
@@ -162,7 +162,7 @@ func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
 				return nil
 			}
 			if delivery != nil {
-				s.failure(delivery)
+				s.failure(delivery, b.now())
 			} else {
 				s.ack = ""
 			}
@@ -206,7 +206,7 @@ func (b *Telegram) apply(ctx context.Context, tx pgx.Tx, s *telegramState, data 
 		return false, nil
 	}
 	if s.openRequest(data) {
-		s.progress.OpenUntil = time.Now().Add(promptLifetime)
+		s.progress.OpenUntil = b.now().Add(promptLifetime)
 		return true, nil
 	}
 	if s.progress.Kind != "" && s.progress.Kind != "menu" {
@@ -216,7 +216,7 @@ func (b *Telegram) apply(ctx context.Context, tx pgx.Tx, s *telegramState, data 
 	switch {
 	case !s.rated && len(action) == 1 && action[0] >= '1' && action[0] <= '5':
 		entry.Observation = Observation{
-			Kind: "check_in", ObservedAt: time.Now().In(b.zone).Format("2006-01-02T15:04:05.000000Z07:00"),
+			Kind: "check_in", ObservedAt: b.now().In(b.zone).Format("2006-01-02T15:04:05.000000Z07:00"),
 			Timezone: b.zone.String(), Scores: map[string]int{"energy": int(action[0] - '0')},
 		}
 		if !entry.validate() {

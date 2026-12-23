@@ -269,6 +269,7 @@ func TestTelegramBatchTail(t *testing.T) {
 }
 
 type fakeTelegram struct {
+	now                func() time.Time
 	t                  *testing.T
 	queue              []string
 	calls, sends, acks int
@@ -379,7 +380,11 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (f *fakeTelegram) message() string {
-	return fmt.Sprintf(`{"message_id":%d,"date":%d,"chat":{"type":"private","id":42},"from":{"id":71,"is_bot":true},"text":"discard-me"}`, f.sends, time.Now().Unix())
+	now := time.Now
+	if f.now != nil {
+		now = f.now
+	}
+	return fmt.Sprintf(`{"message_id":%d,"date":%d,"chat":{"type":"private","id":42},"from":{"id":71,"is_bot":true},"text":"discard-me"}`, f.sends, now().Unix())
 }
 
 func (f *fakeTelegram) callback(id int, data string) string {
@@ -393,6 +398,9 @@ func fakeBot(t *testing.T, f *fakeTelegram) *Telegram {
 		t.Fatal("invalid fixture")
 	}
 	bot.client.Transport = f
+	if f.now != nil {
+		bot.now = f.now
+	}
 	return &bot
 }
 
@@ -435,7 +443,7 @@ func TestTelegramTransport(t *testing.T) {
 func TestTelegramConcurrentBackoff(t *testing.T) {
 	s := telegramState{retryAt: time.Now().Add(time.Minute)}
 	retry := s.retryAt
-	s.failure(errTransport)
+	s.failure(errTransport, time.Now())
 	if !s.retryAt.Equal(retry) {
 		t.Fatal("concurrent failure shortened provider backoff")
 	}

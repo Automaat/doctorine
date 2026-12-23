@@ -1,14 +1,20 @@
 package journal
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var errDaytimeWindow = errors.New("daytime window conflicts with interview count")
 
 type telegramRequest struct {
 	AccountID int       `json:"account_id"`
@@ -20,7 +26,7 @@ type telegramRequest struct {
 func (r telegramRequest) valid() bool {
 	switch r.Action {
 	case "schedule":
-		return r.Revision != nil && r.Schedule != nil && r.Schedule.valid()
+		return r.Revision != nil && r.Schedule != nil && r.Schedule.validFields()
 	case "hide":
 		return r.Revision != nil && r.Schedule == nil
 	case "pair", "menu", "quick", "disconnect":
@@ -43,12 +49,39 @@ func (b *Telegram) view(s telegramState) any {
 }
 
 type schedule struct {
-	Morning    string `json:"morning"`
-	Daytime    int    `json:"daytime"`
-	Evening    string `json:"evening"`
-	QuietStart string `json:"quiet_start"`
-	QuietEnd   string `json:"quiet_end"`
-	Paused     bool   `json:"paused"`
+	Morning    string        `json:"morning"`
+	Daytime    int           `json:"daytime"`
+	Window     daytimeWindow `json:"daytime_window,omitzero"`
+	Evening    string        `json:"evening"`
+	QuietStart string        `json:"quiet_start"`
+	QuietEnd   string        `json:"quiet_end"`
+	Paused     bool          `json:"paused"`
+}
+
+type daytimeWindow struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+	reset bool
+}
+
+// An omitted window comes from a legacy client. Only explicit null clears it.
+func (w *daytimeWindow) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*w = daytimeWindow{reset: true}
+		return nil
+	}
+	type fields daytimeWindow
+	var value fields
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&value); err != nil {
+		return err
+	}
+	if value.Start == "" || value.End == "" {
+		return errors.New("daytime window requires both times")
+	}
+	*w = daytimeWindow(value)
+	return nil
 }
 
 func clockMinute(value string) int {
@@ -60,6 +93,16 @@ func clockMinute(value string) int {
 }
 
 func (p schedule) valid() bool {
+	return p.validFields() && (p.Window.Start == "" || p.Daytime == 1)
+}
+
+func (p schedule) validFields() bool {
+	if p.Window.Start != "" || p.Window.End != "" {
+		start, end := clockMinute(p.Window.Start), clockMinute(p.Window.End)
+		if start < 11*60 || start >= end || end > 18*60 {
+			return false
+		}
+	}
 	morning, evening := clockMinute(p.Morning), clockMinute(p.Evening)
 	return (p.Morning == "" || morning >= 0 && morning < 11*60) &&
 		(p.Evening == "" || evening >= 18*60) && p.Daytime >= 0 && p.Daytime <= 2 &&
@@ -67,8 +110,10 @@ func (p schedule) valid() bool {
 }
 
 func (p schedule) quiet(now time.Time) bool {
-	start, end := clockMinute(p.QuietStart), clockMinute(p.QuietEnd)
-	minute := now.Hour()*60 + now.Minute()
+	return quietMinute(now.Hour()*60+now.Minute(), clockMinute(p.QuietStart), clockMinute(p.QuietEnd))
+}
+
+func quietMinute(minute, start, end int) bool {
 	if start > end {
 		return minute >= start || minute < end
 	}
@@ -82,6 +127,7 @@ type shortcut struct {
 
 type progress struct {
 	Sent      map[string]string `json:"sent,omitempty"`
+	SingleDay string            `json:"single_day,omitempty"`
 	Kind      string            `json:"kind,omitempty"`
 	Answered  int               `json:"answered,omitempty"`
 	Snoozed   bool              `json:"snoozed,omitempty"`
@@ -105,6 +151,15 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 			s.progress.Shortcut = shortcut{}
 		}
 		if !hide {
+			// Older editors echo unknown fields when switching to Off or Two.
+			if p.Daytime != 1 && p.Window.Start != "" && p.Window != s.schedule.Window {
+				return errDaytimeWindow
+			}
+			if p.Window.reset || p.Daytime != 1 {
+				p.Window = daytimeWindow{}
+			} else if p.Window == (daytimeWindow{}) {
+				p.Window = s.schedule.Window
+			}
 			s.schedule = p
 			s.progress.ResumeAt = time.Time{}
 		}
@@ -126,6 +181,42 @@ type deliveryPlan struct {
 
 func (p deliveryPlan) automatic() bool {
 	return p.slot != "" || p.snoozed || p.kind == "events"
+}
+
+// Choose from the whole local day, independent of poll time or service uptime.
+func (p schedule) customDue(local time.Time, seed uint64) bool {
+	start, end := clockMinute(p.Window.Start), clockMinute(p.Window.End)
+	minute := local.Hour()*60 + local.Minute()
+	if minute < start || minute >= end {
+		return false
+	}
+	quietStart, quietEnd := clockMinute(p.QuietStart), clockMinute(p.QuietEnd)
+	year, month, day := local.Date()
+	eligible := make([]time.Time, 0, end-start)
+	for i := start; i < end; i++ {
+		if quietMinute(i, quietStart, quietEnd) {
+			continue
+		}
+		at := time.Date(year, month, day, i/60, i%60, 0, 0, local.Location())
+		if at.Day() != day || at.Hour()*60+at.Minute() != i {
+			continue
+		}
+		// If Date picked the later occurrence of a folded minute, use the first.
+		if transition, _ := at.ZoneBounds(); !transition.IsZero() {
+			_, before := transition.Add(-time.Second).Zone()
+			_, after := at.Zone()
+			earlier := at.Add(time.Duration(after-before) * time.Second)
+			if before > after && earlier.Before(transition) {
+				at = earlier
+			}
+		}
+		eligible = append(eligible, at)
+	}
+	if len(eligible) == 0 {
+		return false
+	}
+	at := eligible[seed%uint64(len(eligible))]
+	return !local.Before(at) && local.Sub(at) < promptLifetime
 }
 
 func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
@@ -158,10 +249,16 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 		{"morning", "morning", clockMinute(p.Morning)},
 		{"evening", "evening", clockMinute(p.Evening)},
 	}
-	for i := range p.Daytime {
-		slots = append(slots, window{
-			fmt.Sprintf("day%d", i), "daytime", 11*60 + i*210 + int(seed[i])*180/256,
-		})
+	if p.Window.Start != "" {
+		if s.progress.Sent["day0"] < day && s.progress.Sent["day1"] < day && p.customDue(local, binary.BigEndian.Uint64(seed[:])) {
+			return deliveryPlan{kind: "daytime", slot: "day0", day: day}
+		}
+	} else if s.progress.SingleDay < day {
+		for i := range p.Daytime {
+			slots = append(slots, window{
+				fmt.Sprintf("day%d", i), "daytime", 11*60 + i*210 + int(seed[i])*180/256,
+			})
+		}
 	}
 	for _, slot := range slots {
 		if slot.at >= 0 && minute >= slot.at && minute < slot.at+5 && s.progress.Sent[slot.name] < day {
@@ -183,6 +280,9 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 			s.progress.Sent = make(map[string]string)
 		}
 		s.progress.Sent[plan.slot] = plan.day
+		if plan.kind == "daytime" && s.schedule.Window.Start != "" {
+			s.progress.SingleDay = plan.day
+		}
 	}
 	// A manual menu replaces a snoozed interview only once delivered.
 	if plan.automatic() {
@@ -194,15 +294,15 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 	}
 }
 
-func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64) {
+func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64, now time.Time) {
 	if plan.kind == "pair" {
 		s.Status = "pending"
 	}
 	s.messageID = id
 	s.prompt = nonce
 	s.rated = false
-	s.expires = time.Now().Add(promptLifetime)
-	s.nextSend = time.Now().Add(10 * time.Second)
+	s.expires = now.Add(promptLifetime)
+	s.nextSend = now.Add(10 * time.Second)
 	// A poll can snooze the previous interview while this send is in flight.
 	s.progress.ResumeAt = time.Time{}
 	s.progress.Kind = plan.kind

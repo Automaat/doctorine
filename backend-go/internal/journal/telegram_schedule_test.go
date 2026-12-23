@@ -150,6 +150,34 @@ func TestTelegramScheduleAPI(t *testing.T) {
 		t.Fatal("schedule response")
 	}
 	post(1, body, 409)
+	legacy := strings.Replace(strings.Replace(body, `"revision":0`, `"revision":1`, 1), `"daytime":0`, `"daytime":1`, 1)
+	window := func(value string) string {
+		return strings.Replace(legacy, `"daytime":1`, `"daytime":1,"daytime_window":`+value, 1)
+	}
+	for _, invalid := range []string{
+		`{}`, `{"start":"12:45"}`, `{"end":"15:45"}`, `{"start":"","end":""}`,
+		`{"start":"12:45:00","end":"15:45"}`, `{"start":"11:60","end":"15:45"}`,
+		`{"start":"12:45","end":"12:45"}`, `{"start":"12:45","end":"11:45"}`,
+		`{"start":"10:59","end":"15:45"}`, `{"start":"12:45","end":"18:01"}`,
+		`{"start":"12:45","end":"15:45","extra":true}`,
+	} {
+		post(1, window(invalid), 400)
+	}
+	const interval = `{"start":"12:45","end":"15:45"}`
+	custom := window(interval)
+	post(1, strings.Replace(custom, `"daytime":1`, `"daytime":2`, 1), 400)
+	post(1, strings.Replace(custom, `"daytime":1`, `"daytime":0`, 1), 400)
+	post(2, strings.Replace(custom, `"account_id":1`, `"account_id":2`, 1), 403)
+	post(1, custom, 200)
+	post(1, window("null"), 409)
+	legacyEdit := strings.Replace(legacy, `"revision":1`, `"revision":2`, 1)
+	legacyEdit = strings.Replace(legacyEdit, `"paused":false`, `"paused":true`, 1)
+	if response := post(1, legacyEdit, 200); !strings.Contains(response, interval) || !strings.Contains(response, `"paused":true`) {
+		t.Fatal("legacy pause did not retain custom times")
+	}
+	if response := post(1, strings.Replace(window("null"), `"revision":1`, `"revision":3`, 1), 200); strings.Contains(response, "daytime_window") {
+		t.Fatal("explicit clear kept custom times")
+	}
 	if f.sends != 1 {
 		t.Fatal("configuration sent a prompt")
 	}
@@ -157,6 +185,86 @@ func TestTelegramScheduleAPI(t *testing.T) {
 	post(1, body, 409)
 	if err := b.poll(t.Context(), pool); err != nil || f.sends != 1 {
 		t.Fatal("sent after disconnect", err)
+	}
+}
+
+func TestTelegramLegacyWindow(t *testing.T) {
+	b, f, pool, _ := pairedInterview(t)
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 1})
+	r := chi.NewRouter()
+	Register(r, pool, b)
+	request := func(method, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, method, "/api/journal/telegram", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("got %d want %d", w.Code, want)
+		}
+		return w.Body.String()
+	}
+	read := func(count int, custom bool) (int64, map[string]any) {
+		t.Helper()
+		var view struct {
+			Revision int64          `json:"revision"`
+			Schedule map[string]any `json:"schedule"`
+		}
+		body := request(http.MethodGet, "", 200)
+		if err := json.Unmarshal([]byte(body), &view); err != nil {
+			t.Fatal(err)
+		}
+		_, hasWindow := view.Schedule["daytime_window"]
+		if view.Schedule["daytime"] != float64(count) || hasWindow != custom {
+			t.Fatal("unexpected saved mode or window", body)
+		}
+		return view.Revision, view.Schedule
+	}
+	now := time.Date(2027, 1, 5, 11, 0, 0, 0, time.UTC)
+	f.now = func() time.Time { return now }
+	b.zone, b.now = time.UTC, f.now
+	for i, mode := range []int{0, 2} {
+		revision, _ := read(i, false)
+		if _, err := b.configure(ctx, pool, revision, customSchedule("11:00", "11:01"), false); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.poll(ctx, pool); err != nil || f.sends != i+2 {
+			t.Fatal("missing initial daytime delivery", err)
+		}
+		for _, next := range []int{mode, 1} {
+			previous := 1
+			if next == 1 {
+				previous = mode
+			}
+			rev, settings := read(previous, next != 1)
+			if settings == nil {
+				t.Fatal("missing schedule in paired Telegram response")
+			}
+			settings["daytime"] = next
+			payload, err := json.Marshal(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf(`{"account_id":1,"action":"schedule","revision":%d,"schedule":%s}`, rev, payload)
+			if next != 1 {
+				request(http.MethodPost, strings.Replace(body, "11:01", "11:02", 1), 400)
+			}
+			request(http.MethodPost, body, 200)
+			request(http.MethodPost, body, 409)
+			if latest, _ := read(next, false); latest != rev+1 {
+				t.Fatal("unexpected revision after mode switch")
+			}
+			s, err := b.state(ctx, pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for minute := range 7 * 60 {
+				if b.due(s, now.Add(time.Duration(minute)*time.Minute)).kind != "" {
+					t.Fatal("mode switch added a same-day interview")
+				}
+			}
+		}
+		now = now.Add(24 * time.Hour)
 	}
 }
 
@@ -539,7 +647,7 @@ func TestTelegramEveningMidnight(t *testing.T) {
 		plan := deliveryPlan{kind: "evening", snoozed: snoozed}
 		var s telegramState
 		s.claim(plan, at)
-		s.delivered(plan, fmt.Sprintf("evening-%t", snoozed), 2)
+		s.delivered(plan, fmt.Sprintf("evening-%t", snoozed), 2, at)
 		s.lastUpdate = at.Add(3 * time.Minute)
 		tx, err := pool.Begin(ctx)
 		if err != nil {

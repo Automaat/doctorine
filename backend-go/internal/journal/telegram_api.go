@@ -16,6 +16,7 @@ import (
 )
 
 type Telegram struct {
+	now             func() time.Time
 	owner           int
 	bot, chat, user int64
 	zone            *time.Location
@@ -63,7 +64,7 @@ func LoadTelegram(getenv func(string) string) (Telegram, bool, error) {
 		return Telegram{}, false, errConfig
 	}
 	return Telegram{
-		owner: int(owner), bot: bot, chat: chat, user: user, zone: zone,
+		now: time.Now, owner: int(owner), bot: bot, chat: chat, user: user, zone: zone,
 		binding:  sha256.Sum256([]byte(token + "\x00" + strconv.FormatInt(chat, 10) + "\x00" + name)),
 		endpoint: "https://api.telegram.org/bot" + token + "/",
 		client:   &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
