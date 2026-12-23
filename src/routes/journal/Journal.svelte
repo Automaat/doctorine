@@ -212,6 +212,9 @@
 {#if !compact}
 	<div class="flex flex-wrap items-end gap-3">
 		<Button href="/journal/timeline">Travel and daily context</Button>
+		{#if !busy && !draft}
+			<Button href="/journal/comparisons">Porównania</Button>
+		{/if}
 		<label class="field-label"
 			>Journal day
 			<input
