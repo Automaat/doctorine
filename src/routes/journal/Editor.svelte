@@ -2,17 +2,21 @@
 	import { Button, FormError, TextInput } from '@smykla-skalski/sui';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/apiClient';
-	import { kinds, scales, units, minutes, type Entry } from './journal';
+	import { kinds, personalEvents, units, minutes, endAfterMinutes, type Entry } from './journal';
+	import CheckIn from './CheckIn.svelte';
+	import Rating from './Rating.svelte';
 
 	let {
 		initial,
 		account,
 		sensitive,
+		compact = false,
 		close
 	}: {
 		initial: Entry;
 		account: number;
 		sensitive: boolean;
+		compact?: boolean;
 		close: (saved?: Entry) => void;
 	} = $props();
 	const seed = untrack(() => initial);
@@ -22,6 +26,9 @@
 	let offset = $state(originalOffset);
 	let duration = $state<number | null | undefined>(minutes(seed));
 	let scores = $state<Record<string, number | undefined>>({ ...seed.scores });
+	let attempt = $state(seed.activity_attempt);
+	const instant = $derived(kind === 'sleepiness');
+	const interval = $derived(kind === 'rest' || kind === 'absorption');
 	let intensity = $state(seed.intensity);
 	let recovery = $state(seed.recovery);
 	let activity = $state(seed.activity ?? '');
@@ -44,22 +51,30 @@
 			kind,
 			observed_at
 		};
+		if (Object.hasOwn(personalEvents, kind)) entry.provenance = 'spontaneous';
+		else if (seed.provenance && (kind === 'check_in' || seed.provenance === 'spontaneous'))
+			entry.provenance = seed.provenance;
 		const sameInterval = sameStart && (duration ?? undefined) === minutes(seed);
 		if (sameInterval && seed.timezone) entry.timezone = seed.timezone;
 		if (kind === 'check_in') {
 			const chosen = Object.entries(scores).filter(
 				(pair): pair is [string, number] => pair[1] !== undefined
 			);
-			if (!chosen.length) throw new Error('Choose at least one rating.');
-			entry.scores = Object.fromEntries(chosen);
+			if (!chosen.length && !attempt) throw new Error('Wybierz odpowiedź lub pomiń wpis.');
+			if (attempt) entry.activity_attempt = attempt;
+			if (chosen.length) entry.scores = Object.fromEntries(chosen);
+			if (!attempt && scores.pleasure && scores.desire_to_act)
+				throw new Error(
+					'Zapisz chęć działania w osobnym wpisie, aby zachować wcześniejszą ocenę przyjemności.'
+				);
+		} else if (instant) {
+			entry.intensity = intensity;
 		} else {
 			if (sameInterval && seed.ended_at) {
 				entry.ended_at = seed.ended_at;
 			} else if (duration !== undefined && duration !== null) {
 				if (duration <= 0) throw new Error('Duration must be positive.');
-				const start = Date.parse(observed_at.replace(/(?:Z|[+-]\d\d:\d\d)$/, 'Z'));
-				const localEnd = new Date(start + Math.round(duration * 60000));
-				entry.ended_at = localEnd.toISOString().replace(/(?:\.000)?Z$/, offset);
+				entry.ended_at = endAfterMinutes(observed_at, duration, offset);
 			}
 			if (activity.trim()) entry.activity = activity.trim();
 			if (intensity) entry.intensity = intensity;
@@ -100,24 +115,36 @@
 
 <form class="space-y-4 rounded-md border border-line bg-surface p-4" onsubmit={confirm}>
 	<h2 class="font-semibold">
-		{seed.revision ? 'Correct version ' + seed.revision : 'Review journal entry'}
+		{compact
+			? 'Krótki wpis na dziś'
+			: seed.revision
+				? 'Correct version ' + seed.revision
+				: 'Review journal entry'}
 	</h2>
 	<div class="grid gap-3 sm:grid-cols-3">
-		<label class="field-label"
-			>Event
-			<select
-				class="native-field"
-				bind:value={kind}
-				onchange={(e) => {
-					unit = units[e.currentTarget.value]?.[0];
-					amount = undefined;
-				}}
+		{#if !compact}
+			<label class="field-label"
+				>Event
+				<select
+					class="native-field"
+					bind:value={kind}
+					onchange={(e) => {
+						unit = units[e.currentTarget.value]?.[0];
+						amount = undefined;
+						if (e.currentTarget.value === 'sleepiness' || kind === 'sleepiness')
+							intensity = undefined;
+					}}
+				>
+					{#each Object.entries(kinds) as [key, label]}
+						{#if seed.source === 'doctorine' || !Object.hasOwn(personalEvents, key)}<option
+								value={key}>{label}</option
+							>{/if}
+					{/each}
+				</select></label
 			>
-				{#each Object.entries(kinds) as [key, label]}<option value={key}>{label}</option>{/each}
-			</select></label
-		>
+		{/if}
 		<label class="field-label"
-			>Local start
+			>{compact ? 'Data i godzina' : 'Local start'}
 			<input
 				class="native-field"
 				required
@@ -127,26 +154,18 @@
 			/></label
 		>
 		<label class="field-label"
-			>UTC offset
+			>{compact ? 'Przesunięcie względem UTC' : 'UTC offset'}
 			<TextInput required bind:value={offset} placeholder="+00:00" /></label
 		>
 	</div>
 	{#if kind === 'check_in'}
-		<fieldset class="grid gap-3 sm:grid-cols-3">
-			<legend class="mb-2 text-sm">Optional ratings · 1 lowest, 5 highest</legend>
-			{#each Object.entries(scales) as [key, label]}
-				{#if key !== 'libido' || (sensitive && seed.source !== 'device')}
-					<label class="field-label"
-						>{label}
-						<select class="native-field" bind:value={scores[key]}>
-							<option value={undefined}>No rating</option>
-							{#each [1, 2, 3, 4, 5] as n}<option value={n}>{n}</option>{/each}
-						</select></label
-					>
-				{/if}
-			{/each}
-		</fieldset>
+		<CheckIn {seed} {sensitive} {compact} bind:scores bind:attempt />
+	{:else if instant}
+		<Rating field="sleepiness" required bind:value={intensity} />
 	{:else}
+		{#if kind === 'absorption'}<p>
+				Potwierdzam okres intensywnego pochłonięcia czynnością. Samo skupienie nie wystarcza.
+			</p>{/if}
 		<div class="grid gap-3 sm:grid-cols-2">
 			{#if seed.source !== 'device'}
 				<label class="field-label"
@@ -155,9 +174,10 @@
 				>
 			{/if}
 			<label class="field-label"
-				>Duration in minutes (optional)
+				>Duration in minutes {interval ? '(required)' : '(optional)'}
 				<input
 					type="number"
+					required={interval}
 					min="0.00000001"
 					step="any"
 					max="1440"
@@ -165,14 +185,8 @@
 					bind:value={duration}
 				/></label
 			>
-			<label class="field-label"
-				>Intensity (1–5, optional)
-				<input type="number" min="1" max="5" class="native-field" bind:value={intensity} /></label
-			>
-			<label class="field-label"
-				>Recovery (1–5, optional)
-				<input type="number" min="1" max="5" class="native-field" bind:value={recovery} /></label
-			>
+			<Rating field="intensity" label="Nasilenie" bind:value={intensity} />
+			<Rating field="recovery" label="Regeneracja po zdarzeniu" bind:value={recovery} />
 			{#if units[kind]}
 				<label class="field-label"
 					>Amount (optional)
@@ -196,7 +210,11 @@
 	{/if}
 	{#if error}<FormError message={error} />{/if}
 	<div class="flex flex-wrap gap-2">
-		<Button type="submit" disabled={saving} tone="signal">Confirm entry</Button>
-		<Button type="button" disabled={saving} onclick={() => close()}>Discard</Button>
+		<Button type="submit" disabled={saving} tone="signal"
+			>{compact ? 'Zapisz wpis' : 'Confirm entry'}</Button
+		>
+		<Button type="button" disabled={saving} onclick={() => close()}
+			>{compact ? 'Pomiń wpis' : 'Discard'}</Button
+		>
 	</div>
 </form>

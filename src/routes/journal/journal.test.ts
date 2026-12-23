@@ -16,13 +16,97 @@ afterEach(() => {
 });
 
 const consent = { source: 'doctorine', purpose: 'journal', revision: 1, granted: true };
-function setup(enabled = true, events: Entry[] = []) {
+async function skipCheckIn() {
+	await fireEvent.click(await screen.findByText('Pomiń wpis'));
+	await screen.findByText('Add entry');
+}
+async function setup(enabled = true, events: Entry[] = []) {
 	vi.mocked(api.get).mockImplementation(async (path) =>
 		path === '/api/consents' ? [{ ...consent, granted: enabled }] : events
 	);
 	render(Journal, { account: 7 });
+	if (enabled) await skipCheckIn();
 }
 const button = (name: string) => screen.getByRole('button', { name });
+
+it('holds previous observations until a routine check-in is confirmed and distinguishes later events', async () => {
+	const events: Entry[] = [
+		{
+			source: 'doctorine',
+			kind: 'check_in',
+			client_id: 'old',
+			revision: 1,
+			observed_at: '2026-02-01T10:00:00Z',
+			scores: { pleasure: 3 }
+		}
+	];
+	vi.mocked(api.get).mockImplementation(async (path) =>
+		path === '/api/consents' ? [consent] : [...events]
+	);
+	vi.mocked(api.post).mockImplementation(async (_, body) => {
+		const { entry } = body as { entry: Entry };
+		events.push(entry);
+		return entry;
+	});
+	render(Journal, { account: 7 });
+	await screen.findByText('Krótki wpis na dziś');
+	await fireEvent.change(screen.getByLabelText('Energia'), { target: { value: '4' } });
+	await fireEvent.click(screen.getByText('Więcej pytań (opcjonalnie)'));
+	await fireEvent.change(screen.getByLabelText('Czy udało się zacząć czynność?'), {
+		target: { value: 'no_opportunity' }
+	});
+	expect(screen.queryByText('Tryb wpisu nieznany')).toBeNull();
+	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
+	expect(api.post).not.toHaveBeenCalled();
+	await fireEvent.click(button('Zapisz wpis'));
+	await screen.findByText('Wpis rutynowy');
+	expect(screen.getByText('Nie było okazji')).toBeTruthy();
+	expect(screen.getByText('Tryb wpisu nieznany')).toBeTruthy();
+	expect(screen.queryByText(/Przyjemność po rozpoczęciu/)).toBeNull();
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			source: 'doctorine',
+			client_id: expect.any(String),
+			revision: 1,
+			kind: 'check_in',
+			provenance: 'routine',
+			observed_at: expect.any(String),
+			scores: { energy: 4 },
+			activity_attempt: 'no_opportunity'
+		}
+	});
+	async function recordSleepiness(intensity: number) {
+		await fireEvent.click(button('Zapisz senność'));
+		await fireEvent.change(screen.getByLabelText('Senność'), {
+			target: { value: String(intensity) }
+		});
+		await fireEvent.click(button('Confirm entry'));
+		await screen.findByText('Entry saved.');
+		expect(events.at(-1)).toMatchObject({
+			kind: 'sleepiness',
+			provenance: 'spontaneous',
+			revision: 1,
+			intensity
+		});
+	}
+	await recordSleepiness(3);
+	await recordSleepiness(5);
+	expect(events[2].client_id).not.toBe(events[3].client_id);
+	expect(screen.getAllByText('Wpis spontaniczny')).toHaveLength(2);
+});
+
+it('keeps the voluntary entry ahead of history after a save fails', async () => {
+	vi.mocked(api.get).mockResolvedValue([consent]);
+	vi.mocked(api.post).mockRejectedValueOnce(new Error('unavailable'));
+	render(Journal, { account: 7 });
+	await fireEvent.change(await screen.findByLabelText('Senność'), { target: { value: '2' } });
+	await fireEvent.click(button('Zapisz wpis'));
+	await screen.findByText(/Save unavailable/);
+	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
+	expect(screen.queryByText('Show all revisions')).toBeNull();
+	expect((screen.getByLabelText('Senność') as HTMLSelectElement).value).toBe('2');
+});
 
 it.each(['preview', 'correction'])('clears an optional duration from a %s', async (mode) => {
 	const entry = {
@@ -33,7 +117,7 @@ it.each(['preview', 'correction'])('clears an optional duration from a %s', asyn
 		observed_at: '2026-07-14T14:30:00Z',
 		ended_at: '2026-07-14T14:50:00Z'
 	};
-	setup(true, mode === 'correction' ? [entry] : []);
+	await setup(true, mode === 'correction' ? [entry] : []);
 	if (mode === 'correction') {
 		await fireEvent.click(await screen.findByText('Correct'));
 	} else {
@@ -53,6 +137,7 @@ it.each(['preview', 'correction'])('clears an optional duration from a %s', asyn
 			source: 'doctorine',
 			kind: 'nap',
 			client_id: mode === 'correction' ? 'nap' : expect.any(String),
+			...(mode === 'correction' ? {} : { provenance: 'spontaneous' }),
 			revision: mode === 'correction' ? 2 : 1,
 			observed_at: mode === 'correction' ? entry.observed_at : expect.any(String)
 		}
@@ -60,7 +145,7 @@ it.each(['preview', 'correction'])('clears an optional duration from a %s', asyn
 });
 
 it('waits for Enter or blur before loading a keyboard-entered date', async () => {
-	setup();
+	await setup();
 	await screen.findByText('Add entry');
 	const input = screen.getByLabelText('Journal day') as HTMLInputElement;
 	input.focus();
@@ -99,7 +184,7 @@ it.each([
 			ended_at,
 			timezone
 		};
-		setup(true, [entry]);
+		await setup(true, [entry]);
 		await screen.findByText('Correct');
 		await fireEvent.click(button('Correct'));
 		const duration = screen.getByLabelText(/Duration in minutes/) as HTMLInputElement;
@@ -149,11 +234,11 @@ it('fails closed on ambiguous, invalid or unsupported text', () => {
 	expect(minutes(propose('Drzemka 23:45 30 min', '2026-07-14') as Entry)).toBe(30);
 });
 it('previews locally and discards without writing', async () => {
-	setup();
+	await setup();
 	const input = await screen.findByLabelText('Describe one event in Polish');
 	await fireEvent.input(input, { target: { value: 'Energia 3 o 10:20' } });
 	await fireEvent.click(button('Preview entry'));
-	expect((screen.getByLabelText('Energy') as HTMLSelectElement).value).toBe('3');
+	expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('3');
 	expect(screen.queryByLabelText('Libido')).toBeNull();
 	await fireEvent.click(button('Discard'));
 	expect(api.post).not.toHaveBeenCalled();
@@ -162,7 +247,7 @@ it('previews locally and discards without writing', async () => {
 	);
 });
 it('requires explicit confirmation and retains the edited time and duration across retries', async () => {
-	setup();
+	await setup();
 	const input = await screen.findByLabelText('Describe one event in Polish');
 	await fireEvent.input(input, { target: { value: 'Drzemka o 14:30 przez 20 minut' } });
 	await fireEvent.click(button('Preview entry'));
@@ -185,6 +270,7 @@ it('requires explicit confirmation and retains the edited time and duration acro
 			client_id: expect.any(String),
 			revision: 1,
 			observed_at: '2026-07-14T23:55:00+01:30',
+			provenance: 'spontaneous',
 			ended_at: '2026-07-15T00:20:00+01:30'
 		}
 	});
@@ -194,7 +280,7 @@ it('requires explicit confirmation and retains the edited time and duration acro
 	expect(api.post).toHaveBeenLastCalledWith('/api/journal', payload);
 });
 it('requires opt-in and binds the change to the displayed account', async () => {
-	setup(false);
+	await setup(false);
 	await screen.findByText(/Grant Doctorine journal access/);
 	expect(screen.queryByRole('button', { name: 'Add entry' })).toBeNull();
 	await fireEvent.click(button('Grant Doctorine · Journal entries'));
@@ -234,7 +320,7 @@ it('grants and revokes Garmin clocks independently of journal entries', async ()
 });
 
 it('withdraws with a new revision even when collection is off', async () => {
-	setup(false, [
+	await setup(false, [
 		{
 			source: 'doctorine',
 			client_id: 'offline',
@@ -262,6 +348,7 @@ it('pairs, requests a safe menu and disconnects without sending journal text', a
 		return [];
 	});
 	render(Journal, { account: 7 });
+	await skipCheckIn();
 	await screen.findByText('Send pairing button');
 	await fireEvent.input(screen.getByLabelText('Describe one event in Polish'), {
 		target: { value: 'discard-me' }
@@ -301,6 +388,7 @@ it.each([
 		.mockReturnValueOnce(send.promise)
 		.mockResolvedValueOnce({ status: 'disconnected' });
 	render(Journal, { account: 7 });
+	await skipCheckIn();
 	(await screen.findByRole('button', { name: label })).click();
 	await tick();
 	button('Disconnect Telegram').click();
@@ -318,7 +406,7 @@ it.each([
 });
 
 it('limits Telegram entries to withdrawal in Doctorine', async () => {
-	setup(false, [
+	await setup(false, [
 		{
 			source: 'telegram',
 			client_id: 'sample',
@@ -356,6 +444,7 @@ it('saves an explicit private interview schedule and can disable the persistent 
 		return [];
 	});
 	render(Journal, { account: 7 });
+	await skipCheckIn();
 	await fireEvent.click(await screen.findByText(/Optional schedule/));
 	expect(vi.mocked(api.post)).not.toHaveBeenCalled();
 	await fireEvent.input(screen.getByLabelText('Morning before 11:00'), {
@@ -434,6 +523,11 @@ it.each([true, false])(
 			return [{ day, metric: 'sleep', definition: 'total', unit: 'min', value: 420 }];
 		});
 		render(Journal, { account: 7 });
+		await screen.findByText('Krótki wpis na dziś');
+		expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
+		expect(screen.queryByText('Show device summary')).toBeNull();
+		expect(screen.queryByText('Show all revisions')).toBeNull();
+		await skipCheckIn();
 		const show = await screen.findByText('Show device summary');
 		expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
 			'/api/consents',
