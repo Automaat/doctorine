@@ -152,6 +152,13 @@ use the complete individual pairs below.
 
 ## Blood pressure
 
+[Local FHIR monitor exports](../../../docs/device-sync.md#local-blood-pressure-monitor-export)
+use a separate device grant. The measurement store expands only the latest
+complete revision from `sync_pressures` into samples for interactive sessions.
+Source `fhir-monitor` uses the local monitor UUID as its profile, priority 30
+and the observation's fixed UTC offset for the local day. Correct or withdraw
+these groups through sync. Existing provider sample imports follow below.
+
 Import each individual reading under its own stable `group_id`. Use a separate
 sample ID per component. All components use `metric: blood_pressure` with
 the same instant, timezone, session and quality. Leave room and end time empty.

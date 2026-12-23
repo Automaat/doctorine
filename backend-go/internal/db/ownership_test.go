@@ -236,6 +236,7 @@ func checkInterviewMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) 
  FROM journal_telegram WHERE owner_id=10`).Scan(&ok); err != nil || !ok {
 		t.Fatal("upgrade changed existing menu or opted owner in", err)
 	}
+	checkPressureMigration(t, conn, m, version)
 	if err := m.MigrateTo(ctx, version-1); err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +248,40 @@ func checkInterviewMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) 
 		t.Fatal(err)
 	}
 	if err := m.MigrateTo(ctx, 25); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkPressureMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator, interviews int32) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := conn.Exec(ctx, `UPDATE journal_telegram SET schedule_revision=2 WHERE owner_id=10;
+ INSERT INTO source_consents(owner_id,source,purpose,granted,revision) VALUES(10,'device','calendar',true,1);
+ INSERT INTO sync_clients(owner_id,token_hash,scopes,cursor) VALUES(10,'synthetic','{"calendar":1}',3)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int32{interviews + 1, interviews} {
+		if err := m.MigrateTo(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+		var ok bool
+		err := conn.QueryRow(ctx, `SELECT
+ (SELECT schedule_revision=2 AND prompt='energy' FROM journal_telegram WHERE owner_id=10)
+ AND (SELECT cursor=3 AND scopes='{"calendar":1}' FROM sync_clients WHERE owner_id=10)
+ AND (SELECT granted AND revision=1 FROM source_consents WHERE owner_id=10 AND source='device' AND purpose='calendar')
+ AND NOT EXISTS(SELECT FROM source_consents WHERE purpose='pressure')
+ AND (to_regclass('sync_pressures') IS NOT NULL)=$1`, version > interviews).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatal("pressure migration changed existing state or did not match version", version, err)
+		}
+		if version > interviews {
+			if err := conn.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM sync_pressures)").Scan(&ok); err != nil || !ok {
+				t.Fatal("upgrade created pressure history", err)
+			}
+		}
+	}
+	if _, err := conn.Exec(ctx, `DELETE FROM sync_clients WHERE owner_id=10;
+ DELETE FROM source_consents WHERE owner_id=10 AND source='device' AND purpose='calendar'`); err != nil {
 		t.Fatal(err)
 	}
 }

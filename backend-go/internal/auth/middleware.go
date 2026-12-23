@@ -12,7 +12,15 @@ import (
 
 const CookieName = "doctorine_token"
 
-type userKey struct{}
+type (
+	userKey    struct{}
+	sessionKey struct{}
+)
+
+// IsSession distinguishes interactive reads from personal token access.
+func IsSession(ctx context.Context) bool {
+	return ctx.Value(sessionKey{}) == true
+}
 
 // WithUser carries a verified identity into work detached from an HTTP request.
 func WithUser(ctx context.Context, user *User) context.Context {
@@ -91,6 +99,9 @@ func Authenticate(store Authenticator) func(http.Handler) http.Handler {
 				return
 			}
 			ctx := WithUser(r.Context(), user)
+			if !strings.HasPrefix(raw, PersonalTokenPrefix) {
+				ctx = context.WithValue(ctx, sessionKey{}, true)
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

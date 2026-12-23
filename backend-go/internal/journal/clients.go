@@ -33,6 +33,7 @@ func (h handler) registerClients(r chi.Router) {
 	r.Method(http.MethodPost, "/api/sync/clients/revoke", auth.RequireSession(http.HandlerFunc(h.revoke)))
 	r.Method(http.MethodGet, "/api/sync/aggregates", auth.RequireSession(http.HandlerFunc(h.aggregates)))
 	r.Method(http.MethodPost, "/api/sync/aggregates", auth.RequireSession(http.HandlerFunc(h.correctAggregate)))
+	r.Method(http.MethodPost, "/api/sync/pressures", auth.RequireSession(http.HandlerFunc(h.correctPressure)))
 }
 
 func (h handler) clients(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +60,7 @@ func checkPurpose(ctx context.Context, tx pgx.Tx, owner int, purpose string, rev
 	scope := Scope{"device", purpose}
 	if purpose == "journal" {
 		scope.Source = "doctorine"
-	} else if aggregateLimits[purpose] == nil {
+	} else if purpose != "pressure" && aggregateLimits[purpose] == nil {
 		return ErrDenied
 	}
 	if revision < 1 {

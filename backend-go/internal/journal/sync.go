@@ -30,10 +30,11 @@ type batch struct {
 	Cursor     *int64      `json:"cursor"`
 	Entries    []Entry     `json:"entries,omitempty"`
 	Aggregates []aggregate `json:"aggregates,omitempty"`
+	Pressures  []Pressure  `json:"pressures,omitempty"`
 }
 
 func (b batch) valid() bool {
-	count := len(b.Entries) + len(b.Aggregates)
+	count := len(b.Entries) + len(b.Aggregates) + len(b.Pressures)
 	if b.AccountID < 1 || b.AccountID > 2147483647 || b.Cursor == nil || *b.Cursor < 0 || count < 1 || count > 100 {
 		return false
 	}
@@ -48,6 +49,13 @@ func (b batch) valid() bool {
 	for _, a := range b.Aggregates {
 		key := a.Family + "/" + a.Day
 		if seen[key] || !a.valid() {
+			return false
+		}
+		seen[key] = true
+	}
+	for _, p := range b.Pressures {
+		key := p.MonitorID + "/" + p.ReadingID
+		if seen[key] || !p.Valid() {
 			return false
 		}
 		seen[key] = true
@@ -143,6 +151,11 @@ func (b batch) apply(ctx context.Context, tx pgx.Tx, hash string) error {
 			return err
 		}
 	}
+	for _, p := range b.Pressures {
+		if err := appendPressure(ctx, tx, b.AccountID, device, p); err != nil {
+			return err
+		}
+	}
 	if retry {
 		return nil
 	}
@@ -161,6 +174,9 @@ func (b batch) authorize(ctx context.Context, tx pgx.Tx, scopes map[string]int32
 	required := make(map[string]bool)
 	if len(b.Entries) > 0 {
 		required["journal"] = true
+	}
+	if len(b.Pressures) > 0 {
+		required["pressure"] = true
 	}
 	for _, a := range b.Aggregates {
 		required[a.Family] = true

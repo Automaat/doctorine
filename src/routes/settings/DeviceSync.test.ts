@@ -49,6 +49,32 @@ it('keeps the approved revisions separate from changing live consent', async () 
 	screen.getByText('Work and hobby totals · revision 7');
 });
 
+it('pairs pressure independently and keeps the approved revision when consent changes', async () => {
+	const pressure = { source: 'device', purpose: 'pressure', revision: 5, granted: true };
+	const client = { id: 8, account_id: 1, scopes: { pressure: 5 } };
+	vi.mocked(api.get)
+		.mockResolvedValueOnce([])
+		.mockResolvedValueOnce([...consent, pressure])
+		.mockResolvedValueOnce([client])
+		.mockResolvedValueOnce([...consent, { ...pressure, revision: 7 }]);
+	vi.mocked(api.post).mockResolvedValue({ ...client, token: 'synthetic-pressure-key' });
+	render(DeviceSync, { account: 1 });
+	const label = 'Blood pressure and associated pulse';
+	const checkbox = await screen.findByLabelText<HTMLInputElement>(label);
+	expect(checkbox.checked).toBe(false);
+	await fireEvent.click(checkbox);
+	await fireEvent.click(screen.getByText('Approve client'));
+	await screen.findByText('synthetic-pressure-key');
+	expect(api.post).toHaveBeenCalledWith('/api/sync/clients', {
+		account_id: 1,
+		scopes: { pressure: 5 }
+	});
+	screen.getByText(label + ' · revision 5');
+	await fireEvent.click(screen.getByText('Hide key'));
+	await screen.findByText(label + ' · revision 5 · consent changed, pair again');
+	expect(screen.queryByText(label + ' · revision 7')).toBeNull();
+});
+
 it('preserves the approved revisions in the handoff if refresh fails', async () => {
 	vi.mocked(api.get)
 		.mockResolvedValueOnce([])
