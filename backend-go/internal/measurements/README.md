@@ -71,6 +71,30 @@ Otherwise the rows stay in `weight_entries` with a null owner, hidden from
 all accounts until an operator verifies ownership and assigns them. Check for
 same-day conflicts before assignment. A downgrade refuses duplicate dates.
 
+### Garmin context
+
+`GET /api/measurements/garmin-context?from=2026-03-01&to=2026-03-31`
+returns an array for the authenticated owner, ordered by day, start,
+profile and group. Both dates are required and inclusive (1–31 days).
+The result is empty when no context has been collected. See the
+[worker opt-in](../garmin/README.md#optional-sleep-and-activity-clocks).
+
+- Match `source_id` (`garmin-personal`), `profile` and `group_id` to
+  measurement rows. `revision` identifies the last context change and can
+  differ from the metric revision. `day` uses the profile's sleep wake
+  date or workout start date, even if the device date differs.
+- `kind` is `sleep` or `activity`. `category` is null for sleep and
+  unrecognized activities. Supported values are `running`, `walking`,
+  `cycling`, `swimming`, `hiking`, `strength_training`, `yoga`, `cardio`,
+  `rowing`, `elliptical`, `skiing` and `multisport`.
+- `started_at` and `ended_at` are UTC instants at measurement precision.
+  Add `start_offset_minutes` and `end_offset_minutes` respectively to
+  reconstruct each local clock. For example, 23:30 UTC with +345 minutes
+  gives 05:15 on the next day. Use the UTC instants for elapsed time.
+- `start_provenance` and `end_provenance` are independent. `device` means
+  a matched provider pair, `profile` means a configured zone fallback,
+  and `unknown` means a null offset. Zero is a valid offset.
+
 ## Watch and scale series
 
 The [Garmin adapter](../garmin/README.md) uses source `garmin-personal`,

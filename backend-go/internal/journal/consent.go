@@ -23,6 +23,7 @@ var catalog = []Scope{
 	{"doctorine", "journal"},
 	{"doctorine", "sensitive"},
 	{"telegram", "journal"},
+	{"garmin-personal", "context"},
 }
 
 type Consent struct {

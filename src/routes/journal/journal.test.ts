@@ -203,6 +203,35 @@ it('requires opt-in and binds the change to the displayed account', async () => 
 		revision: 2
 	});
 });
+it('grants and revokes Garmin clocks independently of journal entries', async () => {
+	const scope = { source: 'garmin-personal', purpose: 'context' };
+	const label = 'Garmin · Sleep and activity clocks';
+	vi.mocked(api.get)
+		.mockResolvedValueOnce([{ ...scope, granted: false, revision: 0 }])
+		.mockResolvedValueOnce([])
+		.mockResolvedValueOnce([{ ...scope, granted: true, revision: 1 }])
+		.mockResolvedValueOnce([])
+		.mockResolvedValueOnce([{ ...scope, granted: false, revision: 2 }])
+		.mockResolvedValueOnce([]);
+	render(Journal, { account: 7 });
+	await fireEvent.click(await screen.findByRole('button', { name: 'Grant ' + label }));
+	expect(api.post).toHaveBeenLastCalledWith('/api/consents', {
+		...scope,
+		account_id: 7,
+		granted: true,
+		revision: 1
+	});
+	await fireEvent.click(await screen.findByRole('button', { name: 'Revoke ' + label }));
+	expect(api.post).toHaveBeenLastCalledWith('/api/consents', {
+		...scope,
+		account_id: 7,
+		granted: false,
+		revision: 2
+	});
+	await screen.findByRole('button', { name: 'Grant ' + label });
+	expect(screen.queryByRole('button', { name: 'Add entry' })).toBeNull();
+});
+
 it('withdraws with a new revision even when collection is off', async () => {
 	setup(false, [
 		{

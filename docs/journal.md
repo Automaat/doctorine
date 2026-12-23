@@ -48,8 +48,10 @@ a conflicting revision to overwrite a different edit.
 
 `GET /api/consents` returns an array of supported scopes. Each has `source`,
 `purpose`, `granted` and `revision`. Missing settings read as false at revision 0.
-The supported pairs are `doctorine/journal`, `doctorine/sensitive` and
-`telegram/journal`. Change one scope with `POST /api/consents`.
+The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
+`telegram/journal` and `garmin-personal/context`. The last controls
+[Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
+independently of metric imports. Change one scope with `POST /api/consents`.
 
 ```json
 { "account_id": 1, "source": "doctorine", "purpose": "journal", "granted": true, "revision": 1 }

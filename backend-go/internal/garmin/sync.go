@@ -40,11 +40,12 @@ func (c *client) lock(ctx context.Context, tx pgx.Tx, connect bool) (connection,
 		if _, err := tx.Exec(ctx, lifecycleLock); err != nil {
 			return state, err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO garmin_personal (owner_id,profile,account,generation) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (singleton) DO UPDATE SET enabled=true, backfill=true, next_sync=now(), generation=excluded.generation
+		// Use the worker's scheduling clock even if the database clock runs ahead.
+		_, err := tx.Exec(ctx, `INSERT INTO garmin_personal (owner_id,profile,account,generation,next_sync) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (singleton) DO UPDATE SET enabled=true, backfill=true, next_sync=excluded.next_sync, generation=excluded.generation
 			WHERE garmin_personal.owner_id=excluded.owner_id AND garmin_personal.profile=excluded.profile
 				AND garmin_personal.account=excluded.account AND NOT garmin_personal.enabled`,
-			c.cfg.owner, c.cfg.source.Profile, account, rand.Text())
+			c.cfg.owner, c.cfg.source.Profile, account, rand.Text(), time.Now().Truncate(time.Microsecond))
 		if err != nil {
 			return state, err
 		}
@@ -105,6 +106,13 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 		defer cancel()
 		result.failure = c.collect(requestCtx, b)
 		if result.failure == nil {
+			changed, err := b.changedContexts(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := b.saveContexts(ctx, tx, state.revision+1, changed); err != nil {
+				return err
+			}
 			result.batch = b
 			state.backfill = false
 			state.revision++
@@ -133,6 +141,7 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 
 func (c *client) failed(b *batch, state *connection, err error) {
 	b.samples = nil
+	b.contexts = nil
 	state.next = time.Now().Add(15 * time.Minute)
 	if errors.Is(err, errLimited) {
 		state.next = c.retryAt

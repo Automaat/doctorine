@@ -23,7 +23,8 @@
 	const labels: Record<string, string> = {
 		'doctorine/journal': 'Doctorine · Journal entries',
 		'doctorine/sensitive': 'Doctorine · Sensitive ratings (libido)',
-		'telegram/journal': 'Telegram · Safe journal buttons only'
+		'telegram/journal': 'Telegram · Safe journal buttons only',
+		'garmin-personal/context': 'Garmin · Sleep and activity clocks'
 	};
 	function label(c: Consent) {
 		return labels[c.source + '/' + c.purpose] ?? c.source + ' · ' + c.purpose;
@@ -127,7 +128,15 @@
 		</p>
 		{#each consents as c}
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-sm">{label(c)} · {c.granted ? 'On' : 'Off'}</span>
+				<div class="text-sm">
+					{label(c)} · {c.granted ? 'On' : 'Off'}
+					{#if c.source === 'garmin-personal' && c.purpose === 'context'}
+						<p class="text-secondary">
+							Save local time offsets and workout categories when enabled on the worker. Revoking
+							keeps saved history and leaves metric sync running.
+						</p>
+					{/if}
+				</div>
 				<Button
 					disabled={busy || !!draft}
 					aria-label={(c.granted ? 'Revoke ' : 'Grant ') + label(c)}

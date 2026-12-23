@@ -21,16 +21,7 @@ import (
 
 func synthetic(t *testing.T) config {
 	t.Helper()
-	env := map[string]string{
-		"DOCTORINE_GARMIN_SCOPES":         "daily,sleep,hrv,activities,weight",
-		"DOCTORINE_MODE":                  "personal",
-		"DOCTORINE_GARMIN_OWNER_ID":       "1",
-		"DOCTORINE_GARMIN_PROFILE_ID":     "77",
-		"DOCTORINE_GARMIN_DISPLAY_NAME":   "synthetic",
-		"DOCTORINE_GARMIN_TIMEZONE":       "Europe/Warsaw",
-		"DOCTORINE_GARMIN_API_KEY":        "fake-key",
-		"DOCTORINE_GARMIN_KEY_EXPIRES_AT": time.Now().Add(48 * time.Hour).Format(time.RFC3339),
-	}
+	env := syntheticEnvironment()
 	cfg, err := load(func(key string) string { return env[key] }, false)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +31,30 @@ func synthetic(t *testing.T) config {
 		t.Fatal("commercial API enabled")
 	}
 	return cfg
+}
+
+func syntheticEnvironment() map[string]string {
+	return map[string]string{
+		"DOCTORINE_GARMIN_SCOPES":         "daily,sleep,hrv,activities,weight",
+		"DOCTORINE_MODE":                  "personal",
+		"DOCTORINE_GARMIN_OWNER_ID":       "1",
+		"DOCTORINE_GARMIN_PROFILE_ID":     "77",
+		"DOCTORINE_GARMIN_DISPLAY_NAME":   "synthetic",
+		"DOCTORINE_GARMIN_TIMEZONE":       "Europe/Warsaw",
+		"DOCTORINE_GARMIN_API_KEY":        "fake-key",
+		"DOCTORINE_GARMIN_KEY_EXPIRES_AT": time.Now().Add(48 * time.Hour).Format(time.RFC3339),
+	}
+}
+
+func TestContextFlag(t *testing.T) {
+	env := syntheticEnvironment()
+	for _, flag := range []string{"", "false", "true", "invalid"} {
+		env["DOCTORINE_GARMIN_CONTEXT_ENABLED"] = flag
+		got, err := load(func(key string) string { return env[key] }, false)
+		if (flag == "invalid") != errors.Is(err, errConfig) || got.contextEnabled != (flag == "true") {
+			t.Fatalf("context flag %q: enabled=%t, err=%v", flag, got.contextEnabled, err)
+		}
+	}
 }
 
 type localTransport struct{ dest *url.URL }

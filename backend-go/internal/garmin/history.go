@@ -111,6 +111,9 @@ func (c *client) history(ctx context.Context, pool *pgxpool.Pool, plan historyPl
 		if err == nil {
 			summary = b.summary()
 			summary["changes"] = changed
+			if _, ok := summary["contexts"]; ok {
+				summary["context_changes"] = b.contextChanges
+			}
 		} else {
 			summary["error"] = err.Error()
 			summary["restart_from"] = from.Format(time.DateOnly)
@@ -158,8 +161,9 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 		return 0, err
 	}
 	changes := b.changes(revision + 1)
-	if !plan.apply || len(changes) == 0 {
-		return len(changes), c.checkHistory(ctx, pool, revision)
+	total := len(changes)
+	if len(b.contexts) == 0 && (!plan.apply || total == 0) {
+		return total, c.checkHistory(ctx, pool, revision)
 	}
 	// Fetch without holding the scheduler lock. Never apply IDs or corrections
 	// derived from a snapshot superseded by sync or another backfill.
@@ -171,7 +175,20 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 		if state.revision != revision {
 			return errChanged
 		}
-		if err := measurements.NewTxStore(tx).Import(ctx, c.cfg.owner, c.cfg.source, changes, nil); err != nil {
+		contexts, err := b.changedContexts(ctx, tx)
+		if err != nil {
+			return err
+		}
+		total += len(contexts)
+		if !plan.apply || total == 0 {
+			return nil
+		}
+		if len(changes) > 0 {
+			if err := measurements.NewTxStore(tx).Import(ctx, c.cfg.owner, c.cfg.source, changes, nil); err != nil {
+				return err
+			}
+		}
+		if err := b.saveContexts(ctx, tx, revision+1, contexts); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "UPDATE garmin_personal SET revision=revision+1 WHERE owner_id=$1", c.cfg.owner)
@@ -180,5 +197,5 @@ func (c *client) historyChunk(ctx context.Context, pool *pgxpool.Pool, plan hist
 	if err != nil {
 		return 0, historyStorageError(err)
 	}
-	return len(changes), nil
+	return total, nil
 }

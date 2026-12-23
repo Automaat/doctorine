@@ -19,14 +19,15 @@ import (
 var errConfig = errors.New("invalid or disabled Garmin personal configuration")
 
 type config struct {
-	owner   int
-	profile int64
-	name    string
-	zone    *time.Location
-	key     string
-	expires time.Time
-	source  measurements.Source
-	scopes  map[string]bool
+	owner          int
+	profile        int64
+	name           string
+	zone           *time.Location
+	key            string
+	expires        time.Time
+	source         measurements.Source
+	scopes         map[string]bool
+	contextEnabled bool
 }
 
 func load(getenv func(string) string, local bool) (config, error) {
@@ -45,6 +46,12 @@ func load(getenv func(string) string, local bool) (config, error) {
 	}
 	if getenv("DOCTORINE_MODE") != "personal" {
 		return cfg, errConfig
+	}
+	if flag := get("CONTEXT_ENABLED"); flag != "" {
+		cfg.contextEnabled, e1 = strconv.ParseBool(flag)
+		if e1 != nil {
+			return cfg, errConfig
+		}
 	}
 	cfg.scopes = map[string]bool{}
 	for scope := range strings.SplitSeq(get("SCOPES"), ",") {
