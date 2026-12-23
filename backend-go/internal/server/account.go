@@ -179,9 +179,11 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"home_assistant", "home_assistant_rooms", "garmin_context",
 		"home_context_points",
 		"journal_entries", "source_consents",
+		"outdoor_days",
 	} {
 		sets[table] = "SELECT * FROM " + table + " WHERE owner_id=$1"
 	}
+	sets["outdoor_settings"] = "SELECT purpose,area_id,revision FROM outdoor_settings WHERE owner_id=$1"
 	for _, table := range []string{"treatment_events", "habit_experiments", "telegram_preferences", "telegram_deliveries"} {
 		sets[table] = "SELECT * FROM " + table + " WHERE user_id=$1"
 	}

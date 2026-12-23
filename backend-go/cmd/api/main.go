@@ -92,6 +92,10 @@ func loadServerConfig() (server.Config, error) {
 		WebhookURL:    os.Getenv("DOCTORINE_WEBHOOK_URL"),
 		HomeAssistant: ha,
 	}
+	cfg.Outdoors, err = journal.LoadOutdoors(os.Getenv("DOCTORINE_OUTDOOR_AREAS"), nil)
+	if err != nil {
+		return server.Config{}, err
+	}
 	if cfg.WebhookURL != "" {
 		cfg.WebhookOwner, err = strconv.Atoi(os.Getenv("DOCTORINE_WEBHOOK_OWNER_ID"))
 		if err != nil || cfg.WebhookOwner <= 0 {
@@ -177,6 +181,11 @@ func run() int {
 		}
 		var workers sync.WaitGroup
 		defer func() { stop(); workers.Wait() }()
+		if err := cfg.Outdoors.Reconcile(ctx, pool); err != nil {
+			logger.Error("outdoor area reconciliation failed")
+			return 2
+		}
+		workers.Go(func() { cfg.Outdoors.Run(ctx, pool, logger) })
 		if cfg.JournalTelegram != nil {
 			workers.Go(func() { cfg.JournalTelegram.Run(ctx, pool) })
 		}

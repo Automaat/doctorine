@@ -49,6 +49,7 @@ type Config struct {
 	OIDC            *auth.OIDCConfig
 	HomeAssistant   *homeassistant.Config
 	Withings        *withings.Config
+	Outdoors        journal.Outdoors
 }
 
 type Deps struct {
@@ -156,6 +157,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
 		journal.Register(r, pool, cfg.JournalTelegram)
+		cfg.Outdoors.Register(r, pool)
 		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
 		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))
 		r.Method(http.MethodDelete, "/api/account", auth.RequireSession(http.HandlerFunc(account.Delete)))

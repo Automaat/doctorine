@@ -28,6 +28,8 @@ var catalog = []Scope{
 	{"home-assistant", "temperature"},
 	{"home-assistant", "humidity"},
 	{"home-assistant", "light"},
+	{"open_meteo", "weather"},
+	{"open_meteo", "air"},
 }
 
 type Consent struct {
@@ -97,6 +99,9 @@ func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error
 			owner, c.Source, c.Purpose, c.Granted, c.Revision)
 		if err == nil && c.Source == "telegram" && c.Purpose == "journal" && !c.Granted {
 			return disconnectTelegram(ctx, tx, owner)
+		}
+		if err == nil && c.Source == "open_meteo" && !c.Granted {
+			return disconnectOutdoor(ctx, tx, owner, c.Purpose)
 		}
 		return err
 	})
