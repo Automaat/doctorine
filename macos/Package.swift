@@ -1,0 +1,12 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "DoctorineWork",
+    platforms: [.macOS(.v14)],
+    targets: [
+        .target(name: "DoctorineSync"),
+        .executableTarget(name: "DoctorineWork", dependencies: ["DoctorineSync"]),
+        .testTarget(name: "DoctorineWorkTests", dependencies: ["DoctorineWork", "DoctorineSync"]),
+    ]
+)
