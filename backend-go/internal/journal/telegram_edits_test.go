@@ -30,6 +30,30 @@ func (f *fakeTelegram) checkEdit(id int64, text string, rows [][]button) {
 	}
 }
 
+func TestTelegramRetryIdentity(t *testing.T) {
+	retry := time.Date(2026, 1, 1, 9, 0, 0, 0, time.FixedZone("", 19800))
+	queued := telegramEdit{MessageID: 2, Kind: "morning", Answered: 1, Result: "partial", Attempts: 1, Retry: retry}
+	delivered := queued
+	delivered.Retry = retry.In(time.FixedZone("", 19800))
+	if !queued.matches(delivered) {
+		t.Fatal("same retry lost after timezone change")
+	}
+	for _, change := range []func(*telegramEdit){
+		func(e *telegramEdit) { e.Retry = e.Retry.Add(time.Nanosecond) },
+		func(e *telegramEdit) { e.MessageID++ },
+		func(e *telegramEdit) { e.Kind = "evening" },
+		func(e *telegramEdit) { e.Answered++ },
+		func(e *telegramEdit) { e.Result = "expired" },
+		func(e *telegramEdit) { e.Attempts++ },
+	} {
+		newer := queued
+		change(&newer)
+		if newer.matches(delivered) {
+			t.Fatal("late reply matched a different edit")
+		}
+	}
+}
+
 func TestTelegramEnergyEdits(t *testing.T) {
 	ctx := t.Context()
 	b, f, pool, _ := pairedInterview(t)

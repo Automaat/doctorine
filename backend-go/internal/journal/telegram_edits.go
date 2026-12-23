@@ -20,6 +20,15 @@ type telegramEdit struct {
 	Retry     time.Time `json:"retry,omitzero"`
 }
 
+func (e telegramEdit) matches(other telegramEdit) bool {
+	// Decoding the same offset twice can allocate distinct time zones.
+	if !e.Retry.Equal(other.Retry) {
+		return false
+	}
+	e.Retry = other.Retry
+	return e == other
+}
+
 func (p *progress) enqueue(e telegramEdit) {
 	p.Edits = slices.DeleteFunc(p.Edits, func(old telegramEdit) bool { return old.MessageID == e.MessageID })
 	// Prefer the latest interaction even during a prolonged provider outage.
@@ -183,7 +192,7 @@ func (b *Telegram) deliverEdit(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	return b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
-		i := slices.Index(s.progress.Edits, e)
+		i := slices.IndexFunc(s.progress.Edits, e.matches)
 		if i < 0 {
 			return nil
 		}
