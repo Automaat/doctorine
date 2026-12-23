@@ -237,11 +237,15 @@ with `scores.energy` from 1 to 5.
 Daily checks run at local noon with same-day catch-up on startup. A manual
 check since noon counts for that day. A failed check during the first hour
 gets one retry an hour later. Missing readings and denied access wait until
-the next day. Checks serialize with room sync and disconnect. Revoking a grant
+the next day. When both schedules are due, each waits up to 25 seconds for
+the connection lock and checks again once after a minute if it stays busy.
+Each checks for an earlier import after obtaining the lock. Revoking a grant
 waits for its active transaction, prevents further reads from the source and
 keeps stored history. Granting it again requires a fresh daily opt-in. Changing
-the selected entity also invalidates the daily selection. Keep the mapping
-stable because history is grouped by type. **Disconnect** clears all daily
+the selected entity requires a separate daily selection for the new source.
+Settings and export distinguish sources by a numeric `series_id`. Each source
+keeps its own history even when timestamps overlap. Only the currently
+configured source has refresh controls. **Disconnect** clears all daily
 context selections and preserves history. **Remove imported data** deletes
 both room and context history, schedules and selections.
 
@@ -250,12 +254,13 @@ unknown. Doctorine discards named zones, coordinates, addresses and raw
 attributes. It stores temperature in °C (accepts °C and °F), relative humidity
 in % (0–100) and illuminance in lx (lx or lux). A missing or incompatible unit,
 an incompatible device class or an unavailable reading breaks coverage.
-Repeated readings at the same instant update one observation per owner and type.
+Repeated readings at the same instant update one observation per owner, type and source.
 Failed fetches leave earlier observations intact.
 
 Select **Load day** for a local calendar day. Today's coverage ends at the
 current time. Sleep follows the same wake date, source priority and labeled
-22:00–07:00 fallback as room history. Both windows use elapsed time.
+22:00–07:00 fallback as room history. Both windows use elapsed time and exclude
+future readings and gaps.
 Only adjacent known readings up to 15 minutes apart contribute duration.
 The earlier value applies until the next reading. Averages weight covered
 seconds. Transitions count observed changes between home and away within
@@ -272,7 +277,7 @@ or `"daily":false`. A 204 response acknowledges the action. Read status for
 provider failures. Reload on 403 (consent) or 409 (stale, unavailable or busy).
 
 Migration 026 adds empty `home_context_points` and `home_context_sync` tables.
-Account export includes both as JSON Lines without the daily mapping digest.
+Account export includes both as JSON Lines without the mapping digest.
 Account erasure removes both. To stop only context collection, turn off daily
 refresh, revoke the four grants and disable `DOCTORINE_HA_CONTEXT_ENABLED`.
 Restart with the current schema to retain historical reads. For an application

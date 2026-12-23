@@ -237,7 +237,7 @@ func (h handler) refresh(ctx context.Context, tx pgx.Tx, clock func() time.Time)
 func (h handler) disconnect(r *http.Request, tx pgx.Tx, owner int) (any, error) {
 	_, err := tx.Exec(r.Context(), "UPDATE home_assistant SET connected=false WHERE owner_id=$1", owner)
 	if err == nil {
-		_, err = tx.Exec(r.Context(), "UPDATE home_context_sync SET daily_revision=NULL,daily_mapping=NULL WHERE owner_id=$1", owner)
+		_, err = tx.Exec(r.Context(), "UPDATE home_context_sync SET daily_revision=NULL WHERE owner_id=$1", owner)
 	}
 	return nil, err
 }

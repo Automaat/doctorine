@@ -14,6 +14,7 @@ const missing = {
 	average: null
 };
 const presence = {
+	series_id: 1,
 	purpose: 'presence',
 	revision: 3,
 	granted: true,
@@ -45,6 +46,27 @@ afterEach(() => {
 });
 
 describe('Optional home context', () => {
+	it('shows separate histories and only offers controls for the selected source', async () => {
+		const hour = { ...missing, covered_seconds: 3600, gap_seconds: 0 };
+		const a = { ...hour, home_seconds: 3600 };
+		const b = { ...hour, away_seconds: 3600 };
+		vi.mocked(api.get).mockResolvedValue({
+			...history,
+			types: [
+				{ ...presence, series_id: 2, daily: true, day: b, sleep: b },
+				{ ...presence, available: false, day: a, sleep: a }
+			]
+		});
+		render(HomeContext, props);
+		await screen.findByText('Presence · Source 2');
+		screen.getByText('Presence · Source 1');
+		expect(screen.getAllByText('Home 60 min · Away 0 min')).toHaveLength(2);
+		expect(screen.getAllByText('Home 0 min · Away 60 min')).toHaveLength(2);
+		expect(screen.getAllByText('Transitions 0')).toHaveLength(4);
+		screen.getByText('Refresh presence');
+		screen.getByText('Stop daily presence');
+		screen.getByText(/Saved history/);
+	});
 	it('distinguishes gaps and unavailable sleep from observed time and guards each action', async () => {
 		vi.mocked(api.get).mockResolvedValue(history);
 		render(HomeContext, props);

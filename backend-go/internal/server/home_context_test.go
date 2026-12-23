@@ -16,9 +16,9 @@ func TestHomeContextAccount(t *testing.T) {
 	ctx := t.Context()
 	_, err := pool.Exec(ctx, `
  INSERT INTO home_assistant(owner_id,config_id,timezone,initial_room,connected) SELECT id,'synthetic','UTC','main',true FROM users;
- INSERT INTO home_context_sync(owner_id,purpose,state,daily_mapping) SELECT id,'presence','ok','private-mapping' FROM users;
- INSERT INTO home_context_points(owner_id,purpose,observed_at,local_day,presence)
- VALUES(1,'presence',now(),CURRENT_DATE,'home'),(2,'presence',now(),CURRENT_DATE,'away')`)
+ INSERT INTO home_context_sync(owner_id,purpose,state,mapping_id) SELECT id,'presence','ok','private-mapping' FROM users;
+ INSERT INTO home_context_points(owner_id,purpose,series_id,observed_at,local_day,presence)
+ SELECT owner_id,purpose,series_id,now(),CURRENT_DATE,CASE WHEN owner_id=1 THEN 'home' ELSE 'away' END FROM home_context_sync`)
 	if err != nil {
 		t.Fatal(err)
 	}

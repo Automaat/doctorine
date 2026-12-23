@@ -28,6 +28,7 @@
 	}
 	interface Metric {
 		purpose: keyof typeof labels;
+		series_id: number;
 		granted: boolean;
 		revision: number;
 		available: boolean;
@@ -121,16 +122,18 @@
 				Only consecutive valid readings up to 15 minutes apart count. Gaps mean unknown. Transitions
 				count observed changes between home and away.
 			</p>
-			{#each history.types as metric (metric.purpose)}
+			{#each history.types as metric (metric.purpose + '/' + metric.series_id)}
 				<div class="space-y-2 border-t border-line pt-3">
-					<h3 class="font-semibold">{labels[metric.purpose]}</h3>
+					<h3 class="font-semibold">
+						{labels[metric.purpose]}{metric.series_id ? ` · Source ${metric.series_id}` : ''}
+					</h3>
 					<p aria-live="polite">
 						{metric.state ? states[metric.state] : 'No refresh yet'}
 						{#if metric.checked_at}
 							· {new Date(metric.checked_at).toLocaleString(undefined, { timeZone: timezone })}{/if}
 					</p>
 					{#if !metric.available}
-						<p>Disconnected or disabled on the server</p>
+						<p>Saved history · Source disconnected or no longer selected</p>
 					{:else if !metric.granted}
 						<p>Consent off</p>
 					{:else}
