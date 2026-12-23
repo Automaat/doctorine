@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { Button, FormError } from '@smykla-skalski/sui';
 	import { api, ApiError } from '$lib/apiClient';
 
@@ -18,7 +17,6 @@
 			'Another consumer or a webhook is active. Disconnect and resolve the conflict before pairing again.'
 	};
 	type Status = keyof typeof descriptions;
-	let status = $state<Status>();
 	type Action = 'pair' | 'menu' | 'quick' | 'schedule' | 'hide' | 'disconnect';
 	const defaults = {
 		morning: '',
@@ -36,6 +34,7 @@
 		schedule?: typeof defaults;
 	};
 	let current = $state<Connection>();
+	let status = $derived(current?.status);
 	let settings = $state({ ...defaults });
 	let valid = $derived(
 		settings.quiet_start !== settings.quiet_end &&
@@ -49,10 +48,30 @@
 	let generation = 0;
 	let notice = $state('');
 	let error = $state('');
-	onMount(() => {
+	$effect(() => {
+		current = undefined;
+		settings = { ...defaults };
 		void update();
 	});
+
+	function keepDraft(action: Action | undefined, result: Connection) {
+		if (
+			current?.status !== 'paired' ||
+			current.revision === undefined ||
+			result.status !== 'paired'
+		)
+			return false;
+		// Shortcut changes advance the shared revision once without saving a schedule.
+		const shortcutChange = action === 'quick' || action === 'hide';
+		if (action && action !== 'menu' && !shortcutChange) return false;
+		const expectedRevision = current.revision + (shortcutChange ? 1 : 0);
+		if (result.revision !== current.revision && result.revision !== expectedRevision) return false;
+		const fields = Object.keys(defaults) as (keyof typeof defaults)[];
+		return fields.every((key) => current?.schedule?.[key] === result.schedule?.[key]);
+	}
+
 	async function update(action?: Action) {
+		const account_id = account;
 		const request = ++generation;
 		pending = action ?? 'refresh';
 		notice = '';
@@ -60,16 +79,17 @@
 		try {
 			const result = action
 				? await api.post<Connection>(path, {
-						account_id: account,
+						account_id,
 						action,
 						...(action === 'schedule' || action === 'hide' ? { revision: current?.revision } : {}),
 						...(action === 'schedule' ? { schedule: { ...settings } } : {})
 					})
 				: await api.get<Connection>(path);
 			if (request !== generation) return;
-			status = result.status;
+			if (!keepDraft(action, result)) {
+				settings = result.schedule?.quiet_start ? { ...result.schedule } : { ...defaults };
+			}
 			current = result;
-			settings = result.schedule?.quiet_start ? { ...result.schedule } : { ...defaults };
 			if (action === 'schedule')
 				notice = settings.paused ? 'Automatic prompts paused.' : 'Schedule saved.';
 			if (action === 'quick')
