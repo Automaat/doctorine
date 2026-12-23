@@ -81,6 +81,26 @@ it('shows coverage and separates imported device averages from editable readings
 	expect(api.post).not.toHaveBeenCalled();
 });
 
+it('shows imported monitor provenance, offset and pulse without manual controls', () => {
+	const monitor = {
+		...row,
+		source_id: 'fhir-monitor',
+		profile: '01234567-89ab-4cde-8012-3456789abcde',
+		observed_at: '2026-10-24T18:35:00Z',
+		timezone: '+05:30',
+		session_id: ''
+	};
+	render(Page, {
+		props: { data: { ...data, history: { ...data.history, sessions: [], readings: [monitor] } } }
+	});
+	screen.getByText('FHIR monitor / ' + monitor.profile);
+	screen.getByText('2026-10-25 00:05:00');
+	screen.getByText('+05:30');
+	screen.getByText('67 bpm');
+	expect(screen.queryByText('Edit')).toBeNull();
+	expect(screen.queryByText('Delete')).toBeNull();
+});
+
 it('requires both pressures and sends one manual record', async () => {
 	render(Page, { props: { data } });
 	await fireEvent.input(screen.getByLabelText('Systolic (mmHg)'), { target: { value: '123' } });

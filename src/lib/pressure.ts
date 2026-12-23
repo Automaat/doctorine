@@ -39,6 +39,13 @@ export interface PressureHistory {
 }
 
 export function localTime(reading?: PressureReading) {
+	if (reading && /^[+-]\d\d:\d\d$/.test(reading.timezone)) {
+		const zone = reading.timezone;
+		const minutes =
+			(Number(zone.slice(1, 3)) * 60 + Number(zone.slice(4))) * (zone[0] === '-' ? -1 : 1);
+		const utc = parseAbsolute(reading.observed_at, 'UTC');
+		return toCalendarDateTime(utc.add({ minutes })).toString().slice(0, 19);
+	}
 	const time = reading
 		? parseAbsolute(reading.observed_at, reading.timezone)
 		: now(getLocalTimeZone());
@@ -65,6 +72,7 @@ export function pressureInput(form: FormData, editing?: PressureReading) {
 }
 
 export function sourceName(row: PressureSource) {
+	if (row.source_id === 'fhir-monitor') return 'FHIR monitor / ' + row.profile;
 	return row.source_id === 'manual' ? 'Manual' : row.source_id + ' / ' + row.profile;
 }
 

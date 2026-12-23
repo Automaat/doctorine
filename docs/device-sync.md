@@ -9,8 +9,8 @@ that **overwrites** that header, blocks direct access and never logs headers
 or bodies. Pairing and uploads through the frontend require forwarded HTTPS.
 
 1. In **Journal → Consent settings**, enable Doctorine journal access for
-   structured events or the individual device totals you want. Each daily
-   family has a separate grant. Consent alone gives no client access.
+   structured events, individual device totals or [monitor pressure readings](#local-blood-pressure-monitor-export).
+   Each purpose has a separate grant. Consent alone gives no client access.
 2. Open **Settings → Device sync**, select only the purposes needed and choose
    **Approve client**. Use one client per installation. Transfer the account
    number and one-time display of the device key directly to that client.
@@ -34,6 +34,7 @@ parameters on POST. Client management and owner corrections allow 8192 bytes.
 
 - Read `GET /api/consents` as described in [Journal](journal.md#consent).
   Scope `journal` uses `doctorine/journal`. Each daily scope uses `device/<family>`.
+  Scope `pressure` uses `device/pressure` and only accepts grouped readings.
 - `POST /api/sync/clients` accepts the current account and a nonempty map of
   selected scopes to their displayed, granted consent revisions. For example,
   `{"account_id":1,"scopes":{"journal":1,"calendar":3}}`. Unknown, stale and
@@ -137,6 +138,106 @@ locally to kilocalories, milligrams or micrograms (`ug`) as indicated, round
 only the final total, and exclude supplements. The bounds are transport
 limits. Keep raw observations, names, locations, media metadata, provider
 identifiers and credentials off the wire.
+
+## Local blood pressure monitor export
+
+The offline converter accepts a single monitor's **FHIR R4 Observation NDJSON**
+export, one complete [blood pressure panel](https://hl7.org/fhir/R4/observation-example-bloodpressure.json.html)
+per line. It reads no credentials and makes no requests. It supports a
+strict subset of FHIR. It cannot read a Bundle, vendor CSV, averages, separate
+pulse observations, partial panels or records without a stable ID.
+
+1. Enable **Device · Blood pressure and associated pulse** in Journal
+   consent settings. Approve only that purpose on a dedicated sync client.
+   Check the account and cursor in Settings. Existing approvals gain no rights.
+2. Verify the file belongs to this account and one monitor. Generate a random
+   lowercase UUIDv4 locally once per monitor and account. Keep the mapping
+   with the local client across exports and re-pairing. Never use a serial
+   number or change this ID to get past a conflict.
+3. From `backend-go`, run the converter with a protected directory outside
+   the repository for input and output. This example uses synthetic IDs.
+
+```sh
+go run ./cmd/pressure-import -account 1 -cursor 0 \
+  -monitor 01234567-89ab-4cde-8012-3456789abcde \
+  -out "$private/pending.json" < "$private/monitor.ndjson"
+```
+
+4. The command creates a new owner-only file and refuses to overwrite an
+   existing one. Treat both files as private health data. Supply the output
+   unchanged as the request body to the approved client's [v1 upload](#upload-protocol-v1).
+   Keep the exact file until acknowledgment. Use the returned cursor next time.
+   Stop and reconcile on a conflict. The converter does no background sync.
+
+### Supported panel
+
+- Each line must be shorter than 64 KiB, with `resourceType` equal to
+  `Observation`, a stable FHIR `id`, a `subject.reference` and an
+  `effectiveDateTime` including seconds and an RFC 3339 offset. Keep at most
+  six fractional digits. All rows must agree on subject and optional
+  `device.reference`. The converter cannot verify who owns the file.
+- Use status `final`, `amended` or `corrected`. Use a positive decimal
+  `meta.versionId` starting at `"1"` and increasing by one per correction.
+  An absent version means revision 1. Split successive versions into
+  separate batches. Keep at most 100 distinct readings per batch.
+- Use one `http://loinc.org` coding per concept. The panel code is
+  `85354-9`. Include exactly one systolic component `8480-6` and one
+  diastolic component `8462-4`. The only optional component is pulse
+  `8867-4` from the same observation. Each `valueQuantity` needs a number
+  above 0 and below 1000, system `http://unitsofmeasure.org` and UCUM code
+  `mm[Hg]` for pressure or `/min` for pulse. Omit the unit label or use the
+  code, `mmHg` or `bpm` respectively. Extra components, unsupported fields,
+  conflicting units, duplicate keys and nulls reject the entire file.
+- The converter drops identifiers and narrative from the export. It derives
+  `reading_id` as lowercase hexadecimal SHA-256 of the UTF-8 monitor UUID,
+  a slash and the observation ID. It collapses identical repeats within a
+  file. Distinct observation IDs remain separate even at the same instant.
+  Use one stable feed for a monitor. Reassigned IDs cannot be reconciled by
+  time or values alone.
+
+Each item in the v1 `pressures` array counts as one record. Units are fixed
+by the field names. An example wire record with a synthetic reading ID follows.
+
+```json
+{
+	"monitor_id": "01234567-89ab-4cde-8012-3456789abcde",
+	"reading_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	"revision": 1,
+	"observed_at": "2026-01-02T00:01:00+02:00",
+	"systolic_mmhg": 121,
+	"diastolic_mmhg": 81,
+	"pulse_bpm": 67
+}
+```
+
+### Review and disconnect
+
+In **Blood pressure**, check the FHIR monitor ID, local time, offset,
+values and inclusion status. Each local day uses one source for the period
+summary. Manual readings take priority, followed by Withings, Health Auto
+Export and then FHIR monitors in ascending ID order. Other readings remain
+visible. Synced pressure is visible only in an owner session.
+
+The original client can resend the same current revision or replace the
+whole group at the next revision. Omit pulse to remove it. A different
+client, conflicting payload or stale revision returns 409. Revoke the
+client and consent to stop uploads. Delete any local files separately.
+Retained revisions and writer attribution are in the account export under
+`sync_pressures.jsonl`. Account erasure removes them.
+
+For owner recovery, use the exported IDs and latest revision. Send a session
+`POST /api/sync/pressures` with `account_id` and `pressure` containing the
+full next revision of an existing group. A correction requires current
+pressure consent. For terminal withdrawal send only `monitor_id`, `reading_id`,
+the next revision and `"withdrawn":true` inside `pressure`. Withdrawal remains
+available after revocation. An owner edit blocks later device revisions.
+
+Migration 030 follows 029 (journal interviews) and adds an empty pressure
+history without enabling collection or changing existing consent or schedules.
+Keep the schema when disconnecting. Downgrading drops all monitor revisions.
+For rollback, pause writes and use the [offline restore procedure](account-ownership.md#rollback-retention-and-restore)
+with a matching 029 snapshot. Reconcile subsequent erasures, edits
+and revocations and invalidate restored client keys before resuming.
 
 ## Conflicts and recovery
 

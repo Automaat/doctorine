@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
 type database interface {
@@ -168,8 +170,26 @@ func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics
 		) AS part(definition, unit, value)
 		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND part.value IS NOT NULL
 			AND ($4 IS NULL OR 'blood_pressure' = ANY($4))
+		UNION ALL
+		SELECT 'fhir-monitor', monitor_id::text, 30, reading_id || ':' || part.definition,
+			revision, 'blood_pressure', part.definition, part.unit, part.value, obs.observed_at::timestamptz, NULL,
+			CASE WHEN right(obs.observed_at,1)='Z' THEN 'UTC' ELSE right(obs.observed_at,6) END,
+			'measured', '', reading_id, '', local_day, NULL
+		FROM sync_pressures p
+		CROSS JOIN LATERAL jsonb_to_record(p.payload) AS obs(
+			observed_at text, systolic_mmhg float8, diastolic_mmhg float8, pulse_bpm float8)
+		CROSS JOIN LATERAL (VALUES
+			('systolic', 'mmHg', obs.systolic_mmhg), ('diastolic', 'mmHg', obs.diastolic_mmhg),
+			('pulse', 'bpm', obs.pulse_bpm)
+		) AS part(definition, unit, value)
+		WHERE $5 AND owner_id=$1 AND local_day BETWEEN $2 AND $3 AND part.value IS NOT NULL
+			AND ($4 IS NULL OR 'blood_pressure' = ANY($4)) AND NOT EXISTS (
+				SELECT FROM sync_pressures newer
+				WHERE (newer.owner_id, newer.monitor_id, newer.reading_id) =
+					(p.owner_id, p.monitor_id, p.reading_id) AND newer.revision > p.revision
+			)
 		ORDER BY local_day, metric, definition, unit, room_id, priority, source_id, profile,
-			observed_at DESC, sample_id`, owner, from, to, metrics)
+			observed_at DESC, sample_id`, owner, from, to, metrics, auth.IsSession(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list measurements: %w", err)
 	}

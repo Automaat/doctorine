@@ -38,6 +38,7 @@ var catalog = []Scope{
 	{"device", "music"},
 	{"device", "nutrition"},
 	{"device", "movies"},
+	{"device", "pressure"},
 }
 
 type Consent struct {

@@ -11,9 +11,11 @@ describe('device pairing', () => {
 				{ ...grant, source: 'telegram', purpose: 'journal', revision: 7 },
 				{ ...grant, source: 'doctorine', purpose: 'sensitive' },
 				{ ...grant, purpose: 'movies', granted: false },
+				{ ...grant, purpose: 'pressure', revision: 5 },
+				{ ...grant, source: 'doctorine', purpose: 'pressure', revision: 6 },
 				{ ...grant, purpose: 'unknown' }
 			])
-		).toEqual({ calendar: 3, journal: 3 });
+		).toEqual({ calendar: 3, journal: 3, pressure: 5 });
 	});
 	it('shows revocation and expiry without relying on the last upload', () => {
 		const client: Client = {

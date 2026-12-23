@@ -17,7 +17,8 @@ export const purposes: Record<string, string> = {
 	photography: 'Lightroom totals',
 	music: 'Apple Music totals',
 	nutrition: 'Dietary totals',
-	movies: 'Jellyfin movie totals'
+	movies: 'Jellyfin movie totals',
+	pressure: 'Blood pressure and associated pulse'
 };
 
 interface Grant {
