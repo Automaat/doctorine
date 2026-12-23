@@ -339,3 +339,113 @@ it('limits Telegram entries to withdrawal in Doctorine', async () => {
 		entry: { source: 'telegram', client_id: 'sample', revision: 2, withdrawn: true }
 	});
 });
+
+it('saves an explicit private interview schedule and can disable the persistent menu', async () => {
+	const schedule = {
+		morning: '',
+		daytime: 0,
+		evening: '',
+		quiet_start: '',
+		quiet_end: '',
+		paused: false
+	};
+	const state = { status: 'paired', timezone: 'UTC', revision: 2, shortcut: true, schedule };
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
+		if (path === '/api/journal/telegram') return state;
+		return [];
+	});
+	render(Journal, { account: 7 });
+	await fireEvent.click(await screen.findByText(/Optional schedule/));
+	expect(vi.mocked(api.post)).not.toHaveBeenCalled();
+	await fireEvent.input(screen.getByLabelText('Morning before 11:00'), {
+		target: { value: '08:15' }
+	});
+	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '2' } });
+	await fireEvent.input(screen.getByLabelText('Evening from 18:00'), {
+		target: { value: '19:45' }
+	});
+	const selected = {
+		morning: '08:15',
+		daytime: 2,
+		evening: '19:45',
+		quiet_start: '22:00',
+		quiet_end: '07:00',
+		paused: false
+	};
+	vi.mocked(api.post).mockResolvedValueOnce({ ...state, revision: 3, schedule: selected });
+	await fireEvent.click(button('Save schedule'));
+	await screen.findByText('Schedule saved.');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal/telegram', {
+		account_id: 7,
+		action: 'schedule',
+		revision: 2,
+		schedule: selected
+	});
+	vi.mocked(api.post).mockResolvedValueOnce({
+		...state,
+		revision: 4,
+		schedule: selected,
+		shortcut: false
+	});
+	await fireEvent.click(button('Disable quick shortcut'));
+	await screen.findByText('Quick shortcut disabled.');
+	expect(api.post).toHaveBeenLastCalledWith('/api/journal/telegram', {
+		account_id: 7,
+		action: 'hide',
+		revision: 3
+	});
+	expect(screen.queryByText('Disable quick shortcut')).toBeNull();
+	await fireEvent.click(screen.getByLabelText('Pause interviews and quick shortcut'));
+	vi.mocked(api.post).mockResolvedValueOnce({
+		...state,
+		revision: 5,
+		schedule: { ...selected, paused: true }
+	});
+	await fireEvent.click(button('Save schedule'));
+	await screen.findByText('Automatic prompts paused.');
+	expect(api.post).toHaveBeenLastCalledWith('/api/journal/telegram', {
+		account_id: 7,
+		action: 'schedule',
+		revision: 4,
+		schedule: { ...selected, paused: true }
+	});
+});
+
+it.each([true, false])(
+	'loads a device summary only on request after a morning rating, available=%s',
+	async (available) => {
+		let day = '';
+		vi.mocked(api.get).mockImplementation(async (path, options) => {
+			if (path === '/api/consents') return [consent];
+			if (path === '/api/journal') {
+				day = String(options?.query?.from);
+				return [
+					{
+						source: 'telegram',
+						kind: 'check_in',
+						observed_at: day + 'T08:00:00Z',
+						revision: 1,
+						scores: { morning_rest: 4 }
+					}
+				];
+			}
+			if (!available) throw new Error('unavailable');
+			return [{ day, metric: 'sleep', definition: 'total', unit: 'min', value: 420 }];
+		});
+		render(Journal, { account: 7 });
+		const show = await screen.findByText('Show device summary');
+		expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
+			'/api/consents',
+			'/api/journal'
+		]);
+		await fireEvent.click(show);
+		await screen.findByText(
+			available ? 'Sleep duration · 420 min' : 'No device summary available for this day.'
+		);
+		expect(api.get).toHaveBeenLastCalledWith('/api/measurements/daily', {
+			query: { from: day, to: day, metrics: 'sleep,sleep_score' }
+		});
+		expect(api.post).not.toHaveBeenCalled();
+	}
+);

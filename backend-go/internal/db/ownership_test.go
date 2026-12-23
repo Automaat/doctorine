@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,6 +121,7 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	}
 	checkHomeContextMigration(t, conn, m)
 	checkDeviceMigration(t, conn, m)
+	checkInterviewMigration(t, conn, m)
 	if err := m.MigrateTo(ctx, 24); err != nil {
 		t.Fatal(err)
 	}
@@ -202,5 +204,49 @@ func checkDeviceMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) {
  AND NOT EXISTS(SELECT FROM outdoor_days) AND NOT EXISTS(SELECT FROM journal_entries)`).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatal("device downgrade changed journal or outdoor tables", err)
+	}
+}
+
+func checkInterviewMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) {
+	t.Helper()
+	ctx := t.Context()
+	var version int32
+	for _, migration := range m.Migrations {
+		if strings.HasSuffix(migration.Name, "_journal_interviews.sql") {
+			version = migration.Sequence
+		}
+	}
+	if version == 0 {
+		t.Fatal("missing interview migration")
+	}
+	if err := m.MigrateTo(ctx, version-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO journal_telegram
+ (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send)
+ VALUES(10,'synthetic','paired','energy',42,now()+interval '1 minute',false,8,now()+interval '1 hour',now())`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MigrateTo(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, `SELECT status='paired' AND schedule='{}' AND progress='{}'
+ AND schedule_revision=0 AND prompt='energy' AND next_update=8 AND retry_at>now()
+ FROM journal_telegram WHERE owner_id=10`).Scan(&ok); err != nil || !ok {
+		t.Fatal("upgrade changed existing menu or opted owner in", err)
+	}
+	if err := m.MigrateTo(ctx, version-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, `SELECT status='paired' AND prompt='' AND message_id=0
+ AND next_update=8 AND retry_at>now() FROM journal_telegram WHERE owner_id=10`).Scan(&ok); err != nil || !ok {
+		t.Fatal("unsafe legacy menu or lost backoff", err)
+	}
+	if _, err := conn.Exec(ctx, "DELETE FROM journal_telegram WHERE owner_id=10"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MigrateTo(ctx, 25); err != nil {
+		t.Fatal(err)
 	}
 }

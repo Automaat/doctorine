@@ -95,6 +95,62 @@ journal entry. Only the provider cooldown can increase after a late HTTP 429. Al
 Wait for the old delivery to finish and the cooldown to expire before pairing
 again.
 
+### Optional interviews and quick events
+
+Pairing leaves all interviews and the quick shortcut off. To opt in, use
+**Journal → Consent settings → Optional schedule** in the paired account.
+Check the displayed bot time zone. Leave unwanted times blank, set the
+daytime count to Off, One or Two and choose **Save schedule**. Only this
+account can change delivery. A silent prompt still appears in Telegram.
+
+| Local time                                                                    | Optional 1–5 ratings                                         |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Morning before 11:00                                                          | Rest, energy, mood                                           |
+| One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                  |
+| Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day |
+
+Match each letter in the Polish prompt to its row. Choose 1 for very low
+through 5 for very high. Each row accepts one tap and stores one independent
+journal entry. Missing answers stay unknown. Tap **Pomiń** to close the
+remaining rows. Before answering, **Za 15 min** postpones the interview once
+if it stays on the same local day and outside quiet hours. A new menu or
+schedule replaces the current interview and cancels a pending snooze.
+Refresh the journal to review or withdraw entries. After recording morning
+rest, **Show device summary** optionally reads the day's available sleep
+duration and score in Doctorine. No device reading is needed for a rating.
+The bot never requests or sends device data.
+
+**Send persistent quick menu** enables a reusable **Otwórz menu** button.
+Keep that original message. Tap one of **Drzemka**, **Posiłek**, **Hobby**
+or **Skupienie** to record one event at processing time. Only event buttons
+and ratings from the latest menu work, for five minutes. After a selection
+or expiry, use the original shortcut for another menu. Wait at least ten
+seconds between menus and finish any current interview first. The shortcut
+can only request fresh buttons. It never writes an event itself. It keeps
+the consumer listening for callbacks until disabled or replaced. Use
+**Disable quick shortcut** to turn it off independently.
+
+For details, open Doctorine from your own bookmark, sign in and go to
+**Journal** → **Add entry**. The Polish prompt gives those navigation
+steps. No deployment address, session link, entry identifier or private
+content is sent with them. Use Doctorine alone for text, confirmations,
+sensitive ratings, symptoms and supplements.
+
+- Quiet hours use the saved start inclusive and end exclusive, including
+  across midnight. They suppress scheduled sends and shortcut delivery.
+  Explicit requests in Doctorine remain available. **Pause interviews and
+  quick shortcut** takes effect on save and disables the shortcut. Resume
+  by clearing pause and saving, then request a new shortcut if wanted.
+- The scheduler has five minutes to start each interview. It skips missed
+  windows, including nonexistent local times during clock changes. A
+  repeated local time cannot repeat an attempted slot. Daytime minutes
+  vary by owner and date and survive restarts. An active prompt or provider
+  cooldown can prevent delivery. A slot is claimed before sending, so
+  an uncertain send or process crash can lose a prompt without repeating it.
+- Clear both times, turn daytime off and save to stop interviews. Disconnect
+  or revoke consent to clear the entire schedule, shortcut and pending actions.
+  Messages already in flight can arrive with inert buttons.
+
 ## Session API
 
 Use the signed-in session for all calls. Personal tokens are rejected. Send
@@ -216,9 +272,32 @@ is forbidden.
 
 ### Telegram connection
 
-`GET /api/journal/telegram` returns only `status`, one of `unavailable`,
+`GET /api/journal/telegram` returns `status`, one of `unavailable`,
 `disconnected`, `pending`, `paired` or `conflict`. POST to the same route
-with the current `account_id` and `action` of `pair`, `menu` or `disconnect`.
+with the current `account_id` and `action` of `pair`, `menu` (energy),
+`quick` (persistent shortcut), `hide`, `schedule` or `disconnect`.
+Paired responses include `timezone`, `schedule`, `shortcut` and `revision`.
+For `hide` and `schedule`, echo that revision unchanged. Refresh on HTTP 409.
+Only `schedule` takes a settings object. Times are local HH:MM. Empty
+morning or evening disables that slot. Daytime accepts 0, 1 or 2. Supply
+distinct quiet times even when paused.
+
+```json
+{
+	"account_id": 1,
+	"action": "schedule",
+	"revision": 0,
+	"schedule": {
+		"morning": "08:15",
+		"daytime": 1,
+		"evening": "",
+		"quiet_start": "22:00",
+		"quiet_end": "07:00",
+		"paused": false
+	}
+}
+```
+
 HTTP 429 indicates a cooldown, an ongoing delivery or a previous poll finishing after disconnect.
 Wait briefly and retry. HTTP 503 indicates a delivery or consumer failure.
 Only the configured owner's authenticated session can perform these actions.
@@ -243,16 +322,13 @@ pairing and menu sends, before either response was released. These figures
 measure the synthetic fixture only. Run `TestTelegramBacklog` and
 `TestTelegramDisconnectDuringDelivery` with the disposable database below.
 
-For scheduled buttons, extend `Telegram.action` and `Telegram.issue` in
-`internal/journal`. Reuse `withDelivery` for cross-replica exclusion and
-`authorized` for short owner and consent checks before each request and
-at completion. Keep provider waits outside those checks. Disconnect clears
-the binding even during the first pairing. Never restore a cleared binding
-from a response. Reuse the polling lock, cooldowns and disconnect cleanup.
-Keep Polish prompts and fixed actions in `Telegram.send`. Match each action
-in `Telegram.apply` after recipient, message, nonce and expiry checks.
-Never add a second consumer or a message text field. Current menus record
-only `check_in` with `scores.energy` from 1 to 5.
+Scheduling runs in the same polling loop. `Telegram.action` and
+`Telegram.issue` use `withDelivery` across replicas and `authorized` before
+each request and at completion. Provider waits occur outside account and
+consent locks. A changed schedule revision or invalidated binding rejects
+late delivery. The consumer verifies chat, sender, bot, message, nonce and
+action. Only the reusable menu request can outlive the five-minute deadline
+and only for its own message. The consumer never decodes a message text field.
 
 ## Home Assistant context
 
@@ -465,7 +541,13 @@ Tern 023 adds empty owner-scoped tables after 022. The account archive includes
 `journal_entries.jsonl` (including payload and recording time) and
 `source_consents.jsonl`. After the Garmin context upgrade in 024,
 Tern 025 adds the empty, owner-scoped
-`journal_telegram` table. Its archive file contains connection status only.
+`journal_telegram` table. Tern 029 adds disabled interview
+settings and private delivery state to existing links. The account archive
+contains connection status and schedule only. Message IDs, nonces, cursors,
+acknowledgments and binding data stay out of exports. For application
+rollback, use a matching offline schema 028 snapshot and prior images.
+The interview down migration discards schedules, disables paired menus and
+preserves journal history and provider cooldowns.
 Account deletion cascades to connection state. Test with a disposable local
 PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 `go test ./internal/db ./internal/journal ./internal/server` in
@@ -474,7 +556,7 @@ PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 **To stop collection**, revoke the applicable grants in Consent settings and
 disable any connected collectors. For Telegram, disconnect, set
 `DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
-current application and schema 028. See [Device sync](device-sync.md#extension-and-lifecycle)
+current application and schema 029. See [Device sync](device-sync.md#extension-and-lifecycle)
 for the client and aggregate export files and migration 028 rollback.
 Existing history, withdrawal and export remain available.
 

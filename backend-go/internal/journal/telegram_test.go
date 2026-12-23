@@ -274,6 +274,7 @@ type fakeTelegram struct {
 	calls, sends, acks int
 	lastOffset         int64
 	buttons            [][]button
+	promptText         string
 	block              func()
 	onCall             func(string)
 	fail               string
@@ -352,9 +353,16 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 				Rows [][]button `json:"inline_keyboard"`
 			} `json:"reply_markup"`
 		}
-		if json.Unmarshal(data, &sent) != nil || sent.Chat != 42 || !sent.Protect || (sent.Text != "Połączyć z Doctorine?" && sent.Text != "Energia · 1 (mało) – 5 (dużo)") {
+		if json.Unmarshal(data, &sent) != nil || sent.Chat != 42 || !sent.Protect || (sent.Text != "Połączyć z Doctorine?" && sent.Text != "Energia · 1 (mało) – 5 (dużo)" &&
+			!strings.HasPrefix(sent.Text, "Oceń wybrane pozycje") && !strings.HasPrefix(sent.Text, "Zapisz jedno zdarzenie")) {
 			f.t.Fatal("unsafe prompt")
 		}
+		for _, word := range []string{"libido", "symptom", "supplement", "objaw", "lek", "suplement", "https://"} {
+			if strings.Contains(strings.ToLower(sent.Text), word) {
+				f.t.Fatal("unexpected prompt content")
+			}
+		}
+		f.promptText = sent.Text
 		f.buttons = sent.Markup.Rows
 		f.sends++
 		result = f.message()
@@ -397,7 +405,10 @@ func TestTelegramTransport(t *testing.T) {
 		{"group", b.checkChat},
 		{"consumer", func(ctx context.Context) error { _, err := b.updates(ctx, 0, 0, 1); return err }},
 		{"getChat", b.checkChat},
-		{"sendMessage", func(ctx context.Context) error { _, err := b.send(ctx, true, "prompt"); return err }},
+		{"sendMessage", func(ctx context.Context) error {
+			_, err := b.send(ctx, deliveryPlan{kind: "pair"}, "prompt")
+			return err
+		}},
 	} {
 		f.fail = test.failure
 		if err := test.call(ctx); err == nil || strings.Contains(err.Error(), "discard-me") || f.sends != 0 {
@@ -405,7 +416,7 @@ func TestTelegramTransport(t *testing.T) {
 		}
 	}
 	f.fail = ""
-	if _, err := b.send(ctx, false, "prompt"); err != nil {
+	if _, err := b.send(ctx, deliveryPlan{kind: "menu"}, "prompt"); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.buttons) != 2 || len(f.buttons[0]) != 5 || len(f.buttons[1]) != 1 || f.buttons[1][0].Text != "Cofnij ocenę" {

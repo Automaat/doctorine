@@ -1,0 +1,140 @@
+package journal
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type question struct {
+	key, label string
+}
+
+var interviews = map[string][]question{
+	"morning": {{"morning_rest", "Wypoczęcie"}, {"energy", "Energia"}, {"mood", "Nastrój"}},
+	"daytime": {{"sleepiness", "Senność"}, {"interest", "Zainteresowanie"}, {"focus", "Skupienie"}},
+	"evening": {{"initiation_difficulty", "Trudność z rozpoczęciem działania"}, {"pleasure", "Przyjemność"}, {"overload", "Przeciążenie"}, {"day_rating", "Ocena dnia"}},
+}
+
+var quickEvents = []question{{"nap", "Drzemka"}, {"meal", "Posiłek"}, {"hobby", "Hobby"}, {"focus", "Skupienie"}}
+
+const detailsHint = "\nSzczegóły tylko po zalogowaniu w Doctorine → Journal → Add entry. Nie odpisuj tekstem."
+
+func scoreRow(prefix, label string) []button {
+	row := make([]button, 0, 5)
+	for score := 1; score <= 5; score++ {
+		digit := strconv.Itoa(score)
+		row = append(row, button{label + digit, prefix + digit})
+	}
+	return row
+}
+
+func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
+	kind := plan.kind
+	prefix := nonce + ":"
+	switch kind {
+	case "pair":
+		return "Połączyć z Doctorine?", [][]button{{{"Połącz", prefix + "pair"}}}
+	case "menu":
+		return "Energia · 1 (mało) – 5 (dużo)", [][]button{scoreRow(prefix, ""), {{"Cofnij ocenę", prefix + "undo"}}}
+	case "quick", "events":
+		rows := [][]button{}
+		for i, event := range quickEvents {
+			if i%2 == 0 {
+				rows = append(rows, []button{})
+			}
+			rows[i/2] = append(rows[i/2], button{event.label, prefix + event.key})
+		}
+		text := "Zapisz jedno zdarzenie (teraz, 5 min na wybór)."
+		if kind == "quick" {
+			text += " Po zapisie lub wygaśnięciu użyj ostatniego przycisku, aby ponownie otworzyć menu."
+			rows = append(rows, []button{{"Otwórz menu", prefix + "open"}})
+		}
+		return text + detailsHint, rows
+	}
+	questions := interviews[kind]
+	if len(questions) == 0 {
+		return "", nil
+	}
+	text := "Oceń wybrane pozycje w ciągu 5 minut. 1 – bardzo nisko, 5 – bardzo wysoko."
+	if kind == "morning" {
+		text += " Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
+	}
+	var legend strings.Builder
+	var rows [][]button
+	for i, q := range questions {
+		letter := "ABCD"[i : i+1]
+		legend.WriteString("\n" + letter + " · " + q.label)
+		rows = append(rows, scoreRow(prefix+letter, letter+" "))
+	}
+	controls := []button{{"Pomiń", prefix + "skip"}}
+	if !plan.snoozed {
+		controls = append(controls, button{"Za 15 min", prefix + "later"})
+	}
+	rows = append(rows, controls)
+	return text + legend.String() + detailsHint, rows
+}
+
+func (s *telegramState) openRequest(data string) bool {
+	shortcut := s.progress.Shortcut
+	return s.Status == "paired" && shortcut.Nonce != "" && data == shortcut.Nonce+":open"
+}
+
+func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState, action string) (bool, error) {
+	now := time.Now().In(b.zone)
+	entry := Entry{Source: "telegram", ClientID: s.prompt, Revision: 1}
+	entry.ObservedAt = now.Format("2006-01-02T15:04:05.000000Z07:00")
+	entry.Timezone = b.zone.String()
+	if s.progress.Kind == "quick" || s.progress.Kind == "events" {
+		for _, event := range quickEvents {
+			if action == event.key {
+				entry.Kind = event.key
+				break
+			}
+		}
+		if entry.Kind == "" {
+			return false, nil
+		}
+		s.prompt = ""
+	} else {
+		questions := interviews[s.progress.Kind]
+		if len(questions) == 0 {
+			return false, nil
+		}
+		switch action {
+		case "skip":
+			s.prompt = ""
+			return true, nil
+		case "later":
+			if s.progress.Snoozed || s.progress.Answered != 0 {
+				return false, nil
+			}
+			at := now.Add(15 * time.Minute)
+			if at.Day() != now.Day() || s.schedule.quiet(at) {
+				return false, nil
+			}
+			s.progress.ResumeAt = at
+			s.prompt = ""
+			return true, nil
+		}
+		if len(action) != 2 || action[0] < 'A' || action[1] < '1' || action[1] > '5' {
+			return false, nil
+		}
+		i := int(action[0] - 'A')
+		if i >= len(questions) || s.progress.Answered&(1<<i) != 0 {
+			return false, nil
+		}
+		s.progress.Answered |= 1 << i
+		key := questions[i].key
+		entry.ClientID += "." + key
+		entry.Kind = "check_in"
+		entry.Scores = map[string]int{key: int(action[1] - '0')}
+	}
+	if !entry.validate() {
+		return false, ErrConflict
+	}
+	return true, saveLocked(ctx, tx, b.owner, entry)
+}
