@@ -19,6 +19,7 @@ export const kinds: Record<string, string> = {
 	caffeine: 'Caffeine',
 	meal: 'Meal',
 	supplement: 'Supplement taken',
+	supplement_missed: 'Supplement missed',
 	symptom: 'Symptom',
 	sensory_load: 'Sensory load',
 	hobby: 'Hobby'
@@ -67,9 +68,12 @@ export function localTime(date: Date) {
 }
 
 export function minutes(entry: Entry) {
-	return entry.ended_at
-		? (Date.parse(entry.ended_at) - Date.parse(entry.observed_at)) / 60000
-		: undefined;
+	if (!entry.ended_at) return undefined;
+	// Date.parse truncates sub-millisecond precision accepted by the API.
+	const remainder = (stamp: string) =>
+		Number((stamp.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3));
+	const ms = Date.parse(entry.ended_at) - Date.parse(entry.observed_at);
+	return (ms * 1000 + remainder(entry.ended_at) - remainder(entry.observed_at)) / 60000000;
 }
 
 // Accept one complete observation. Never guess which of several times or events was intended.
@@ -86,6 +90,10 @@ export function propose(text: string, day: string): Partial<Entry> | null {
 	const local = day + 'T' + clock.padStart(5, '0');
 	const date = new Date(local);
 	if (!Number.isFinite(date.getTime()) || localTime(date).slice(0, 16) !== local) return null;
+	const tomorrow = new Date(date.getTime() + 86400000);
+	const shift = tomorrow.getTimezoneOffset() - date.getTimezoneOffset();
+	if (shift > 0 && localTime(new Date(date.getTime() + shift * 60000)).slice(0, 16) === local)
+		return null;
 	const observed_at = localTime(date);
 	if (rating) {
 		const keys: Record<string, string> = {

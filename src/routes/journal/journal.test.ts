@@ -23,6 +23,72 @@ function setup(enabled = true, events: Entry[] = []) {
 }
 const button = (name: string) => screen.getByRole('button', { name });
 
+it('waits for Enter or blur before loading a keyboard-entered date', async () => {
+	setup();
+	await screen.findByText('Add entry');
+	const input = screen.getByLabelText('Journal day') as HTMLInputElement;
+	input.focus();
+	vi.mocked(api.get).mockClear();
+	await fireEvent.change(input, { target: { value: '2025-01-02' } });
+	expect(input.disabled).toBe(false);
+	await fireEvent.change(input, { target: { value: '2025-10-24' } });
+	expect(input.disabled).toBe(false);
+	expect(api.get).not.toHaveBeenCalled();
+	await fireEvent.keyDown(input, { key: 'Enter' });
+	await waitFor(() =>
+		expect(api.get).toHaveBeenLastCalledWith('/api/journal', {
+			query: { from: '2025-10-24', to: '2025-10-24', history: 'false' }
+		})
+	);
+	expect(api.get).toHaveBeenCalledTimes(2);
+	await fireEvent.click(button('Add entry'));
+	expect((screen.getByLabelText('Local start') as HTMLInputElement).value).toMatch(/^2025-10-24T/);
+});
+
+it.each([
+	['2026-10-25T02:45:00.500123+02:00', '2026-10-25T02:15:00.500123+01:00', 'Europe/Warsaw'],
+	['2026-01-02T00:00:00Z', '2026-01-02T00:01:30Z', 'UTC'],
+	['2026-01-02T00:00:00Z', '2026-01-02T00:00:30Z', 'UTC'],
+	['2026-01-02T00:00:00Z', '2026-01-02T00:00:00.000001Z', 'UTC']
+])(
+	'keeps an untouched time range ending at %s / %s during correction',
+	async (observed_at, ended_at, timezone) => {
+		const entry = {
+			source: 'doctorine',
+			client_id: 'precise',
+			revision: 1,
+			kind: 'hobby',
+			activity: 'Test',
+			observed_at,
+			ended_at,
+			timezone
+		};
+		setup(true, [entry]);
+		await screen.findByText('Correct');
+		await fireEvent.click(button('Correct'));
+		const duration = screen.getByLabelText(/Duration in minutes/) as HTMLInputElement;
+		expect(duration.checkValidity()).toBe(true);
+		await fireEvent.input(screen.getByLabelText(/Activity or detail/), {
+			target: { value: 'Drawing' }
+		});
+		vi.mocked(api.post).mockResolvedValueOnce(entry);
+		await fireEvent.click(button('Confirm entry'));
+		expect(api.post).toHaveBeenCalledWith('/api/journal', {
+			account_id: 7,
+			entry: { ...entry, activity: 'Drawing', revision: 2 }
+		});
+	}
+);
+
+it('rejects repeated local clock times in previews', () => {
+	const local = new Date('2026-10-25T02:30');
+	const offset = local.getTimezoneOffset();
+	vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {
+		return this.getTime() > local.getTime() ? offset + 60 : offset;
+	});
+	expect(propose('Drzemka o 02:30 przez 20 minut', '2026-10-25')).toBeNull();
+});
+
 it('fails closed on ambiguous, invalid or unsupported text', () => {
 	for (const phrase of [
 		'Drzemka po obiedzie',

@@ -88,7 +88,7 @@ func (o *Observation) validValues() bool {
 		return false
 	}
 	switch o.Kind {
-	case "nap", "energy", "focus", "symptom", "sensory_load", "hobby":
+	case "nap", "energy", "focus", "symptom", "sensory_load", "hobby", "supplement_missed":
 		return o.Amount == nil
 	case "caffeine":
 		return o.Amount == nil || o.Unit == "mg" || o.Unit == "ml"

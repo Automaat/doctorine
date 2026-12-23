@@ -18,7 +18,8 @@
 	const seed = untrack(() => initial);
 	let kind = $state(seed.kind);
 	let local = $state(seed.observed_at.slice(0, 19));
-	let offset = $state(seed.observed_at.endsWith('Z') ? '+00:00' : seed.observed_at.slice(-6));
+	const originalOffset = seed.observed_at.endsWith('Z') ? '+00:00' : seed.observed_at.slice(-6);
+	let offset = $state(originalOffset);
 	let duration = $state(minutes(seed));
 	let scores = $state<Record<string, number | undefined>>({ ...seed.scores });
 	let intensity = $state(seed.intensity);
@@ -30,7 +31,9 @@
 	let saving = $state(false);
 
 	function collect(): Entry {
-		const observed_at = (local.length === 16 ? local + ':00' : local) + offset;
+		const wallTime = local.length === 16 ? local + ':00' : local;
+		const sameStart = wallTime === seed.observed_at.slice(0, 19) && offset === originalOffset;
+		const observed_at = sameStart ? seed.observed_at : wallTime + offset;
 		if (!/^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset) || !Number.isFinite(Date.parse(observed_at))) {
 			throw new Error('Use a valid local time and UTC offset.');
 		}
@@ -41,6 +44,8 @@
 			kind,
 			observed_at
 		};
+		const sameInterval = sameStart && duration === minutes(seed);
+		if (sameInterval && seed.timezone) entry.timezone = seed.timezone;
 		if (kind === 'check_in') {
 			const chosen = Object.entries(scores).filter(
 				(pair): pair is [string, number] => pair[1] !== undefined
@@ -48,11 +53,13 @@
 			if (!chosen.length) throw new Error('Choose at least one rating.');
 			entry.scores = Object.fromEntries(chosen);
 		} else {
-			if (duration) {
-				const end = new Date(
-					Date.parse(local + (local.length === 16 ? ':00' : '') + 'Z') + duration * 60000
-				);
-				entry.ended_at = end.toISOString().slice(0, 19) + offset;
+			if (sameInterval && seed.ended_at) {
+				entry.ended_at = seed.ended_at;
+			} else if (duration !== undefined) {
+				if (duration <= 0) throw new Error('Duration must be positive.');
+				const start = Date.parse(observed_at.replace(/(?:Z|[+-]\d\d:\d\d)$/, 'Z'));
+				const localEnd = new Date(start + Math.round(duration * 60000));
+				entry.ended_at = localEnd.toISOString().replace(/(?:\.000)?Z$/, offset);
 			}
 			if (activity.trim()) entry.activity = activity.trim();
 			if (intensity) entry.intensity = intensity;
@@ -147,7 +154,14 @@
 			>
 			<label class="field-label"
 				>Duration in minutes (optional)
-				<input type="number" min="1" max="1440" class="native-field" bind:value={duration} /></label
+				<input
+					type="number"
+					min="0.00000001"
+					step="any"
+					max="1440"
+					class="native-field"
+					bind:value={duration}
+				/></label
 			>
 			<label class="field-label"
 				>Intensity (1–5, optional)

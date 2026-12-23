@@ -118,6 +118,28 @@ func TestJournalBoundaries(t *testing.T) {
 	read("alice", day, 1)
 	read("alice", day+"&history=true", 2)
 	read("alice", next, 1)
+	const supplementDay = "journal?from=2026-01-04&to=2026-01-04"
+	const missed = `{"account_id":1,"entry":{"source":"doctorine","client_id":"dose","revision":1,"observed_at":"2026-01-04T10:00:00Z","kind":"supplement_missed"}}`
+	taken := strings.NewReplacer(`"revision":1`, `"revision":2`, "supplement_missed", "supplement").Replace(missed)
+	read("alice", supplementDay, 0)
+	call("alice", "POST", "journal", strings.Replace(missed, "doctorine", "telegram", 1), 400)
+	call("alice", "POST", "journal", strings.Replace(missed, `"kind"`, `"amount":1,"unit":"dose","kind"`, 1), 400)
+	call("alice", "POST", "journal", strings.Replace(taken, `"kind"`, `"amount":0,"unit":"dose","kind"`, 1), 400)
+	call("alice", "POST", "journal", missed, 200)
+	call("alice", "POST", "journal", missed, 200)
+	if read("alice", supplementDay, 1)[0].Kind != "supplement_missed" {
+		t.Fatal("missed dose not preserved")
+	}
+	call("alice", "POST", "journal", taken, 200)
+	call("alice", "POST", "journal", missed, 200)
+	if read("alice", supplementDay, 1)[0].Kind != "supplement" {
+		t.Fatal("replay overwrote confirmed dose")
+	}
+	const withdrawDose = `{"account_id":1,"entry":{"source":"doctorine","client_id":"dose","revision":3,"withdrawn":true}}`
+	call("alice", "POST", "journal", withdrawDose, 200)
+	call("alice", "POST", "journal", taken, 200)
+	read("alice", supplementDay, 0)
+	read("alice", supplementDay+"&history=true", 3)
 	revoke := strings.NewReplacer("true", "false", `"revision":1`, `"revision":2`).Replace(grant)
 	call("alice", "POST", "consents", revoke, 200)
 	call("alice", "POST", "consents", grant, 409)

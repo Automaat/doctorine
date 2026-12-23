@@ -149,8 +149,11 @@
 			required
 			value={day}
 			disabled={busy || !!draft}
-			onchange={(e) => {
-				if (e.currentTarget.validity.valid) {
+			onkeydown={(e) => {
+				if (e.key === 'Enter') e.currentTarget.blur();
+			}}
+			onblur={(e) => {
+				if (e.currentTarget.validity.valid && e.currentTarget.value !== day) {
 					day = e.currentTarget.value;
 					notice = '';
 					void refresh();

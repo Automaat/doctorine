@@ -9,16 +9,20 @@ versions in history and export. Account erasure removes all versions and grants.
 
 Choose the local day, then **Add entry**. Leave unavailable ratings blank.
 Intensity measures the event itself, recovery measures how restored you felt
-after it, and an amount uses the chosen unit. A supplement event records a dose
-taken without changing its schedule. Check the UTC offset for the observation,
+after it, and an amount uses the chosen unit. Choose **Supplement taken** to confirm
+a dose or **Supplement missed** to report a missed dose. No entry means unknown.
+Neither event changes a schedule or planned total. A gap in a schedule, no data
+or a zero amount never implies a missed dose. Check the UTC offset for the observation,
 especially when clocks change. The editor uses a fixed start offset and elapsed
-minutes. Use the API for named zones, fractional seconds or distinct end offsets.
+minutes. Use the API to set named zones, fractional seconds or distinct end offsets.
+Corrections preserve these values when the time fields stay unchanged.
 
 For a Polish preview, enter one event like “Drzemka o 14:30 przez 20 minut”,
 “Kawa o 10:00 80 mg” or “Nastrój 4/5 o 08:15”. Supported phrases use one
 exact clock time on the selected day. Ratings support energia, nastrój,
 senność and skupienie. Events support drzemka, hobby, skupienie, kawa and
-posiłek. Enter ambiguous descriptions manually. Parsing runs in the browser.
+posiłek. Enter ambiguous descriptions and repeated local clock times manually,
+with the intended offset. Parsing runs in the browser.
 Inspect and edit the structured preview, then **Confirm entry** or **Discard**.
 Only confirmed fields reach the server. Keep private details in Doctorine.
 
@@ -121,11 +125,12 @@ belong to the same day.
 - `check_in` accepts only a nonempty `scores` object of optional integers 1–5.
   Keys are `morning_rest`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
   `initiation_difficulty`, `pleasure`, `overload`, `day_rating` and `libido`.
-- Quick event kinds are `energy`, `focus`, `nap`, `caffeine`, `meal`, `supplement`,
+- Quick event kinds are `energy`, `focus`, `nap`, `caffeine`, `meal`, `supplement`, `supplement_missed`,
   `symptom`, `sensory_load` and `hobby`. Optional fields include `ended_at`,
   `activity` (up to 120 characters), `intensity` and `recovery` (integers 1–5).
   Positive `amount` up to 100000 requires a `unit` of mg or ml for caffeine,
-  g or kcal for meals, dose or mg for supplements.
+  g or kcal for meals, dose or mg for confirmed supplements. An explicit
+  `supplement_missed` accepts no amount or unit.
 
 Withdraw with a terminal revision. A new observation needs a new ID.
 
