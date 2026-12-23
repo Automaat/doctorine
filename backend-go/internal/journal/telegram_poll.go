@@ -176,14 +176,18 @@ var callbackID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 func (b *Telegram) valid(c telegramCallback, s telegramState, now time.Time) bool {
 	m := c.Message
 	if !callbackID.MatchString(c.ID) || c.Inline != "" || c.From.ID != b.user || c.From.Bot == nil || *c.From.Bot ||
-		!b.matches(m.Chat) || !b.sentByBot(m) || m.Date <= 0 || m.Date > now.Unix()+5 {
+		!b.matches(m.Chat) || m.Date == nil || *m.Date < 0 || *m.Date > now.Unix()+5 {
 		return false
 	}
+	// Telegram can return only chat, message ID and date zero for an old
+	// shortcut. This form may request a new menu but never record an entry.
+	accessible := *m.Date > 0 && b.sentByBot(m)
 	if s.openRequest(c.Data) {
-		return m.ID == s.progress.Shortcut.MessageID && !s.schedule.Paused && !s.schedule.quiet(now.In(b.zone)) &&
+		inaccessible := *m.Date == 0 && m.From == nil && m.Forward == nil && m.ForwardDate == 0 && !m.Automatic
+		return (accessible || inaccessible) && m.ID == s.progress.Shortcut.MessageID && !s.schedule.Paused && !s.schedule.quiet(now.In(b.zone)) &&
 			!s.active(now) && !now.Before(s.nextSend) && !now.Before(s.progress.OpenUntil)
 	}
-	return s.active(now) && m.ID == s.messageID && now.Sub(time.Unix(m.Date, 0)) < promptLifetime &&
+	return accessible && s.active(now) && m.ID == s.messageID && now.Sub(time.Unix(*m.Date, 0)) < promptLifetime &&
 		strings.HasPrefix(c.Data, s.prompt+":")
 }
 

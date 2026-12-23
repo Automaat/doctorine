@@ -84,9 +84,13 @@ func (s *telegramState) openRequest(data string) bool {
 }
 
 func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState, action string) (bool, error) {
-	now := time.Now().In(b.zone)
+	now := s.lastUpdate.In(b.zone)
 	entry := Entry{Source: "telegram", ClientID: s.prompt, Revision: 1}
-	entry.ObservedAt = now.Format("2006-01-02T15:04:05.000000Z07:00")
+	observed := now
+	if at := s.progress.EveningAt.In(b.zone); s.progress.Kind == "evening" && !at.IsZero() && at.Format(time.DateOnly) != now.Format(time.DateOnly) {
+		observed = at
+	}
+	entry.ObservedAt = observed.Format("2006-01-02T15:04:05.000000Z07:00")
 	entry.Timezone = b.zone.String()
 	if s.progress.Kind == "quick" || s.progress.Kind == "events" {
 		for _, event := range quickEvents {
@@ -113,7 +117,7 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 				return false, nil
 			}
 			at := now.Add(15 * time.Minute)
-			if at.Day() != now.Day() || s.schedule.quiet(at) {
+			if at.Day() != observed.Day() || s.schedule.quiet(at) {
 				return false, nil
 			}
 			s.progress.ResumeAt = at
@@ -128,6 +132,9 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 			return false, nil
 		}
 		s.progress.Answered |= 1 << i
+		if s.progress.Answered == (1<<len(questions))-1 {
+			s.prompt = ""
+		}
 		key := questions[i].key
 		entry.ClientID += "." + key
 		entry.Kind = "check_in"

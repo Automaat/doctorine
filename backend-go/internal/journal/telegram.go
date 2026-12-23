@@ -277,15 +277,16 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 			if !current.bound || current.Status != s.Status || current.revision != s.revision {
 				return ErrConflict
 			}
-			if plan.automatic() && b.due(current, time.Now()) != plan {
+			now := time.Now()
+			if plan.automatic() && b.due(current, now) != plan {
 				return ErrConflict
 			}
 			if time.Now().Before(current.retryAt) {
 				return &rateLimitError{}
 			}
 			if i == len(steps)-1 {
-				current.claim(plan)
-				current.nextSend = time.Now().Add(10 * time.Second)
+				current.claim(plan, now)
+				current.nextSend = now.Add(10 * time.Second)
 				return b.persist(requestCtx, tx, current)
 			}
 			return nil

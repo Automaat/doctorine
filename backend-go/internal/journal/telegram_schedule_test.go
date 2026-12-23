@@ -41,7 +41,7 @@ func TestTelegramWindows(t *testing.T) {
 	if plan.kind != "morning" || b.due(s, first.Add(promptLifetime)).kind != "" {
 		t.Fatal("morning window")
 	}
-	s.claim(plan)
+	s.claim(plan, first)
 	if b.due(s, first.Add(time.Hour)).kind != "" {
 		t.Fatal("repeated local time sent twice")
 	}
@@ -81,7 +81,7 @@ func TestTelegramWindows(t *testing.T) {
 						t.Fatal("unstable slot")
 					}
 					times[minute] = true
-					s.claim(plan)
+					s.claim(plan, now)
 					sent++
 				}
 			}
@@ -186,8 +186,12 @@ func TestTelegramInterview(t *testing.T) {
 	for range 6 {
 		poll()
 	}
-	if f.acks != 5 || f.sends != 2 {
+	if f.acks != 4 || f.sends != 2 {
 		t.Fatal("unexpected callbacks or prompts", f.acks, f.sends)
+	}
+	completed, err := b.state(ctx, pool)
+	if err != nil || completed.prompt != "" || completed.progress.Answered != 7 {
+		t.Fatal("completed interview still blocks the shortcut", err)
 	}
 	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
 	if err != nil || len(entries) != 3 {
@@ -315,7 +319,8 @@ func TestTelegramShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := strings.Replace(f.callback(6, old), `"date":`, `"date":1,"ignored":`, 1)
-	f.queue = append(f.queue, stale, strings.Replace(f.callback(7, open), `"message_id":2`, `"message_id":3`, 1), f.callback(8, open))
+	aged := fmt.Sprintf(`{"update_id":8,"callback_query":{"id":"query-8","from":{"id":42,"is_bot":false},"data":%q,"message":{"message_id":2,"date":0,"chat":{"type":"private","id":42}}}}`, open)
+	f.queue = append(f.queue, stale, strings.Replace(f.callback(7, open), `"message_id":2`, `"message_id":3`, 1), aged)
 	poll()
 	poll()
 	if f.sends != 3 || len(f.buttons) != 2 {
@@ -335,6 +340,91 @@ func TestTelegramShortcut(t *testing.T) {
 	poll()
 	if f.calls != calls {
 		t.Fatal("shortcut remained active")
+	}
+}
+
+func TestTelegramAgedShortcut(t *testing.T) {
+	b := fakeBot(t, &fakeTelegram{t: t})
+	now := time.Date(2026, time.January, 1, 13, 0, 0, 0, time.UTC)
+	s := telegramState{Status: "paired", messageID: 2, progress: progress{Shortcut: shortcut{"menu", 2}}}
+	const tap = `{"id":"tap","from":{"id":42,"is_bot":false},"data":"menu:open","message":{"message_id":2,"date":0,"chat":{"type":"private","id":42}}}`
+	valid := func(raw string) bool {
+		t.Helper()
+		var c telegramCallback
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatal(err)
+		}
+		return b.valid(c, s, now)
+	}
+	if !valid(tap) {
+		t.Fatal("verified shortcut rejected")
+	}
+	for _, bad := range []string{
+		strings.Replace(tap, `"id":42`, `"id":43`, 1),
+		strings.Replace(tap, "private", "group", 1),
+		strings.Replace(tap, "menu:open", "other:open", 1),
+		strings.Replace(tap, `"message_id":2`, `"message_id":3`, 1),
+		strings.Replace(tap, `"date":0,`, "", 1),
+		strings.Replace(tap, `"date":0`, `"date":0,"from":{"id":71,"is_bot":true}`, 1),
+		strings.Replace(tap, `"date":0`, `"date":0,"forward_origin":{}`, 1),
+	} {
+		if valid(bad) {
+			t.Fatal("accepted malformed shortcut")
+		}
+	}
+	s.schedule = schedule{QuietStart: "12:00", QuietEnd: "14:00"}
+	if valid(tap) {
+		t.Fatal("ignored quiet hours")
+	}
+	s.schedule = schedule{Paused: true}
+	if valid(tap) {
+		t.Fatal("ignored pause")
+	}
+	s.schedule = schedule{}
+	s.nextSend = now.Add(time.Second)
+	if valid(tap) {
+		t.Fatal("ignored cooldown")
+	}
+	s.nextSend = time.Time{}
+	s.prompt = "menu"
+	s.expires = now.Add(promptLifetime)
+	if valid(tap) || valid(strings.Replace(tap, "menu:open", "menu:nap", 1)) {
+		t.Fatal("replaced active prompt or accepted event")
+	}
+}
+
+func TestTelegramEveningMidnight(t *testing.T) {
+	ctx := t.Context()
+	b, _, pool, _ := pairedInterview(t)
+	at := time.Date(2026, time.January, 1, 23, 58, 0, 0, b.zone)
+	for _, snoozed := range []bool{false, true} {
+		plan := deliveryPlan{kind: "evening", snoozed: snoozed}
+		var s telegramState
+		s.claim(plan, at)
+		s.delivered(plan, fmt.Sprintf("evening-%t", snoozed), 2)
+		s.lastUpdate = at.Add(3 * time.Minute)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := b.applyButtons(ctx, tx, &s, "D4")
+		if !ok || err != nil {
+			tx.Rollback(ctx)
+			t.Fatal("late rating rejected", err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := list(ctx, pool, 1, "2026-01-01", "2026-01-01", false)
+	if err != nil || len(entries) != 2 {
+		t.Fatal("evening rating moved to the following day", err)
+	}
+	for _, row := range entries {
+		var e Entry
+		if json.Unmarshal(row, &e) != nil || e.Scores["day_rating"] != 4 || !strings.Contains(e.ObservedAt, "T23:58:00") {
+			t.Fatal("invalid evening observation")
+		}
 	}
 }
 
@@ -371,8 +461,12 @@ func TestTelegramInterviewKeyboards(t *testing.T) {
 		if len(rows) != len(keys)+1 || strings.Contains(text, "libido") || !strings.Contains(text, "Doctorine") {
 			t.Fatal("unexpected questions")
 		}
+		questions, ok := interviews[kind]
+		if !ok || len(questions) == 0 || len(questions) != len(keys) {
+			t.Fatal("unexpected interview")
+		}
 		for i, key := range keys {
-			if interviews[kind][i].key != key || len(rows[i]) != 5 {
+			if questions[i].key != key || len(rows[i]) != 5 {
 				t.Fatal("wrong question")
 			}
 			for j, b := range rows[i] {

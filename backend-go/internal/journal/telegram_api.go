@@ -79,13 +79,13 @@ type telegramUser struct {
 	Bot *bool `json:"is_bot"`
 }
 type telegramMessage struct {
-	ID          int64        `json:"message_id"`
-	Chat        telegramChat `json:"chat"`
-	From        telegramUser `json:"from"`
-	Date        int64        `json:"date"`
-	Forward     *struct{}    `json:"forward_origin"`
-	ForwardDate int64        `json:"forward_date"`
-	Automatic   bool         `json:"is_automatic_forward"`
+	ID          int64         `json:"message_id"`
+	Chat        telegramChat  `json:"chat"`
+	From        *telegramUser `json:"from"`
+	Date        *int64        `json:"date"`
+	Forward     *struct{}     `json:"forward_origin"`
+	ForwardDate int64         `json:"forward_date"`
+	Automatic   bool          `json:"is_automatic_forward"`
 }
 type telegramCallback struct {
 	ID      string          `json:"id"`
@@ -210,5 +210,5 @@ func (b *Telegram) send(ctx context.Context, plan deliveryPlan, prompt string) (
 }
 
 func (b *Telegram) sentByBot(m telegramMessage) bool {
-	return m.From.ID == b.bot && m.From.Bot != nil && *m.From.Bot && m.Forward == nil && m.ForwardDate == 0 && !m.Automatic
+	return m.From != nil && m.From.ID == b.bot && m.From.Bot != nil && *m.From.Bot && m.Forward == nil && m.ForwardDate == 0 && !m.Automatic
 }

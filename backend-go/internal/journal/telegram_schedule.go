@@ -86,6 +86,7 @@ type progress struct {
 	Answered  int               `json:"answered,omitempty"`
 	Snoozed   bool              `json:"snoozed,omitempty"`
 	ResumeAt  time.Time         `json:"resume_at,omitzero"`
+	EveningAt time.Time         `json:"evening_at,omitzero"`
 	Shortcut  shortcut          `json:"shortcut,omitzero"`
 	OpenUntil time.Time         `json:"open_until,omitzero"`
 }
@@ -176,7 +177,7 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 }
 
 // Claim before send. A crash or uncertain provider response must not send a duplicate.
-func (s *telegramState) claim(plan deliveryPlan) {
+func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 	if plan.slot != "" {
 		if s.progress.Sent == nil {
 			s.progress.Sent = make(map[string]string)
@@ -185,6 +186,9 @@ func (s *telegramState) claim(plan deliveryPlan) {
 	}
 	s.progress.ResumeAt = time.Time{}
 	s.progress.OpenUntil = time.Time{}
+	if plan.kind == "evening" {
+		s.progress.EveningAt = now
+	}
 }
 
 func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64) {

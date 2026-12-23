@@ -112,7 +112,11 @@ account can change delivery. A silent prompt still appears in Telegram.
 Match each letter in the Polish prompt to its row. Choose 1 for very low
 through 5 for very high. Each row accepts one tap and stores one independent
 journal entry. Missing answers stay unknown. Tap **Pomiń** to close the
-remaining rows. Before answering, **Za 15 min** postpones the interview once
+remaining rows. Answering every row also closes the interview.
+If an evening answer crosses local midnight, Doctorine uses the prompt's
+send attempt time so the answer stays on the day being rated. This also
+applies to a snoozed interview.
+Before answering, **Za 15 min** postpones the interview once
 if it stays on the same local day and outside quiet hours. A new menu or
 schedule replaces the current interview and cancels a pending snooze.
 Refresh the journal to review or withdraw entries. After recording morning
@@ -126,7 +130,10 @@ or **Skupienie** to record one event at processing time. Only event buttons
 and ratings from the latest menu work, for five minutes. After a selection
 or expiry, use the original shortcut for another menu. Wait at least ten
 seconds between menus and finish any current interview first. The shortcut
-can only request fresh buttons. It never writes an event itself. It keeps
+can only request fresh buttons. It never writes an event itself. If Telegram
+omits the original bot sender and returns a zero date for an old message,
+only this request works, with the paired user, private chat, saved message
+ID and shortcut nonce still required. The shortcut keeps
 the consumer listening for callbacks until disabled or replaced. Use
 **Disable quick shortcut** to turn it off independently.
 
