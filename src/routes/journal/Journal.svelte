@@ -6,6 +6,7 @@
 	import Editor from './Editor.svelte';
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
+	import WorkTotals from './WorkTotals.svelte';
 	import DeviceSummary from './DeviceSummary.svelte';
 	import {
 		attempts,
@@ -276,6 +277,10 @@
 
 	{#if day && !draft && !busy && consents.some((c) => c.source === 'open_meteo' && c.revision > 0)}
 		{#key day}<OutdoorContext {day} {account} {consents} />{/key}
+	{/if}
+
+	{#if day && !draft && !busy && consents.some((c) => c.source === 'device' && c.purpose === 'work' && c.revision > 0)}
+		{#key day}<WorkTotals {day} />{/key}
 	{/if}
 
 	<Section title={history ? 'Revision history' : 'Entries'}>
