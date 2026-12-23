@@ -7,6 +7,9 @@ grant stops new collection. You can still read, export and withdraw saved
 entries. A withdrawal hides the entry from current results but retains earlier
 versions in history and export. Account erasure removes all versions and grants.
 
+See [Device sync](device-sync.md) for pairing, structured journal uploads,
+daily aggregate schemas and owner recovery after a device is disconnected.
+
 Choose the local day, then **Add entry**. Leave unavailable ratings blank.
 Intensity measures the event itself, recovery measures how restored you felt
 after it, and an amount uses the chosen unit. Choose **Supplement taken** to confirm
@@ -112,7 +115,8 @@ The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
 [Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
 independently of metric imports. For `home-assistant`, grant `presence`,
 `temperature`, `humidity` and `light` separately. For `open_meteo`, grant `weather`
-and `air` separately. Change one scope with `POST /api/consents`.
+and `air` separately. For `device`, grant each [daily aggregate family](device-sync.md#daily-totals)
+individually. Change one scope with `POST /api/consents`.
 
 ```json
 { "account_id": 1, "source": "doctorine", "purpose": "journal", "granted": true, "revision": 1 }
@@ -181,6 +185,9 @@ belong to the same day.
   and ID. Identical offline retries succeed without restoring a superseded
   version. Keep the same timestamp spelling and values. Collection still requires
   current consent. The browser does not persist an offline queue.
+- For an existing `device` entry, preserve its source and UUID when correcting
+  or withdrawing it. A session correction takes permanent priority over device
+  writes to that entry. New device entries require a paired client.
 - Use RFC 3339 with seconds, at most six fractional digits and Z or an explicit
   offset (up to ±14 hours). An optional IANA `timezone` must match each supplied
   offset at its instant. An optional `day` must match the start. End must be after
@@ -467,7 +474,8 @@ PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 **To stop collection**, revoke the applicable grants in Consent settings and
 disable any connected collectors. For Telegram, disconnect, set
 `DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
-current application and schema 027.
+current application and schema 028. See [Device sync](device-sync.md#extension-and-lifecycle)
+for the client and aggregate export files and migration 028 rollback.
 Existing history, withdrawal and export remain available.
 
 Before upgrading from 024, take the same protected offline snapshot described

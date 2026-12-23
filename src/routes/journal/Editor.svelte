@@ -38,7 +38,7 @@
 			throw new Error('Use a valid local time and UTC offset.');
 		}
 		const entry: Entry = {
-			source: 'doctorine',
+			source: seed.source,
 			client_id: seed.client_id,
 			revision: seed.revision + 1,
 			kind,
@@ -135,7 +135,7 @@
 		<fieldset class="grid gap-3 sm:grid-cols-3">
 			<legend class="mb-2 text-sm">Optional ratings · 1 lowest, 5 highest</legend>
 			{#each Object.entries(scales) as [key, label]}
-				{#if key !== 'libido' || sensitive}
+				{#if key !== 'libido' || (sensitive && seed.source !== 'device')}
 					<label class="field-label"
 						>{label}
 						<select class="native-field" bind:value={scores[key]}>
@@ -148,10 +148,12 @@
 		</fieldset>
 	{:else}
 		<div class="grid gap-3 sm:grid-cols-2">
-			<label class="field-label"
-				>Activity or detail (optional)
-				<TextInput maxlength={120} bind:value={activity} /></label
-			>
+			{#if seed.source !== 'device'}
+				<label class="field-label"
+					>Activity or detail (optional)
+					<TextInput maxlength={120} bind:value={activity} /></label
+				>
+			{/if}
 			<label class="field-label"
 				>Duration in minutes (optional)
 				<input

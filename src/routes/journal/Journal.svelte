@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button, FormError, Textarea, Section } from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
+	import { purposes } from '$lib/deviceSync';
 	import Editor from './Editor.svelte';
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
@@ -35,6 +36,8 @@
 		'home-assistant/light': 'Home Assistant · Illuminance'
 	};
 	function label(c: Consent) {
+		if (c.source === 'device' && Object.hasOwn(purposes, c.purpose))
+			return 'Device · ' + purposes[c.purpose];
 		return labels[c.source + '/' + c.purpose] ?? c.source + ' · ' + c.purpose;
 	}
 	onMount(() => {
@@ -267,9 +270,9 @@
 								{scales[key]}
 								{value}/5
 							</p>{/each}
-						{#if !history && (e.source === 'doctorine' || e.source === 'telegram')}
+						{#if !history && ['doctorine', 'telegram', 'device'].includes(e.source)}
 							<div class="flex flex-wrap gap-2">
-								{#if e.source === 'doctorine'}
+								{#if e.source === 'doctorine' || e.source === 'device'}
 									<Button
 										disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
 										onclick={() => {

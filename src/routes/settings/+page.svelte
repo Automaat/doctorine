@@ -24,6 +24,7 @@
 	import { Copy, KeyRound, Plus } from 'lucide-svelte';
 	import type { PageData } from './$types';
 	import AccountData from './AccountData.svelte';
+	import DeviceSync from './DeviceSync.svelte';
 	import HealthProfile from './HealthProfile.svelte';
 	import HomeAssistant from './HomeAssistant.svelte';
 
@@ -89,6 +90,7 @@
 	{#if data.user}
 		{#key data.user.id}
 			<HealthProfile userId={data.user.id} />
+			<DeviceSync account={data.user.id} />
 		{/key}
 	{/if}
 	<Section title="API tokens"

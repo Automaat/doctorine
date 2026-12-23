@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
@@ -99,7 +100,7 @@ func decode(raw []byte, v any) error {
 
 func (p parser) parse(raw []byte, allowed []string) ([]measurements.Sample, []measurements.Report, error) {
 	var payload export
-	if !validJSON(raw) || decode(raw, &payload) != nil || len(payload.Data.Workouts) != 0 ||
+	if !httputil.ValidUploadJSON(raw) || decode(raw, &payload) != nil || len(payload.Data.Workouts) != 0 ||
 		len(payload.Data.Metrics) == 0 || len(payload.Data.Metrics) > len(supported) {
 		return nil, nil, errShape
 	}

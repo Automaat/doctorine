@@ -137,6 +137,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	r.Post("/api/auth/login", authHandler.Login)
 	r.Post("/api/auth/logout", authHandler.Logout)
 	healthexport.Register(r, pool, store)
+	journal.RegisterDeviceSync(r, pool)
 
 	oidcHandler := auth.NewOIDCHandler(cfg.OIDC, authHandler)
 	r.Get("/api/auth/oidc/status", oidcHandler.Status)

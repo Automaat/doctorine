@@ -10,8 +10,8 @@ describe('phone export transport', () => {
 		delete env.PROTOCOL_HEADER;
 	});
 
-	const send = async (protocol: string, forwarded?: string) => {
-		const url = new URL(protocol + '://frontend.test/api/health-export/daily');
+	const send = async (protocol: string, forwarded?: string, path = 'health-export/daily') => {
+		const url = new URL(protocol + '://frontend.test/api/' + path);
 		const request = new Request(url, {
 			method: 'POST',
 			headers: {
@@ -30,12 +30,22 @@ describe('phone export transport', () => {
 		const res = await POST({
 			request,
 			url,
-			params: { path: 'health-export/daily' },
+			params: { path },
 			cookies: { get: () => undefined },
 			fetch
 		} as unknown as Parameters<typeof POST>[0]);
 		return { res, fetch };
 	};
+
+	it.each(['sync/clients', 'sync/v1'])('requires the trusted HTTPS proxy for %s', async (path) => {
+		const insecure = await send('https', undefined, path);
+		expect(insecure.res.status).toBe(403);
+		expect(insecure.fetch).not.toHaveBeenCalled();
+		env.PROTOCOL_HEADER = 'x-forwarded-proto';
+		const secure = await send('https', 'https', path);
+		expect(secure.res.status).toBe(204);
+		expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
+	});
 
 	it.each([
 		['https', undefined, false],
