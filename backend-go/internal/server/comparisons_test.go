@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -108,12 +109,87 @@ func TestComparisonTelegramCoverage(t *testing.T) {
 		if report.Coverage["unknown"] != want || len(report.Coverage) != 1 || len(report.OffsetDays) != 0 {
 			t.Fatalf("want %d unknown days only, got %v, offsets %v", want, report.Coverage, report.OffsetDays)
 		}
+		paired := f.call(t, "alice", "POST", "journal/comparisons", `{"account_id":1,"from":"2026-03-01","to":"2026-03-28","question":"all","include_previous":true}`, 200)
+		var periods journal.ComparisonReport
+		if err := json.Unmarshal([]byte(paired), &periods); err != nil || periods.Previous == nil ||
+			periods.Previous.Coverage["unknown"] != want || len(periods.Coverage) != 0 {
+			t.Fatalf("previous Telegram coverage should follow the current grant, want %d", want)
+		}
 	}
 	check(1)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":1,"granted":true}`, 200)
 	check(2)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":2,"granted":false}`, 200)
 	check(1)
+}
+
+func TestPairedComparisonPeriods(t *testing.T) {
+	f := newSyncFixture(t)
+	f.consent(t)
+	const path = "journal/comparisons"
+	const body = `{"account_id":1,"from":"2026-03-29","to":"2026-04-04","question":"all","include_previous":true}`
+	f.call(t, "bravo", "POST", path, body, 400)
+	for _, invalid := range []string{
+		strings.Replace(body, `"all"`, `"treatment","private":true,"treatment_day":"2026-04-01"`, 1),
+		strings.Replace(body, `"all"`, `"all","private":true`, 1),
+		strings.Replace(body, `"all"`, `"all","lag":"next"`, 1),
+		strings.Replace(body, "2026-04-04", "2027-04-04", 1),
+		strings.NewReplacer("2026-03-29", "0002-01-01", "2026-04-04", "0002-01-07").Replace(body),
+	} {
+		f.call(t, "alice", "POST", path, invalid, 400)
+	}
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"before","revision":1,"observed_at":"2026-03-28T10:00:00+01:00","kind":"check_in","provenance":"routine","scores":{"energy":4}}}`, 200)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"after","revision":1,"observed_at":"2026-03-29T10:00:00+02:00","kind":"check_in","provenance":"routine","scores":{"energy":3}}}`, 200)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO measurement_samples(owner_id,source_id,profile,sample_id,revision,metric,definition,unit,value,
+	observed_at,timezone,local_day,quality,room_id,group_id)
+	VALUES (1,'garmin-personal','alice','weekly',1,'steps','daily_total','count',6000,
+	'2026-03-27T00:00Z','UTC','2026-03-27','reported','','weekly')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(body string) journal.ComparisonReport {
+		t.Helper()
+		raw := f.call(t, "alice", "POST", path, body, 200)
+		var report journal.ComparisonReport
+		if err := json.Unmarshal([]byte(raw), &report); err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"garmin-personal","purpose":"context","revision":1,"granted":true}`, 200)
+	pair := read(body)
+	prior := pair.Previous
+	if prior == nil || prior.From != "2026-03-22" || prior.To != "2026-03-28" || prior.Previous != nil ||
+		prior.Coverage["steps"] != 1 || prior.Coverage["energy"] != 1 || pair.Coverage["energy"] != 1 ||
+		len(prior.OffsetDays) != 0 || !reflect.DeepEqual(pair.OffsetDays, []string{"2026-03-29"}) {
+		t.Fatal("incorrect period boundaries, counts or offset context", prior, pair.Coverage, pair.OffsetDays)
+	}
+	single := read(strings.Replace(body, `,"include_previous":true`, "", 1))
+	if single.Previous != nil || len(single.OffsetDays) != 0 || !reflect.DeepEqual(pair.Coverage, single.Coverage) {
+		t.Fatal("boundary changed single-period behavior or coverage")
+	}
+	for _, report := range []*journal.ComparisonReport{&pair, prior} {
+		for _, q := range report.Questions {
+			if q.Private || q.Readiness == "locked" {
+				t.Fatal("paired question requires additional permission")
+			}
+		}
+	}
+	for i, q := range pair.Questions {
+		if q.ID == "clock" && !reflect.DeepEqual(q, single.Questions[i]) {
+			t.Fatal("boundary context changed the estimate")
+		}
+	}
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"garmin-personal","purpose":"context","revision":2,"granted":false}`, 200)
+	revoked := read(body)
+	if revoked.Previous == nil || revoked.Previous.Coverage["steps"] != 0 || revoked.Previous.Coverage["energy"] != 1 {
+		t.Fatal("source withdrawal must remove prior steps and preserve independent journal counts")
+	}
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"doctorine","purpose":"journal","revision":2,"granted":false}`, 200)
+	locked := read(body)
+	if locked.Previous == nil || len(locked.Questions)+len(locked.Previous.Questions)+len(locked.Coverage)+len(locked.Previous.Coverage)+len(locked.OffsetDays) != 0 {
+		t.Fatal("journal withdrawal must hide both periods")
+	}
 }
 
 func TestComparisonTravelRangeEnd(t *testing.T) {

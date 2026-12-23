@@ -6,6 +6,9 @@
 	let { account, end, today }: { account: number; end: string; today: string } = $props();
 	let weeks = $state(13);
 	const periods = $derived(digestPeriods(end, today, weeks));
+	const valid = $derived(
+		periods.previous.from >= '0002-01-01' && periods.current.to < '9999-01-01'
+	);
 	const pauseKey = $derived('doctorine-plan-paused-' + account);
 	let paused = $state(false);
 	let enabled = $state(false);
@@ -60,6 +63,11 @@
 		0}
 {/snippet}
 
+{#snippet context(offsets: string[], count: number)}
+	Zmiany przesunięcia UTC — {offsets.join(', ') || 'brak obserwacji'} · Dni z podróżą, wolnym lub innymi
+	zakłóceniami {count}.
+{/snippet}
+
 {#snippet estimate(q: Comparison)}
 	{#if q.readiness === 'ready' && q.difference != null && q.uncertainty != null}
 		Różnica {number.format(q.difference)}
@@ -86,13 +94,13 @@
 				</select>
 			</label>
 			{#if !enabled || failed}
-				<Button disabled={!periods.current.from} onclick={openDigest}>
+				<Button disabled={!valid} onclick={openDigest}>
 					{failed ? 'Spróbuj ponownie' : 'Pokaż podsumowanie'}
 				</Button>
 			{/if}
 			{#if enabled}<Button onclick={close}>Wyłącz podsumowanie</Button>{/if}
 		</div>
-		{#if periods.current.from}
+		{#if valid}
 			<p>{periods.current.from} – {periods.current.to} · Pomijamy niepełny dzień.</p>
 		{:else}
 			<p>Wybierz krótszy okres lub późniejszą datę końcową.</p>
@@ -115,23 +123,21 @@
 			{:else if digest}
 				{#if digest.coverage}
 					<p>{@render coverage(digest.coverage)}</p>
+					<p>Wybrany okres · {@render context(digest.offsets, digest.context)}</p>
 					{#if digest.previous}
 						<p>
 							Poprzednio · {periods.previous.from} – {periods.previous.to} · {@render coverage(
-								digest.previous
+								digest.previous.coverage
 							)}
 						</p>
+						<p>Poprzednio · {@render context(digest.previous.offsets, digest.previous.context)}</p>
 					{/if}
 					<p>
 						Próba {digest.coverage.attempted ?? 0} · Bez próby {digest.coverage.no_attempt ?? 0}
 						· Bez okazji {digest.coverage.no_opportunity ?? 0} · Brak odpowiedzi o próbie {digest
 							.coverage.attempt_missing ?? 0}. Brak wpisu nie jest oceną.
 					</p>
-					<p>
-						Zmiany przesunięcia UTC — {digest.offsets.join(', ') || 'brak obserwacji'} · Dni z podróżą,
-						wolnym lub innymi zakłóceniami {digest.context}.
-						<Link href="/journal/timeline">Sprawdź kontekst</Link>
-					</p>
+					<Link href="/journal/timeline">Sprawdź kontekst</Link>
 					<p class="text-secondary">
 						Różnica oznacza wynik pierwszej grupy minus wynik drugiej. Pokrycie liczy okna z
 						wynikiem względem możliwych dni. Błąd standardowy opisuje niepewność oszacowania. Zmiany

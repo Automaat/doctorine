@@ -82,3 +82,16 @@ export function publicComparisons(
 ) {
 	return comparisons({ account_id, from, to, question: 'all' }, signal);
 }
+
+export function publicComparisonPeriods(
+	account_id: number,
+	from: string,
+	to: string,
+	signal?: AbortSignal
+) {
+	return api.post<ComparisonReport & { previous: ComparisonReport }>(
+		'/api/journal/comparisons',
+		{ account_id, from, to, question: 'all', include_previous: true },
+		{ signal }
+	);
+}

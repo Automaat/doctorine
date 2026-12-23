@@ -18,6 +18,25 @@ func comparisonFixture(n int) []comparisonDay {
 	return newComparisonData(start, start.AddDate(0, 0, n-1)).days
 }
 
+func TestPairedOffsetsRequireAdjacentObservations(t *testing.T) {
+	first := time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC)
+	for _, missing := range []int{0, 1} {
+		prior := newComparisonData(first.AddDate(0, 0, -2), first.AddDate(0, 0, -1))
+		current := newComparisonData(first, first.AddDate(0, 0, 1))
+		prior.days[0].addOffset(first.Add(-48*time.Hour), 60)
+		current.days[1].addOffset(first.Add(24*time.Hour), 120)
+		if missing == 0 {
+			current.days[0].addOffset(first, 120)
+		} else {
+			prior.days[1].addOffset(first.Add(-24*time.Hour), 60)
+		}
+		current.attachPrevious(prior)
+		if len(current.report.OffsetDays) != 0 {
+			t.Fatal("inferred a clock change across a gap")
+		}
+	}
+}
+
 func TestComparisonMatchedEnergy(t *testing.T) {
 	days := comparisonFixture(84)
 	for i := 0; i < len(days); i += 7 {

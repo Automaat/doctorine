@@ -1,4 +1,4 @@
-import { publicComparisons, type Comparison } from '$lib/comparisons';
+import { publicComparisonPeriods, type Comparison, type ComparisonReport } from '$lib/comparisons';
 import { shiftDay } from '../journal/timeline/timeline';
 
 export function digestPeriods(end: string, today: string, weeks: number) {
@@ -34,14 +34,14 @@ export async function readDigest(
 	periods: ReturnType<typeof digestPeriods>,
 	signal: AbortSignal
 ) {
-	async function read({ from, to }: typeof periods.current) {
-		const report = await publicComparisons(account, from, to, signal);
-		if (report.from !== from || report.to !== to) throw new Error('Unexpected report period');
+	function summarize(report: ComparisonReport, { from, to }: typeof periods.current) {
+		if (!report || report.from !== from || report.to !== to)
+			throw new Error('Unexpected report period');
 		const catalog = report.questions.filter((q) => q.private === false);
 		const questions = catalog.filter((q) => q.readiness !== 'locked');
-		const locked = questions.length !== catalog.length;
+		const locked = !questions.length || questions.length !== catalog.length;
 		return {
-			coverage: locked && !questions.length ? undefined : report.coverage,
+			coverage: questions.length ? report.coverage : undefined,
 			offsets: report.offset_days,
 			context: report.context_days.length,
 			questions,
@@ -49,17 +49,17 @@ export async function readDigest(
 		};
 	}
 
-	// Read the current grant last so a withdrawal also hides the earlier results.
-	const previous = periods.previous.from ? await read(periods.previous) : undefined;
-	signal.throwIfAborted();
-	const current = await read(periods.current);
+	const { from, to } = periods.current;
+	const report = await publicComparisonPeriods(account, from, to, signal);
+	const current = summarize(report, periods.current);
+	const previous = summarize(report.previous, periods.previous);
 	const rows = groups.map(([state, title]) => ({
 		title,
 		items: current.questions
 			.filter((q) => q.readiness === state)
 			.map((q) => ({
 				q,
-				prior: previous?.questions.find((p) => comparable(q, p))
+				prior: previous.questions.find((p) => comparable(q, p))
 			}))
 	}));
 	return {
@@ -68,6 +68,13 @@ export async function readDigest(
 		coverage: current.coverage,
 		offsets: current.offsets,
 		context: current.context,
-		previous: current.coverage ? previous?.coverage : undefined
+		previous:
+			current.coverage && previous.coverage
+				? {
+						coverage: previous.coverage,
+						offsets: previous.offsets,
+						context: previous.context
+					}
+				: undefined
 	};
 }

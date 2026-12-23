@@ -32,13 +32,27 @@ function weekly(id: number | null, end = '2026-03-30'): PageData {
 
 function report(body: unknown) {
 	const { from, to, account_id } = body as ComparisonRequest;
+	const previous =
+		to === '2026-03-29'
+			? { from: '2025-09-29', to: '2025-12-28' }
+			: { from: '2025-09-22', to: '2025-12-21' };
 	return {
+		previous: { ...previous, questions: [], coverage: {}, offset_days: [], context_days: [] },
 		from,
 		to,
 		coverage: { routine: account_id },
 		offset_days: [],
 		context_days: [],
-		questions: []
+		questions: [
+			{
+				id: 'test',
+				title: 'Test',
+				private: false,
+				readiness: 'insufficient',
+				missing: [],
+				next: 'Test'
+			}
+		]
 	};
 }
 
@@ -56,46 +70,50 @@ it('preserves weekly sections and requires a fresh opt-in after account changes'
 	await screen.findByText(/^Dni rutynowe 7/);
 	expect(api.post).toHaveBeenLastCalledWith(
 		'/api/journal/comparisons',
-		{ account_id: 7, from: '2025-12-29', to: '2026-03-29', question: 'all' },
+		{
+			account_id: 7,
+			from: '2025-12-29',
+			to: '2026-03-29',
+			question: 'all',
+			include_previous: true
+		},
 		expect.anything()
 	);
 	await rerender({ data: weekly(9) });
 	expect(screen.queryByText(/Dni rutynowe 7/)).toBeNull();
-	expect(api.post).toHaveBeenCalledTimes(2);
+	expect(api.post).toHaveBeenCalledTimes(1);
 	await open();
 	await screen.findByText(/^Dni rutynowe 9/);
 	await fireEvent.click(screen.getByText('Wyłącz podsumowanie'));
 	expect(screen.queryByText(/Dni rutynowe 9/)).toBeNull();
 	expect(screen.getByText('Changes and coverage')).toBeTruthy();
-	expect(api.post).toHaveBeenCalledTimes(4);
+	expect(api.post).toHaveBeenCalledTimes(2);
 });
 
 it('cancels the old week on navigation and never reopens it after logout', async () => {
 	const pending = Promise.withResolvers<ReturnType<typeof report>>();
 	const post = vi.mocked(api.post);
-	post
-		.mockImplementationOnce(async (_, body) => report(body))
-		.mockReturnValueOnce(pending.promise)
-		.mockImplementation(async (_, body) => report(body));
+	post.mockReturnValueOnce(pending.promise).mockImplementation(async (_, body) => report(body));
 	const { rerender } = render(Page, { data: weekly(7) });
 	expect(post).not.toHaveBeenCalled();
 	await open();
-	expect(post).toHaveBeenCalledTimes(2);
-	const signal = post.mock.calls[1][2]?.signal;
+	expect(post).toHaveBeenCalledTimes(1);
+	const signal = post.mock.calls[0][2]?.signal;
 	await rerender({ data: weekly(7, '2026-03-22') });
 	expect(signal?.aborted).toBe(true);
-	expect(post).toHaveBeenCalledTimes(2);
+	expect(post).toHaveBeenCalledTimes(1);
 	await open();
 	await screen.findByText(/^Dni rutynowe 7/);
-	expect(post.mock.calls[3][1]).toEqual({
+	expect(post.mock.calls[1][1]).toEqual({
 		account_id: 7,
 		from: '2025-12-22',
 		to: '2026-03-22',
-		question: 'all'
+		question: 'all',
+		include_previous: true
 	});
-	pending.resolve(report(post.mock.calls[1][1]));
+	pending.resolve(report(post.mock.calls[0][1]));
 	await rerender({ data: weekly(null, '2026-03-22') });
 	expect(screen.queryByText(/Dni rutynowe/)).toBeNull();
 	expect(screen.queryByText('Pokaż podsumowanie')).toBeNull();
-	expect(post).toHaveBeenCalledTimes(4);
+	expect(post).toHaveBeenCalledTimes(2);
 });
