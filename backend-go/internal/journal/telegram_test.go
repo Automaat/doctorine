@@ -242,7 +242,7 @@ func TestTelegramBatchTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.queue = append(f.queue, f.callback(2, "stale:1"), f.callback(3, f.buttons[0][2].Data),
-		f.callback(4, f.buttons[0][4].Data), f.callback(5, f.buttons[1][0].Data))
+		f.callback(4, f.buttons[0][4].Data), f.callback(5, strings.TrimSuffix(f.buttons[0][0].Data, "1")+"undo"))
 	f.fail = "answerCallbackQuery"
 	if err := b.poll(ctx, pool); err != nil {
 		t.Fatal(err)
@@ -269,6 +269,7 @@ func TestTelegramBatchTail(t *testing.T) {
 }
 
 type fakeTelegram struct {
+	edits              []fakeEdit
 	now                func() time.Time
 	t                  *testing.T
 	queue              []string
@@ -300,6 +301,9 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if method == f.fail {
 		return respond(429, `{"ok":false,"parameters":{"retry_after":33},"description":"discard-me"}`)
+	}
+	if f.fail == method+"-timeout" {
+		return nil, context.DeadlineExceeded
 	}
 	if method == "sendMessage" && f.fail == "unavailable" {
 		return respond(503, `{"ok":false}`)
@@ -370,6 +374,14 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 		f.buttons = sent.Markup.Rows
 		f.sends++
 		result = f.message()
+	case "editMessageText", "editMessageReplyMarkup":
+		var edit fakeEdit
+		if json.Unmarshal(data, &edit) != nil || edit.Chat != 42 || edit.ID < 1 ||
+			(edit.Text == "") != (method == "editMessageReplyMarkup") || edit.Markup.Rows == nil {
+			f.t.Fatal("invalid edit", string(data))
+		}
+		f.edits = append(f.edits, edit)
+		result = f.messageWithID(edit.ID)
 	case "answerCallbackQuery":
 		f.acks++
 		result = "true"
@@ -380,11 +392,15 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (f *fakeTelegram) message() string {
+	return f.messageWithID(int64(f.sends))
+}
+
+func (f *fakeTelegram) messageWithID(id int64) string {
 	now := time.Now
 	if f.now != nil {
 		now = f.now
 	}
-	return fmt.Sprintf(`{"message_id":%d,"date":%d,"chat":{"type":"private","id":42},"from":{"id":71,"is_bot":true},"text":"discard-me"}`, f.sends, now().Unix())
+	return fmt.Sprintf(`{"message_id":%d,"date":%d,"chat":{"type":"private","id":42},"from":{"id":71,"is_bot":true},"text":"discard-me"}`, id, now().Unix())
 }
 
 func (f *fakeTelegram) callback(id int, data string) string {
@@ -430,7 +446,7 @@ func TestTelegramTransport(t *testing.T) {
 	if _, err := b.send(ctx, deliveryPlan{kind: "menu"}, "prompt"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.buttons) != 2 || len(f.buttons[0]) != 5 || len(f.buttons[1]) != 1 || f.buttons[1][0].Text != "Cofnij ocenę" {
+	if len(f.buttons) != 1 || len(f.buttons[0]) != 5 {
 		t.Fatal("unexpected actions")
 	}
 	for i, b := range f.buttons[0] {
@@ -450,7 +466,7 @@ func TestTelegramConcurrentBackoff(t *testing.T) {
 }
 
 func TestTelegramLateRateLimit(t *testing.T) {
-	for _, step := range []string{"getChat", "sendMessage", "answerCallbackQuery", "getUpdates"} {
+	for _, step := range []string{"getChat", "sendMessage", "answerCallbackQuery", "editMessageText", "getUpdates"} {
 		t.Run(step, func(t *testing.T) {
 			ctx := t.Context()
 			pool := telegramDB(t)
@@ -460,7 +476,7 @@ func TestTelegramLateRateLimit(t *testing.T) {
 			if err := change(ctx, pool, 1, c); err != nil {
 				t.Fatal(err)
 			}
-			poll := step == "answerCallbackQuery" || step == "getUpdates"
+			poll := step == "answerCallbackQuery" || step == "editMessageText" || step == "getUpdates"
 			if poll {
 				if _, err := b.action(ctx, pool, "pair"); err != nil {
 					t.Fatal(err)
@@ -560,7 +576,7 @@ func TestTelegramResponseLimit(t *testing.T) {
 	poll(32)
 	poll(43)
 	poll(44)
-	f.queue = append(f.queue, message(44, 1<<20), f.callback(45, f.buttons[1][0].Data))
+	f.queue = append(f.queue, message(44, 1<<20), f.callback(45, f.edits[len(f.edits)-1].Markup.Rows[0][0].Data))
 	if s := poll(44); !s.rated || !s.retryAt.After(time.Now()) || f.lastOffset != 44 || f.acks != 2 {
 		t.Fatal("acknowledged an unseen update or dropped rating")
 	}
@@ -671,7 +687,7 @@ func TestTelegramJournal(t *testing.T) {
 	}
 	post(1, route, menu, 200)
 	post(1, route, menu, 429)
-	rating, undo := f.buttons[0][3].Data, f.buttons[1][0].Data
+	rating := f.buttons[0][3].Data
 	poll(f.callback(10, proof))
 	poll(f.callback(11, strings.TrimSuffix(rating, "4")+"libido"))
 	poll(f.callback(12, strings.TrimSuffix(rating, "4")+"6"))
@@ -697,6 +713,7 @@ func TestTelegramJournal(t *testing.T) {
 	if err != nil || len(rows) != 1 || json.Unmarshal(rows[0], &entry) != nil || entry.Source != "telegram" || entry.Scores["energy"] != 4 || entry.Timezone != "UTC" {
 		t.Fatal("incorrect rating")
 	}
+	undo := f.edits[len(f.edits)-1].Markup.Rows[0][0].Data
 	poll(f.callback(16, undo))
 	poll(f.callback(17, undo))
 	if f.acks != 3 {
@@ -811,9 +828,10 @@ func TestTelegramRetries(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE journal_telegram SET expires_at='epoch',retry_at='epoch' WHERE owner_id=1`); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.poll(ctx, pool); err != nil || f.calls != calls {
+	if err := b.poll(ctx, pool); err != nil || f.calls != calls+1 || f.acks != 0 {
 		t.Fatal("expired proof accepted")
 	}
+	f.checkEdit(1, "Wygasło", [][]button{})
 	if _, err := pool.Exec(ctx, `UPDATE journal_telegram SET next_send='epoch' WHERE owner_id=1`); err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +889,7 @@ func TestTelegramQuietWeek(t *testing.T) {
 	if _, err := b.action(ctx, pool, "menu"); err != nil || f.lastOffset != 900000002 || len(f.queue) != 0 {
 		t.Fatal("prior update not confirmed", err)
 	}
-	staleUndo := f.buttons[1][0].Data
+	staleUndo := strings.TrimSuffix(f.buttons[0][0].Data, "1") + "undo"
 	advanceFourDays()
 	if _, err := fakeBot(t, f).action(ctx, pool, "menu"); err != nil {
 		t.Fatal(err)

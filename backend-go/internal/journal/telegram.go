@@ -269,7 +269,9 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 	var id int64
 	steps = append(steps, func(ctx context.Context) error {
 		var err error
-		id, err = b.send(ctx, plan, nonce)
+		visible := plan
+		visible.snoozed = plan.snoozed || !s.schedule.canSnooze(b.now().In(b.zone))
+		id, err = b.send(ctx, visible, nonce)
 		return err
 	})
 

@@ -76,6 +76,15 @@ callback queries and skips other queued updates without reading message text.
    missing on restart, the API disables the journal bot and keeps the
    remaining accounts available. Remove the obsolete configuration.
 
+After pairing, the same message reads **✅ Połączono**. A saved rating
+shows **✅ Zapisano** with just **Cofnij ocenę** until the original
+deadline. Undo changes it to **↩️ Cofnięto** and removes the keyboard.
+The bot marks answered interview rows with ✅ and keeps only unanswered
+rows and **Pomiń**. Snoozing, skipping or finishing closes the keyboard.
+Quick events show **✅ Zapisano**. Only the current persistent shortcut
+keeps **Otwórz menu**. Replacing or expiring a prompt retires its other
+buttons. These edits never repeat an answer or send a confirmation message.
+
 | Backend variable                       | Required value                                                          |
 | -------------------------------------- | ----------------------------------------------------------------------- |
 | `DOCTORINE_JOURNAL_TELEGRAM_ENABLED`   | `true` for availability, defaults to `false`                            |
@@ -360,7 +369,7 @@ Only the configured owner's authenticated session can perform these actions.
 The single consumer requests up to 20 updates per poll with a one-second
 pause between successful polls. It skips unrelated updates and stops at
 the first accepted action. The journal revision, cursor and pending
-acknowledgment commit together. The next offset leaves the rest of the
+acknowledgment and desired edit commit together. The next offset leaves the rest of the
 batch available after an acknowledgment retry or restart. The five-minute
 deadline still applies during backlogs, provider backoff and outages.
 The pairing probe requests one update. If a poll exceeds 1 MiB, Doctorine
@@ -369,6 +378,26 @@ single update exceeds the cap, Doctorine cannot safely identify or confirm
 it. Polling backs off without advancing the cursor. Later updates remain
 blocked until the provider removes the oversized update, so a prompt can
 expire before its response is reached.
+
+Acknowledgments and edits run after commit. A failed acknowledgment is
+discarded unless Telegram requests backoff. Edits are best effort. Each
+poll can retry a pending edit, up to three attempts, with local delays of
+five and ten seconds for transport failures. HTTP 429 pauses all bot traffic
+until the provider deadline. A newer result for a message replaces its
+pending edit. A restart can repeat an edit without repeating the action.
+Telegram can reject an edit, time out after applying it, or leave old
+buttons visible. Doctorine still rejects expired, replaced and used
+actions. Check the journal for the authoritative result.
+
+No migration is required beyond Tern 030. The existing
+`journal_telegram.progress` JSON gains an optional `edits` queue for up
+to 16 messages with IDs, prompt kinds, completed row masks, result codes
+and retry metadata. It contains no scores or message bodies. Disconnect
+or consent withdrawal clears it locally. Older consumers ignore these
+fields and can drop pending edits when saving progress. Stop old
+consumers before upgrading. To roll back, disconnect first, stop the new
+consumer and restore the previous API. No database rollback is needed.
+Existing journal entries remain available.
 
 In a local run with PostgreSQL 18.7 (Debian), Go's race detector and a fake
 transport, a pairing callback behind 321 stale updates succeeded in 17 polls

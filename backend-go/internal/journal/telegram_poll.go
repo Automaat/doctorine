@@ -47,6 +47,16 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 	if before.ack != "" {
 		return b.acknowledge(ctx, pool)
 	}
+	if before.editDue(b.now()) {
+		err = b.withDelivery(ctx, pool, func(_ pgx.Tx) error { return b.deliverEdit(ctx, pool) })
+		if _, busy := errors.AsType[*rateLimitError](err); err != nil && !busy {
+			return err
+		}
+		before, err = b.state(ctx, pool)
+		if err != nil || b.now().Before(before.retryAt) {
+			return err
+		}
+	}
 	if b.due(before, b.now()).kind != "" {
 		_, err = b.action(ctx, pool, "scheduled")
 		return err
@@ -92,11 +102,16 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			if !b.valid(u.Callback, s, s.lastUpdate) {
 				continue
 			}
+			open := s.openRequest(u.Callback.Data)
+			action := strings.TrimPrefix(u.Callback.Data, s.prompt+":")
 			accepted, err := b.apply(ctx, tx, &s, u.Callback.Data)
 			if err != nil {
 				return err
 			}
 			if accepted {
+				if !open {
+					s.handled(action)
+				}
 				s.ack = u.Callback.ID
 				s.ackUntil = b.now().Add(15 * time.Second)
 				answer = true
@@ -149,25 +164,29 @@ func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
 			s.ack = ""
 			return b.persist(ctx, tx, s)
 		})
-		if err != nil || ack == "" {
+		if err != nil {
 			return err
+		}
+		if ack == "" {
+			return b.deliverEdit(ctx, pool)
 		}
 		var ok bool
 		delivery := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": ack}, &ok)
 		if limit, ok := errors.AsType[*rateLimitError](delivery); ok {
 			return b.backoff(ctx, pool, limit)
 		}
-		return b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+		// A stale or unreachable acknowledgment cannot block the next update.
+		err = b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
 			if s.ack != ack {
 				return nil
 			}
-			if delivery != nil {
-				s.failure(delivery, b.now())
-			} else {
-				s.ack = ""
-			}
+			s.ack = ""
 			return b.persist(ctx, tx, s)
 		})
+		if err != nil {
+			return err
+		}
+		return b.deliverEdit(ctx, pool)
 	})
 }
 

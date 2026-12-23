@@ -379,6 +379,7 @@ func TestTelegramSnooze(t *testing.T) {
 	poll()
 	f.queue = append(f.queue, f.callback(2, f.buttons[3][1].Data))
 	poll()
+	f.checkEdit(2, "Odłożono o 15 min", [][]button{})
 	s, err := b.state(ctx, pool)
 	if err != nil || s.prompt != "" || time.Until(s.progress.ResumeAt) < 14*time.Minute || time.Until(s.progress.ResumeAt) > 15*time.Minute {
 		t.Fatal("not snoozed", err)
@@ -396,6 +397,7 @@ func TestTelegramSnooze(t *testing.T) {
 	}
 	f.queue = append(f.queue, f.callback(3, strings.TrimSuffix(f.buttons[3][0].Data, "skip")+"later"), f.callback(4, f.buttons[3][0].Data))
 	poll()
+	f.checkEdit(3, "Pominięto", [][]button{})
 	s, err = b.state(ctx, pool)
 	if err != nil || !s.progress.ResumeAt.IsZero() || s.prompt != "" || s.offset != 5 {
 		t.Fatal("snoozed twice or failed skip", err)
@@ -574,6 +576,7 @@ func TestTelegramShortcut(t *testing.T) {
 	}
 	f.queue = append(f.queue, f.callback(9, old), f.callback(10, f.buttons[1][0].Data))
 	poll()
+	f.checkEdit(3, "✅ Zapisano", [][]button{})
 	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
 	if err != nil || len(entries) != 2 || !strings.Contains(string(entries[0]), "hobby") || !strings.Contains(string(entries[1]), "nap") {
 		t.Fatal("invalid events", err)
@@ -584,9 +587,10 @@ func TestTelegramShortcut(t *testing.T) {
 	calls := f.calls
 	f.queue = append(f.queue, f.callback(11, open))
 	poll()
-	if f.calls != calls {
+	if f.calls != calls+1 {
 		t.Fatal("shortcut remained active")
 	}
+	f.checkEdit(2, "", [][]button{})
 }
 
 func TestTelegramAgedShortcut(t *testing.T) {
@@ -738,9 +742,11 @@ func TestTelegramPauseDisablesShortcut(t *testing.T) {
 		t.Fatal("pause retained controls", err)
 	}
 	calls := f.calls
-	if err = b.poll(ctx, pool); err != nil || f.calls != calls {
-		t.Fatal("traffic while paused", err)
+	if err = b.poll(ctx, pool); err != nil || f.calls != calls+1 {
+		t.Fatal("expected only retirement of paused shortcut", err)
 	}
+	f.checkEdit(2, "Wygasło", [][]button{})
+	calls = f.calls
 	if _, err = b.action(ctx, pool, "quick"); !errors.Is(err, ErrConflict) {
 		t.Fatal("shortcut enabled while paused")
 	}
