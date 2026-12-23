@@ -200,6 +200,8 @@ func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64) {
 	s.rated = false
 	s.expires = time.Now().Add(promptLifetime)
 	s.nextSend = time.Now().Add(10 * time.Second)
+	// A poll can snooze the previous interview while this send is in flight.
+	s.progress.ResumeAt = time.Time{}
 	s.progress.Kind = plan.kind
 	s.progress.Answered = 0
 	s.progress.Snoozed = plan.snoozed

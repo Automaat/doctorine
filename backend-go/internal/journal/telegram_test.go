@@ -300,6 +300,9 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 	if method == f.fail {
 		return respond(429, `{"ok":false,"parameters":{"retry_after":33},"description":"discard-me"}`)
 	}
+	if method == "sendMessage" && f.fail == "unavailable" {
+		return respond(503, `{"ok":false}`)
+	}
 	var result string
 	switch method {
 	case "getWebhookInfo":

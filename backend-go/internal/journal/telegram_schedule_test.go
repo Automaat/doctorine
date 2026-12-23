@@ -294,6 +294,126 @@ func TestTelegramSnooze(t *testing.T) {
 	}
 }
 
+func TestTelegramConcurrentSnooze(t *testing.T) {
+	for _, tc := range []struct{ kind, failure string }{
+		{"menu", ""}, {"quick", ""}, {"menu", "sendMessage"}, {"quick", "sendMessage"}, {"quick", "unavailable"},
+	} {
+		t.Run(tc.kind+"/"+tc.failure, func(t *testing.T) {
+			ctx := t.Context()
+			b, f, pool, p := pairedInterview(t)
+			if _, err := b.configure(ctx, pool, 0, p, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.poll(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, "UPDATE journal_telegram SET next_send='epoch'"); err != nil {
+				t.Fatal(err)
+			}
+			replica := fakeBot(t, f)
+			replica.zone = b.zone
+			var deadline time.Time
+			f.onCall = func(method string) {
+				if method != "sendMessage" {
+					return
+				}
+				f.onCall = nil
+				f.queue = append(f.queue, f.callback(2, f.buttons[3][1].Data))
+				// The outstanding send owns the delivery lock, so the ack waits.
+				if _, ok := errors.AsType[*rateLimitError](replica.poll(ctx, pool)); !ok {
+					t.Fatal("expected deferred acknowledgment")
+				}
+				s, err := b.state(ctx, pool)
+				if err != nil || s.ack == "" || time.Until(s.progress.ResumeAt) < 14*time.Minute {
+					t.Fatal("snooze did not overlap delivery", err)
+				}
+				deadline = s.progress.ResumeAt
+			}
+			f.fail = tc.failure
+			start := time.Now()
+			_, sendErr := b.action(ctx, pool, tc.kind)
+			f.fail = ""
+			s, err := b.state(ctx, pool)
+			if err != nil || s.ack == "" || s.nextSend.Before(start.Add(10*time.Second)) {
+				t.Fatal("lost acknowledgment or send cooldown", err)
+			}
+			if tc.failure == "" {
+				if sendErr != nil || s.progress.Kind != tc.kind || f.sends != 3 || !s.progress.ResumeAt.IsZero() {
+					t.Fatal("manual menu inherited the interview snooze", sendErr)
+				}
+			} else {
+				backoff := 5 * time.Second
+				if tc.failure == "sendMessage" {
+					backoff = 33 * time.Second
+					if _, ok := errors.AsType[*rateLimitError](sendErr); !ok {
+						t.Fatal("expected 429", sendErr)
+					}
+				} else if !errors.Is(sendErr, errTransport) {
+					t.Fatal("expected transport error", sendErr)
+				}
+				if s.retryAt.Before(start.Add(backoff)) || !s.progress.ResumeAt.Equal(deadline) || s.progress.Kind != "morning" || f.sends != 2 {
+					t.Fatal("failed delivery lost snooze or cooldown")
+				}
+				calls := f.calls
+				if err := replica.poll(ctx, pool); err != nil || f.calls != calls {
+					t.Fatal("provider traffic before retry deadline", err)
+				}
+				t.Logf("backoff at least %s, zero early requests", backoff)
+				if _, err := pool.Exec(ctx, "UPDATE journal_telegram SET retry_at='epoch'"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := replica.poll(ctx, pool); err != nil || f.acks != 2 {
+				t.Fatal("missing deferred ack", err)
+			}
+			checkSnoozeWindow(t, replica, pool, f, s, deadline, tc.failure != "")
+			if _, err := pool.Exec(ctx, `UPDATE journal_telegram SET next_send='epoch',expires_at='epoch',
+ progress=CASE WHEN progress ? 'resume_at' THEN jsonb_set(progress,'{resume_at}',to_jsonb(now()-interval '1 second')) ELSE progress END`); err != nil {
+				t.Fatal(err)
+			}
+			if err := replica.poll(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			after, err := b.state(ctx, pool)
+			if err != nil || f.sends != 3 || after.revision != s.revision || after.progress.Shortcut != s.progress.Shortcut {
+				t.Fatal("unexpected automatic menu or shortcut replacement", err)
+			}
+			if tc.failure != "" && (after.progress.Kind != "morning" || !after.progress.Snoozed || !strings.Contains(f.promptText, "Wypoczęcie")) {
+				t.Fatal("snoozed interview did not resume")
+			}
+		})
+	}
+}
+
+func checkSnoozeWindow(t *testing.T, b *Telegram, pool *pgxpool.Pool, f *fakeTelegram, s telegramState, deadline time.Time, failed bool) {
+	t.Helper()
+	ctx := t.Context()
+	sends := f.sends
+	for _, delta := range []time.Duration{-time.Nanosecond, 0, promptLifetime - time.Nanosecond, promptLifetime, promptLifetime + time.Second} {
+		current, err := b.state(ctx, pool)
+		if err != nil || current.ack != "" || current.revision != s.revision || current.progress.Shortcut != s.progress.Shortcut || f.sends != sends {
+			t.Fatal("changed menu or shortcut", err)
+		}
+		want := deliveryPlan{}
+		if failed && delta >= 0 && delta < promptLifetime {
+			want = deliveryPlan{kind: "morning", snoozed: true}
+		}
+		if got := b.due(current, deadline.Add(delta)); got != want {
+			t.Fatalf("at snooze deadline %s got %+v, want %+v", delta, got, want)
+		}
+		t.Logf("tap + %s: due=%q sends=%d revision=%d shortcut unchanged", 15*time.Minute+delta, want.kind, f.sends, current.revision)
+	}
+	if failed {
+		if _, err := pool.Exec(ctx, `UPDATE journal_telegram SET next_send='epoch',
+ progress=jsonb_set(progress,'{resume_at}',to_jsonb(now()-interval '301 seconds'))`); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.poll(ctx, pool); err != nil || f.sends != sends {
+			t.Fatal("expired snooze sent", err)
+		}
+	}
+}
+
 func TestTelegramShortcut(t *testing.T) {
 	ctx := t.Context()
 	b, f, pool, _ := pairedInterview(t)
