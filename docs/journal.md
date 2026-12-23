@@ -113,6 +113,27 @@ account can change delivery. A silent prompt still appears in Telegram.
 | One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                  |
 | Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day |
 
+For **One**, check **Choose a daytime window** to replace the first fixed
+window. Enter both times in the displayed time zone. Start is inclusive,
+end is exclusive and both must be whole minutes between 11:00 and 18:00
+on the same day. The end must be later than the start. No custom times are
+prefilled. Clear the checkbox and save to return to the fixed window.
+Saving **Off** or **Two** also removes the custom range.
+
+Doctorine picks one random minute per owner and local date from the saved
+range, excluding quiet and nonexistent minutes. If none are available, it
+skips the interview. Replicas and restarts use the same choice. The first
+occurrence of a repeated minute counts. The five-minute delivery opportunity
+ends early at the exclusive end. **Za 15 min** can still postpone an
+interview beyond the range at your request.
+
+Saving takes effect on the next poll without a restart. Before any daytime
+attempt, editing the range or quiet hours recalculates today's minute from
+the whole eligible range. An expired opportunity stays missed, with no
+catch-up send. After a daytime attempt, including an uncertain delivery,
+saving a custom window cannot add another prompt today. Switching from an
+attempted custom interview to **Two** also waits until tomorrow.
+
 Match each letter in the Polish prompt to its row. Choose 1 for very low
 through 5 for very high. Each row accepts one tap and stores one independent
 journal entry. Missing answers stay unknown. Tap **Pomiń** to close the
@@ -293,6 +314,13 @@ For `hide` and `schedule`, echo that revision unchanged. Refresh on HTTP 409.
 Only `schedule` takes a settings object. Times are local HH:MM. Empty
 morning or evening disables that slot. Daytime accepts 0, 1 or 2. Supply
 distinct quiet times even when paused.
+
+For `daytime: 1`, set `schedule.daytime_window` to an object containing
+`start` and `end` in HH:MM. Omitting the field preserves an existing
+custom window for legacy clients. Send JSON `null` to restore the fixed
+window. A window object with any other count, a missing or invalid time,
+or an empty or reversed interval returns HTTP 400. The paired response
+includes the object only when configured.
 
 ```json
 {
@@ -556,8 +584,16 @@ Tern 025 adds the empty, owner-scoped
 `journal_telegram` table. Tern 029 adds disabled interview
 settings and private delivery state to existing links. The account archive
 contains connection status and schedule only. Message IDs, nonces, cursors,
-acknowledgments and binding data stay out of exports. For application
-rollback, use a matching offline schema 028 snapshot and prior images.
+acknowledgments and binding data stay out of exports.
+
+Custom windows use the existing 029 schedule and progress JSONB columns.
+Upgrade all API replicas before saving a custom window. No migration or
+data rewrite is needed. Old replicas ignore the range, can send at fixed
+times and can discard new fields on writes. To roll back to the previous
+029 application, first save **Off** for daytime and confirm it, then replace
+all replicas. Re-enable a fixed schedule only if wanted. Keep schema 029.
+For rollback to the application before interviews, use a matching offline
+schema 028 snapshot and prior images.
 The interview down migration discards schedules, disables paired menus and
 preserves journal history and provider cooldowns.
 Account deletion cascades to connection state. Test with a disposable local

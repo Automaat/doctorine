@@ -21,6 +21,10 @@ const refresh = 'Refresh connection and entries';
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const morning = () => screen.getByLabelText<HTMLInputElement>('Morning before 11:00');
 const pause = () => screen.getByLabelText<HTMLInputElement>('Pause interviews and quick shortcut');
+const custom = () => screen.getByLabelText<HTMLInputElement>(/Choose a daytime window/);
+const start = () => screen.getByLabelText<HTMLInputElement>('Daytime start');
+const end = () => screen.getByLabelText<HTMLInputElement>('Daytime end (exclusive)');
+const windowTimes = { start: '12:45', end: '15:45' };
 
 afterEach(() => {
 	cleanup();
@@ -36,6 +40,77 @@ async function edit() {
 	await fireEvent.click(pause());
 	return view;
 }
+
+it('validates a blank custom range and keeps the draft until saved at the current revision', async () => {
+	await edit();
+	expect(custom().checked).toBe(false);
+	await fireEvent.click(custom());
+	const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save schedule' });
+	expect(start().value).toBe('');
+	expect(end().value).toBe('');
+	expect(save.disabled).toBe(true);
+	await fireEvent.input(start(), { target: { value: windowTimes.start } });
+	async function invalidEnd(value: string) {
+		await fireEvent.input(end(), { target: { value } });
+		expect(save.disabled).toBe(true);
+	}
+	await invalidEnd('');
+	await invalidEnd('12:44');
+	await invalidEnd('12:45');
+	await invalidEnd('18:01');
+	await invalidEnd('15:45:05');
+	await fireEvent.input(end(), { target: { value: windowTimes.end } });
+	expect(save.disabled).toBe(false);
+	await click(refresh);
+	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 4, shortcut: false });
+	await click('Disable quick shortcut');
+	expect(start().value).toBe(windowTimes.start);
+	expect(end().value).toBe(windowTimes.end);
+	const saved = { ...draft, daytime_window: windowTimes };
+	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 5, schedule: saved });
+	await click('Save schedule');
+	expect(api.post).toHaveBeenLastCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 4,
+		schedule: saved
+	});
+	await fireEvent.click(custom());
+	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 6, schedule: draft });
+	await click('Save schedule');
+	expect(api.post).toHaveBeenLastCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 5,
+		schedule: { ...draft, daytime_window: null }
+	});
+	expect(custom().checked).toBe(false);
+});
+
+it('replaces stale range drafts when a shortcut response changes only the saved window', async () => {
+	await edit();
+	const saved = { ...schedule, daytime_window: windowTimes };
+	vi.mocked(api.get).mockResolvedValueOnce({ ...paired, revision: 4, schedule: saved });
+	await click(refresh);
+	await fireEvent.input(start(), { target: { value: '12:00' } });
+	vi.mocked(api.post).mockResolvedValueOnce({
+		...paired,
+		revision: 5,
+		schedule: { ...saved, daytime_window: { ...windowTimes, end: '17:00' } }
+	});
+	await click('Send persistent quick menu');
+	expect(start().value).toBe(windowTimes.start);
+	expect(end().value).toBe('17:00');
+	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '2' } });
+	expect(screen.queryByLabelText('Daytime start')).toBeNull();
+	await click('Save schedule');
+	expect(api.post).toHaveBeenLastCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 5,
+		schedule: { ...schedule, daytime: 2, daytime_window: null }
+	});
+});
 
 it.each([
 	['Send energy menu', 'menu', 3],

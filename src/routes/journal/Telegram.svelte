@@ -26,18 +26,29 @@
 		quiet_end: '07:00',
 		paused: false
 	};
+	type DaytimeWindow = { start: string; end: string };
 	type Connection = {
 		status: Status;
 		revision?: number;
 		timezone?: string;
 		shortcut?: boolean;
-		schedule?: typeof defaults;
+		schedule?: typeof defaults & { daytime_window?: DaytimeWindow };
 	};
 	let current = $state<Connection>();
 	let status = $derived(current?.status);
 	let settings = $state({ ...defaults });
+	let custom = $state(false);
+	let range = $state<DaytimeWindow>({ start: '', end: '' });
+	let customEnabled = $derived(settings.daytime === 1 && custom);
+	let windowValid = $derived(
+		!customEnabled ||
+			(/^1[1-7]:[0-5]\d$/.test(range.start) &&
+				/^1[1-7]:[0-5]\d$|^18:00$/.test(range.end) &&
+				range.start < range.end)
+	);
 	let valid = $derived(
-		settings.quiet_start !== settings.quiet_end &&
+		windowValid &&
+			settings.quiet_start !== settings.quiet_end &&
 			!!settings.quiet_start &&
 			!!settings.quiet_end &&
 			(!settings.morning || settings.morning < '11:00') &&
@@ -50,9 +61,21 @@
 	let error = $state('');
 	$effect(() => {
 		current = undefined;
-		settings = { ...defaults };
+		loadSchedule();
 		void update();
 	});
+
+	function loadSchedule(schedule?: Connection['schedule']) {
+		settings = schedule?.quiet_start ? { ...schedule } : { ...defaults };
+		custom = !!schedule?.daytime_window;
+		range = schedule?.daytime_window ? { ...schedule.daytime_window } : { start: '', end: '' };
+	}
+
+	function scheduleToSave() {
+		if (customEnabled) return { ...settings, daytime_window: { ...range } };
+		if (current?.schedule?.daytime_window) return { ...settings, daytime_window: null };
+		return { ...settings };
+	}
 
 	function keepDraft(action: Action | undefined, result: Connection) {
 		if (
@@ -67,7 +90,13 @@
 		const expectedRevision = current.revision + (shortcutChange ? 1 : 0);
 		if (result.revision !== current.revision && result.revision !== expectedRevision) return false;
 		const fields = Object.keys(defaults) as (keyof typeof defaults)[];
-		return fields.every((key) => current?.schedule?.[key] === result.schedule?.[key]);
+		const before = current.schedule?.daytime_window;
+		const after = result.schedule?.daytime_window;
+		return (
+			before?.start === after?.start &&
+			before?.end === after?.end &&
+			fields.every((key) => current?.schedule?.[key] === result.schedule?.[key])
+		);
 	}
 
 	async function update(action?: Action) {
@@ -82,12 +111,12 @@
 						account_id,
 						action,
 						...(action === 'schedule' || action === 'hide' ? { revision: current?.revision } : {}),
-						...(action === 'schedule' ? { schedule: { ...settings } } : {})
+						...(action === 'schedule' ? { schedule: scheduleToSave() } : {})
 					})
 				: await api.get<Connection>(path);
 			if (request !== generation) return;
 			if (!keepDraft(action, result)) {
-				settings = result.schedule?.quiet_start ? { ...result.schedule } : { ...defaults };
+				loadSchedule(result.schedule);
 			}
 			current = result;
 			if (action === 'schedule')
@@ -182,8 +211,8 @@
 					>
 					<label class="field-label"
 						>Daytime interviews<select class="native-field" bind:value={settings.daytime}
-							><option value={0}>Off</option><option value={1}>One · 11:00–14:00</option><option
-								value={2}>Two · also 14:30–17:30</option
+							><option value={0}>Off</option><option value={1}>One</option><option value={2}
+								>Two · 11:00–14:00 and 14:30–17:30</option
 							></select
 						></label
 					>
@@ -196,6 +225,43 @@
 						/></label
 					>
 				</div>
+				{#if settings.daytime === 1}
+					<label class="flex items-center gap-2">
+						<input type="checkbox" bind:checked={custom} />Choose a daytime window instead of
+						11:00–14:00
+					</label>
+					{#if custom}
+						<div class="flex flex-wrap gap-3">
+							<label class="field-label"
+								>Daytime start<input
+									class="native-field"
+									type="time"
+									required
+									min="11:00"
+									max="17:59"
+									step="60"
+									bind:value={range.start}
+								/></label
+							>
+							<label class="field-label"
+								>Daytime end (exclusive)<input
+									class="native-field"
+									type="time"
+									required
+									min="11:01"
+									max="18:00"
+									step="60"
+									bind:value={range.end}
+								/></label
+							>
+						</div>
+						<p class="text-sm text-secondary">
+							One random minute in {current.timezone}, from the start up to but excluding the end.
+							Quiet minutes are skipped. Saving recalculates today's time only if no daytime
+							interview was attempted. Missed times are skipped.
+						</p>
+					{/if}
+				{/if}
 				<div class="flex flex-wrap gap-3">
 					<label class="field-label"
 						>Quiet from<input
@@ -223,7 +289,9 @@
 					request a new one. Saved quiet hours silence scheduled prompts and the shortcut. You can
 					still request a menu here.
 				</p>
-				{#if !valid}<FormError
+				{#if !windowValid}<FormError
+						message="Choose a start and a later end between 11:00 and 18:00."
+					/>{:else if !valid}<FormError
 						message="Check interview times and choose different quiet hours."
 					/>{/if}
 				<Button disabled={disabled || !!pending || !valid} onclick={() => update('schedule')}

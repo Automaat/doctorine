@@ -55,12 +55,12 @@ func (b *Telegram) state(ctx context.Context, q querier) (telegramState, error) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return telegramState{Status: "disconnected"}, nil
 	}
-	if s.Status == "pending" && !s.active(time.Now()) {
+	if s.Status == "pending" && !s.active(b.now()) {
 		s.Status = "disconnected"
 	}
 	// After a quiet week Telegram can choose a lower ID. A high offset
 	// permanently confirms it, so reset before any probe or long poll.
-	if time.Since(s.lastUpdate) > 6*24*time.Hour {
+	if b.now().Sub(s.lastUpdate) > 6*24*time.Hour {
 		s.offset = 0
 	}
 	return s, err
@@ -139,14 +139,14 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *telegramState) failure(err error) {
+func (s *telegramState) failure(err error, now time.Time) {
 	if errors.Is(err, errConsumer) {
 		s.Status = "conflict"
 		s.prompt = ""
 		return
 	}
 	// A send and an existing long poll can fail concurrently.
-	if until := time.Now().Add(5 * time.Second); until.After(s.retryAt) {
+	if until := now.Add(5 * time.Second); until.After(s.retryAt) {
 		s.retryAt = until
 	}
 }
@@ -154,7 +154,7 @@ func (s *telegramState) failure(err error) {
 // A provider cooldown outlives consent. Never recreate the row or touch
 // the binding, cursor or journal when a late 429 arrives.
 func (b *Telegram) backoff(ctx context.Context, pool *pgxpool.Pool, limit *rateLimitError) error {
-	until := time.Now().Add(limit.after)
+	until := b.now().Add(limit.after)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if err := lockOwner(ctx, tx, b.owner); err != nil {
 			return err
@@ -215,7 +215,7 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 		err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
 			s = current
 			if action == "scheduled" {
-				plan = b.due(s, time.Now())
+				plan = b.due(s, b.now())
 				if plan.kind == "" {
 					return ErrConflict
 				}
@@ -225,10 +225,10 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 			if action == "quick" && s.schedule.Paused {
 				return ErrConflict
 			}
-			if time.Now().Before(s.nextSend) || time.Now().Before(s.retryAt) {
+			if b.now().Before(s.nextSend) || b.now().Before(s.retryAt) {
 				return &rateLimitError{}
 			}
-			probe = !s.listening(time.Now())
+			probe = !s.listening(b.now())
 			if probe || action == "scheduled" {
 				if err := b.consumerLock(ctx, lock); err != nil {
 					if errors.Is(err, ErrConflict) {
@@ -277,11 +277,11 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 			if !current.bound || current.Status != s.Status || current.revision != s.revision {
 				return ErrConflict
 			}
-			now := time.Now()
+			now := b.now()
 			if plan.automatic() && b.due(current, now) != plan {
 				return ErrConflict
 			}
-			if time.Now().Before(current.retryAt) {
+			if b.now().Before(current.retryAt) {
 				return &rateLimitError{}
 			}
 			if i == len(steps)-1 {
@@ -309,9 +309,9 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 			return ErrConflict
 		}
 		if delivery != nil {
-			current.failure(delivery)
+			current.failure(delivery, b.now())
 		} else {
-			current.delivered(plan, nonce, id)
+			current.delivered(plan, nonce, id, b.now())
 		}
 		*s = current
 		return b.persist(ctx, tx, current)

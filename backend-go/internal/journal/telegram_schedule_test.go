@@ -150,6 +150,32 @@ func TestTelegramScheduleAPI(t *testing.T) {
 		t.Fatal("schedule response")
 	}
 	post(1, body, 409)
+	legacy := strings.Replace(strings.Replace(body, `"revision":0`, `"revision":1`, 1), `"daytime":0`, `"daytime":1`, 1)
+	window := func(value string) string {
+		return strings.Replace(legacy, `"daytime":1`, `"daytime":1,"daytime_window":`+value, 1)
+	}
+	for _, invalid := range []string{
+		`{}`, `{"start":"12:45"}`, `{"end":"15:45"}`, `{"start":"","end":""}`,
+		`{"start":"12:45:00","end":"15:45"}`, `{"start":"11:60","end":"15:45"}`,
+		`{"start":"12:45","end":"12:45"}`, `{"start":"12:45","end":"11:45"}`,
+		`{"start":"10:59","end":"15:45"}`, `{"start":"12:45","end":"18:01"}`,
+		`{"start":"12:45","end":"15:45","extra":true}`,
+	} {
+		post(1, window(invalid), 400)
+	}
+	const interval = `{"start":"12:45","end":"15:45"}`
+	custom := window(interval)
+	post(1, strings.Replace(custom, `"daytime":1`, `"daytime":2`, 1), 400)
+	post(1, strings.Replace(custom, `"daytime":1`, `"daytime":0`, 1), 400)
+	post(2, strings.Replace(custom, `"account_id":1`, `"account_id":2`, 1), 403)
+	post(1, custom, 200)
+	post(1, window("null"), 409)
+	if response := post(1, strings.Replace(legacy, `"revision":1`, `"revision":2`, 1), 200); !strings.Contains(response, interval) {
+		t.Fatal("omitted window removed custom times")
+	}
+	if response := post(1, strings.Replace(window("null"), `"revision":1`, `"revision":3`, 1), 200); strings.Contains(response, "daytime_window") {
+		t.Fatal("explicit clear kept custom times")
+	}
 	if f.sends != 1 {
 		t.Fatal("configuration sent a prompt")
 	}
@@ -539,7 +565,7 @@ func TestTelegramEveningMidnight(t *testing.T) {
 		plan := deliveryPlan{kind: "evening", snoozed: snoozed}
 		var s telegramState
 		s.claim(plan, at)
-		s.delivered(plan, fmt.Sprintf("evening-%t", snoozed), 2)
+		s.delivered(plan, fmt.Sprintf("evening-%t", snoozed), 2, at)
 		s.lastUpdate = at.Add(3 * time.Minute)
 		tx, err := pool.Begin(ctx)
 		if err != nil {
