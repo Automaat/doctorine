@@ -10,7 +10,12 @@ versions in history and export. Account erasure removes all versions and grants.
 See [Device sync](device-sync.md) for pairing, structured journal uploads,
 daily aggregate schemas and owner recovery after a device is disconnected.
 
-Choose the local day, then **Add entry**. Leave unavailable ratings blank.
+When journal access is on, answer the [optional check-in](journal-observations.md)
+or choose **Pomiń wpis** before viewing entries. Device sleep data still
+requires a separate request after a morning rating. The check-in and **Zapisz
+senność** use the local date, time and UTC offset when the form opens, even
+when viewing history. For a past event, choose the local day, then **Add entry**.
+Leave unavailable ratings blank.
 Intensity measures the event itself, recovery measures how restored you felt
 after it, and an amount uses the chosen unit. Choose **Supplement taken** to confirm
 a dose or **Supplement missed** to report a missed dose. No entry means unknown.
@@ -285,7 +290,9 @@ belong to the same day.
   offset at its instant. An optional `day` must match the start. End must be after
   start and within 24 elapsed hours, except for multi-day `context` periods.
   Context uses explicit offsets only.
-- `check_in` accepts only a nonempty `scores` object of optional integers 1–5.
+- `check_in` accepts a nonempty `scores` object of optional integers 1–5
+  or an explicit activity attempt answer. See the [observation contract](journal-observations.md)
+  for owner-only `provenance`, `activity_attempt`, `desire_to_act` and event kinds.
   Keys are `morning_rest`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
   `initiation_difficulty`, `pleasure`, `overload`, `day_rating` and `libido`.
 - Quick event kinds are `energy`, `focus`, `nap`, `caffeine`, `meal`, `supplement`, `supplement_missed`,

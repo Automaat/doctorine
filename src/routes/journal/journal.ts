@@ -1,15 +1,27 @@
 export const scales: Record<string, string> = {
-	morning_rest: 'Morning rest',
-	energy: 'Energy',
-	mood: 'Mood',
-	sleepiness: 'Sleepiness',
-	interest: 'Interest',
-	focus: 'Focus',
-	initiation_difficulty: 'Difficulty getting started',
-	pleasure: 'Pleasure',
-	overload: 'Overload',
-	day_rating: 'Day rating',
+	energy: 'Energia',
+	sleepiness: 'Senność',
+	mood: 'Nastrój',
+	morning_rest: 'Poczucie wypoczęcia po przebudzeniu',
+	interest: 'Zainteresowanie',
+	desire_to_act: 'Chęć działania',
+	initiation_difficulty: 'Trudność z rozpoczęciem',
+	pleasure: 'Przyjemność',
+	focus: 'Skupienie',
+	overload: 'Przeciążenie',
+	day_rating: 'Ocena dnia',
 	libido: 'Libido'
+};
+export const attempts = {
+	attempted: 'Rozpoczęto czynność',
+	no_attempt: 'Była okazja, bez próby',
+	no_opportunity: 'Nie było okazji'
+};
+export const personalEvents = {
+	sleepiness: 'Senność w tej chwili',
+	social_load: 'Obciążenie społeczne',
+	absorption: 'Intensywne pochłonięcie czynnością',
+	rest: 'Czas odpoczynku'
 };
 export const kinds: Record<string, string> = {
 	check_in: 'Check-in',
@@ -21,8 +33,9 @@ export const kinds: Record<string, string> = {
 	supplement: 'Supplement taken',
 	supplement_missed: 'Supplement missed',
 	symptom: 'Symptom',
-	sensory_load: 'Sensory load',
-	hobby: 'Hobby'
+	sensory_load: 'Obciążenie sensoryczne',
+	hobby: 'Hobby',
+	...personalEvents
 };
 export const units: Record<string, string[]> = {
 	caffeine: ['mg', 'ml'],
@@ -48,6 +61,8 @@ export interface Entry {
 	kind: string;
 	context?: string;
 	confirmed?: boolean;
+	provenance?: 'routine' | 'spontaneous';
+	activity_attempt?: keyof typeof attempts;
 	scores?: Record<string, number>;
 	activity?: string;
 	intensity?: number;
@@ -69,13 +84,27 @@ export function localTime(date: Date) {
 	);
 }
 
+// Date.parse truncates sub-millisecond precision accepted by the API.
+function subMillisecond(stamp: string) {
+	return Number((stamp.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3));
+}
+
+export function endAfterMinutes(observedAt: string, duration: number, offset: string) {
+	const start = Date.parse(observedAt.replace(/(?:Z|[+-]\d\d:\d\d)$/, 'Z'));
+	const micros = subMillisecond(observedAt) + Math.round(duration * 60000000);
+	const localEnd = new Date(start + Math.floor(micros / 1000));
+	const tail = String(micros % 1000)
+		.padStart(3, '0')
+		.replace(/0+$/, '');
+	return (localEnd.toISOString().slice(0, -1) + tail).replace(/\.000$/, '') + offset;
+}
+
 export function minutes(entry: Entry) {
 	if (!entry.ended_at) return undefined;
-	// Date.parse truncates sub-millisecond precision accepted by the API.
-	const remainder = (stamp: string) =>
-		Number((stamp.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3));
 	const ms = Date.parse(entry.ended_at) - Date.parse(entry.observed_at);
-	return (ms * 1000 + remainder(entry.ended_at) - remainder(entry.observed_at)) / 60000000;
+	return (
+		(ms * 1000 + subMillisecond(entry.ended_at) - subMillisecond(entry.observed_at)) / 60000000
+	);
 }
 
 // Accept one complete observation. Never guess which of several times or events was intended.

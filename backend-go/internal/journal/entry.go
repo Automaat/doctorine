@@ -17,20 +17,35 @@ type Entry struct {
 	Observation
 }
 
+type (
+	Provenance      string
+	ActivityAttempt string
+)
+
+const (
+	Routine       Provenance      = "routine"
+	Spontaneous   Provenance      = "spontaneous"
+	Attempted     ActivityAttempt = "attempted"
+	NoAttempt     ActivityAttempt = "no_attempt"
+	NoOpportunity ActivityAttempt = "no_opportunity"
+)
+
 type Observation struct {
-	Kind       string         `json:"kind,omitempty"`
-	ObservedAt string         `json:"observed_at,omitempty"`
-	EndedAt    string         `json:"ended_at,omitempty"`
-	Timezone   string         `json:"timezone,omitempty"`
-	Day        string         `json:"day,omitempty"`
-	Scores     map[string]int `json:"scores,omitempty"`
-	Activity   string         `json:"activity,omitempty"`
-	Intensity  *int           `json:"intensity,omitempty"`
-	Recovery   *int           `json:"recovery,omitempty"`
-	Amount     *float64       `json:"amount,omitempty"`
-	Unit       string         `json:"unit,omitempty"`
-	Context    string         `json:"context,omitempty"`
-	Confirmed  bool           `json:"confirmed,omitempty"`
+	Kind            string          `json:"kind,omitempty"`
+	Provenance      Provenance      `json:"provenance,omitempty"`
+	ActivityAttempt ActivityAttempt `json:"activity_attempt,omitempty"`
+	ObservedAt      string          `json:"observed_at,omitempty"`
+	EndedAt         string          `json:"ended_at,omitempty"`
+	Timezone        string          `json:"timezone,omitempty"`
+	Day             string          `json:"day,omitempty"`
+	Scores          map[string]int  `json:"scores,omitempty"`
+	Activity        string          `json:"activity,omitempty"`
+	Intensity       *int            `json:"intensity,omitempty"`
+	Recovery        *int            `json:"recovery,omitempty"`
+	Amount          *float64        `json:"amount,omitempty"`
+	Unit            string          `json:"unit,omitempty"`
+	Context         string          `json:"context,omitempty"`
+	Confirmed       bool            `json:"confirmed,omitempty"`
 }
 
 var (
@@ -65,9 +80,37 @@ func instant(value, zone string) (time.Time, bool) {
 
 func validScale(n *int) bool { return n == nil || *n >= 1 && *n <= 5 }
 
-func (o *Observation) validValues() bool {
+func (o *Observation) validCheckIn() bool {
+	switch o.ActivityAttempt {
+	case "", Attempted, NoAttempt, NoOpportunity:
+	default:
+		return false
+	}
+	// Older clients recorded general pleasure without an activity question.
+	_, pleasure := o.Scores["pleasure"]
+	_, desire := o.Scores["desire_to_act"]
+	legacy := o.ActivityAttempt == "" && o.Provenance == "" && !desire
+	if pleasure && o.ActivityAttempt != Attempted && !legacy {
+		return false
+	}
+	for key, v := range o.Scores {
+		switch key {
+		case "morning_rest", "energy", "mood", "sleepiness", "interest", "desire_to_act", "focus",
+			"initiation_difficulty", "pleasure", "overload", "day_rating", "libido":
+			if !validScale(&v) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return (len(o.Scores) > 0 || o.ActivityAttempt != "") && o.Activity == "" && o.Intensity == nil &&
+		o.Recovery == nil && o.Amount == nil && o.EndedAt == ""
+}
+
+func (o *Observation) validValues(source string) bool {
 	if o.Kind == "context" {
-		if o.Activity != "" || o.Amount != nil || o.Unit != "" || o.Intensity != nil ||
+		if o.Provenance != "" || o.ActivityAttempt != "" || o.Activity != "" || o.Amount != nil || o.Unit != "" || o.Intensity != nil ||
 			o.Recovery != nil || len(o.Scores) != 0 || o.Timezone != "" {
 			return false
 		}
@@ -83,6 +126,19 @@ func (o *Observation) validValues() bool {
 	if o.Context != "" || o.Confirmed {
 		return false
 	}
+	_, desire := o.Scores["desire_to_act"]
+	if source != "doctorine" && (o.Provenance != "" || o.ActivityAttempt != "" || desire) {
+		return false
+	}
+	switch o.Provenance {
+	case "", Spontaneous:
+	case Routine:
+		if o.Kind != "check_in" {
+			return false
+		}
+	default:
+		return false
+	}
 	if !validScale(o.Intensity) || !validScale(o.Recovery) || utf8.RuneCountInString(o.Activity) > 120 ||
 		strings.TrimSpace(o.Activity) != o.Activity || strings.IndexFunc(o.Activity, unicode.IsControl) >= 0 {
 		return false
@@ -91,22 +147,19 @@ func (o *Observation) validValues() bool {
 		return false
 	}
 	if o.Kind == "check_in" {
-		for key, v := range o.Scores {
-			switch key {
-			case "morning_rest", "energy", "mood", "sleepiness", "interest", "focus", "initiation_difficulty", "pleasure", "overload", "day_rating", "libido":
-				if !validScale(&v) {
-					return false
-				}
-			default:
-				return false
-			}
-		}
-		return len(o.Scores) > 0 && o.Activity == "" && o.Intensity == nil && o.Recovery == nil && o.Amount == nil && o.EndedAt == ""
+		return o.validCheckIn()
 	}
-	if len(o.Scores) > 0 {
+	if len(o.Scores) > 0 || o.ActivityAttempt != "" {
 		return false
 	}
 	switch o.Kind {
+	case "sleepiness":
+		return o.Provenance == Spontaneous && o.Intensity != nil && o.EndedAt == "" &&
+			o.Activity == "" && o.Recovery == nil && o.Amount == nil
+	case "absorption", "rest":
+		return o.Provenance == Spontaneous && o.EndedAt != "" && o.Amount == nil
+	case "social_load":
+		return o.Provenance == Spontaneous && o.Amount == nil
 	case "nap", "energy", "focus", "symptom", "sensory_load", "hobby", "supplement_missed":
 		return o.Amount == nil
 	case "caffeine":
@@ -120,9 +173,10 @@ func (o *Observation) validValues() bool {
 	}
 }
 
-func (o *Observation) validate() bool {
+func (e *Entry) validate() bool {
+	o := &e.Observation
 	start, ok := instant(o.ObservedAt, o.Timezone)
-	if !ok || !o.validValues() {
+	if !ok || !o.validValues(e.Source) {
 		return false
 	}
 	if o.EndedAt != "" {

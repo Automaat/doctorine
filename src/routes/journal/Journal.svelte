@@ -7,7 +7,16 @@
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
 	import DeviceSummary from './DeviceSummary.svelte';
-	import { propose, localTime, minutes, kinds, scales, type Consent, type Entry } from './journal';
+	import {
+		attempts,
+		propose,
+		localTime,
+		minutes,
+		kinds,
+		scales,
+		type Consent,
+		type Entry
+	} from './journal';
 	let { account }: { account: number } = $props();
 	let consents = $state<Consent[]>([]);
 	let events = $state<Entry[]>([]);
@@ -18,6 +27,8 @@
 	let notice = $state('');
 	let text = $state('');
 	let draft = $state<Entry>();
+	let offered = false;
+	const compact = $derived(draft?.revision === 0 && draft.provenance === 'routine');
 	const active = $derived(
 		consents.some((c) => c.source === 'doctorine' && c.purpose === 'journal' && c.granted)
 	);
@@ -45,12 +56,17 @@
 		day = localTime(new Date()).slice(0, 10);
 		void refresh();
 	});
-	async function refresh() {
+	async function refresh(loadConsents = true) {
 		busy = true;
 		error = '';
 		events = [];
 		try {
-			consents = await api.get<Consent[]>('/api/consents');
+			if (loadConsents) consents = await api.get<Consent[]>('/api/consents');
+			if (active && !offered) {
+				offered = true;
+				start({ provenance: 'routine' });
+				return;
+			}
 			events = await api.get<Entry[]>('/api/journal', {
 				query: { from: day, to: day, history: String(history) }
 			});
@@ -78,15 +94,23 @@
 			error = 'Consent change unconfirmed. Check the current setting before retrying.';
 		}
 	}
-	function start(proposal: Partial<Entry> = {}) {
-		const now = localTime(new Date(day + 'T' + localTime(new Date()).slice(11, 19)));
+	function startOnSelectedDay() {
+		const current = localTime(new Date());
+		const observed_at =
+			day === current.slice(0, 10)
+				? current
+				: localTime(new Date(day + 'T' + current.slice(11, 19)));
+		start({ observed_at });
+	}
+	function start(proposal: Partial<Entry>) {
 		draft = {
 			source: 'doctorine',
 			client_id: crypto.randomUUID(),
 			revision: 0,
 			kind: 'check_in',
-			observed_at: day + now.slice(10),
-			...proposal
+			provenance: 'spontaneous',
+			...proposal,
+			observed_at: proposal.observed_at ?? localTime(new Date())
 		};
 		error = '';
 		text = '';
@@ -101,8 +125,12 @@
 		start(proposal);
 	}
 	async function close(saved?: Entry) {
+		const showResults = compact;
 		draft = undefined;
-		if (!saved) return;
+		if (!saved) {
+			if (showResults) await refresh(false);
+			return;
+		}
 		day = saved.day ?? day;
 		history = false;
 		notice = 'Entry saved.';
@@ -131,6 +159,10 @@
 		}
 	}
 </script>
+
+{#if compact && draft}
+	<Editor {account} {sensitive} initial={draft} {close} compact />
+{/if}
 
 <Section title="Consent settings">
 	<div id="consent" class="space-y-3">
@@ -169,138 +201,153 @@
 	</div>
 </Section>
 
-<div class="flex flex-wrap items-end gap-3">
-	<Button href="/journal/timeline">Travel and daily context</Button>
-	<label class="field-label"
-		>Journal day
-		<input
-			class="native-field"
-			type="date"
-			min="0001-01-01"
-			max="9999-12-31"
-			required
-			value={day}
-			disabled={busy || !!draft}
-			onkeydown={(e) => {
-				if (e.key === 'Enter') e.currentTarget.blur();
-			}}
-			onblur={(e) => {
-				if (e.currentTarget.validity.valid && e.currentTarget.value !== day) {
-					day = e.currentTarget.value;
-					notice = '';
-					void refresh();
-				} else {
-					e.currentTarget.value = day;
-				}
-			}}
-		/></label
-	>
-	{#if active && !draft}<Button disabled={busy} tone="signal" onclick={() => start()}
-			>Add entry</Button
-		>{/if}
-</div>
-{#if error}<FormError message={error} />{/if}
-{#if notice}<p role="status">{notice}</p>{/if}
-{#if draft}
-	<Editor {account} {sensitive} initial={draft} {close} />
-{:else if active}
-	<div class="space-y-2">
+{#if !compact}
+	<div class="flex flex-wrap items-end gap-3">
+		<Button href="/journal/timeline">Travel and daily context</Button>
 		<label class="field-label"
-			>Describe one event in Polish
-			<Textarea
-				bind:value={text}
-				maxlength={240}
-				rows={2}
-				autocomplete="off"
-				spellcheck={false}
-				placeholder="Drzemka o 14:30 przez 20 minut"
+			>Journal day
+			<input
+				class="native-field"
+				type="date"
+				min="0001-01-01"
+				max="9999-12-31"
+				required
+				value={day}
+				disabled={busy || !!draft}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') e.currentTarget.blur();
+				}}
+				onblur={(e) => {
+					if (e.currentTarget.validity.valid && e.currentTarget.value !== day) {
+						day = e.currentTarget.value;
+						notice = '';
+						void refresh();
+					} else {
+						e.currentTarget.value = day;
+					}
+				}}
 			/></label
 		>
-		<p class="text-sm text-secondary">
-			Try “Energia 4 o 08:15” or “Kawa o 10:00 80 mg”. Text stays on this device. Check the date and
-			offset before confirming.
-		</p>
-		<Button disabled={busy || !text.trim()} onclick={preview}>Preview entry</Button>
-		<Button
-			disabled={!text}
-			onclick={() => {
-				text = '';
-				error = '';
-			}}>Clear text</Button
-		>
-	</div>
-{:else if !busy}
-	<p>Grant Doctorine journal access to add entries.</p>
-{/if}
-
-{#if day && !draft && !busy && consents.some((c) => c.source === 'open_meteo' && c.revision > 0)}
-	{#key day}<OutdoorContext {day} {account} {consents} />{/key}
-{/if}
-
-<Section title={history ? 'Revision history' : 'Entries'}>
-	<div class="space-y-3">
-		<Button
-			disabled={busy || !!draft}
-			onclick={() => {
-				history = !history;
-				void refresh();
-			}}>{history ? 'Show current entries' : 'Show all revisions'}</Button
-		>
-		{#if busy}<p role="status">Loading journal…</p>
-		{:else if !events.length && !error}<p class="text-sm text-secondary">
-				No entries for this day.
-			</p>{/if}
-		{#if !busy && !history && events.some((e) => !e.withdrawn && e.scores?.morning_rest)}
-			{#key day}<DeviceSummary {day} />{/key}
+		{#if active && !draft}
+			<Button disabled={busy} tone="signal" onclick={startOnSelectedDay}>Add entry</Button>
+			<Button disabled={busy} onclick={() => start({ kind: 'sleepiness' })}>Zapisz senność</Button>
 		{/if}
-		<ol class="space-y-3">
-			{#each events as e}
-				<li class="space-y-2 rounded-md border border-line bg-surface p-4 wrap-anywhere">
-					<p class="text-sm text-secondary">
-						{e.source} · Version {e.revision}{history ? ' · ' + e.client_id : ''}
-					</p>
-					{#if e.withdrawn}<p>Withdrawn</p>
-					{:else}
-						<h3 class="font-semibold">
-							{e.kind === 'context' ? 'Daily context · ' + e.context : kinds[e.kind]} · {e.observed_at.replace(
-								'T',
-								' '
-							)}{e.timezone ? ' ' + e.timezone : ''}
-						</h3>
-						{#if e.activity}<p>{e.activity}</p>{/if}
-						{#if e.ended_at}<p>
-								{e.kind === 'context' ? '' : minutes(e) + ' min · '}Ends {e.ended_at.replace(
+	</div>
+	{#if error}<FormError message={error} />{/if}
+	{#if notice}<p role="status">{notice}</p>{/if}
+	{#if draft}
+		<Editor {account} {sensitive} initial={draft} {close} />
+	{:else if active}
+		<div class="space-y-2">
+			<label class="field-label"
+				>Describe one event in Polish
+				<Textarea
+					bind:value={text}
+					maxlength={240}
+					rows={2}
+					autocomplete="off"
+					spellcheck={false}
+					placeholder="Drzemka o 14:30 przez 20 minut"
+				/></label
+			>
+			<p class="text-sm text-secondary">
+				Try “Energia 4 o 08:15” or “Kawa o 10:00 80 mg”. Text stays on this device. Check the date
+				and offset before confirming.
+			</p>
+			<Button disabled={busy || !text.trim()} onclick={preview}>Preview entry</Button>
+			<Button
+				disabled={!text}
+				onclick={() => {
+					text = '';
+					error = '';
+				}}>Clear text</Button
+			>
+		</div>
+	{:else if !busy}
+		<p>Grant Doctorine journal access to add entries.</p>
+	{/if}
+
+	{#if day && !draft && !busy && consents.some((c) => c.source === 'open_meteo' && c.revision > 0)}
+		{#key day}<OutdoorContext {day} {account} {consents} />{/key}
+	{/if}
+
+	<Section title={history ? 'Revision history' : 'Entries'}>
+		<div class="space-y-3">
+			<Button
+				disabled={busy || !!draft}
+				onclick={() => {
+					history = !history;
+					void refresh();
+				}}>{history ? 'Show current entries' : 'Show all revisions'}</Button
+			>
+			{#if busy}<p role="status">Loading journal…</p>
+			{:else if !events.length && !error}<p class="text-sm text-secondary">
+					No entries for this day.
+				</p>{/if}
+			{#if !busy && !history && events.some((e) => !e.withdrawn && e.scores?.morning_rest)}
+				{#key day}<DeviceSummary {day} />{/key}
+			{/if}
+			<ol class="space-y-3">
+				{#each events as e}
+					<li class="space-y-2 rounded-md border border-line bg-surface p-4 wrap-anywhere">
+						<p class="text-sm text-secondary">
+							{e.source} · Version {e.revision}{history ? ' · ' + e.client_id : ''}
+						</p>
+						{#if e.withdrawn}<p>Withdrawn</p>
+						{:else}
+							<h3 class="font-semibold">
+								{e.kind === 'context' ? 'Daily context · ' + e.context : kinds[e.kind]} · {e.observed_at.replace(
 									'T',
 									' '
-								)}
-							</p>{/if}
-						{#if e.amount}<p>{e.amount} {e.unit}</p>{/if}
-						{#if e.intensity}<p>Intensity {e.intensity}/5</p>{/if}
-						{#if e.recovery}<p>Recovery {e.recovery}/5</p>{/if}
-						{#each Object.entries(e.scores ?? {}) as [key, value]}<p>
-								{scales[key]}
-								{value}/5
-							</p>{/each}
-						{#if !history && ['doctorine', 'telegram', 'device'].includes(e.source)}
-							<div class="flex flex-wrap gap-2">
-								{#if e.kind === 'context'}
-									<Button href={'/journal/timeline?from=' + e.day}>Review period</Button>
-								{:else if e.source === 'doctorine' || e.source === 'device'}
-									<Button
-										disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
-										onclick={() => {
-											draft = e;
-											notice = '';
-											error = '';
-										}}>Correct</Button
-									>
-								{/if}
-								<Button disabled={!!draft} onclick={() => withdraw(e)}>Withdraw</Button>
-							</div>
+								)}{e.timezone ? ' ' + e.timezone : ''}
+							</h3>
+							{#if e.kind !== 'context'}
+								<p>
+									{e.provenance === 'routine'
+										? 'Wpis rutynowy'
+										: e.provenance === 'spontaneous'
+											? 'Wpis spontaniczny'
+											: 'Tryb wpisu nieznany'}
+								</p>
+							{/if}
+							{#if e.activity_attempt}<p>{attempts[e.activity_attempt]}</p>{/if}
+							{#if e.activity}<p>{e.activity}</p>{/if}
+							{#if e.ended_at}<p>
+									{e.kind === 'context' ? '' : minutes(e) + ' min · '}Ends {e.ended_at.replace(
+										'T',
+										' '
+									)}
+								</p>{/if}
+							{#if e.amount}<p>{e.amount} {e.unit}</p>{/if}
+							{#if e.intensity}<p>Intensity {e.intensity}/5</p>{/if}
+							{#if e.recovery}<p>Recovery {e.recovery}/5</p>{/if}
+							{#each Object.entries(e.scores ?? {}) as [key, value]}<p>
+									{key === 'pleasure' && e.activity_attempt === 'attempted'
+										? 'Przyjemność po rozpoczęciu'
+										: scales[key]}
+									{value}/5
+								</p>{/each}
+							{#if !history && ['doctorine', 'telegram', 'device'].includes(e.source)}
+								<div class="flex flex-wrap gap-2">
+									{#if e.kind === 'context'}
+										<Button href={'/journal/timeline?from=' + e.day}>Review period</Button>
+									{:else if e.source === 'doctorine' || e.source === 'device'}
+										<Button
+											disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
+											onclick={() => {
+												draft = e;
+												notice = '';
+												error = '';
+											}}>Correct</Button
+										>
+									{/if}
+									<Button disabled={!!draft} onclick={() => withdraw(e)}>Withdraw</Button>
+								</div>
+							{/if}
 						{/if}
-					{/if}
-				</li>
-			{/each}
-		</ol>
-	</div>
-</Section>
+					</li>
+				{/each}
+			</ol>
+		</div>
+	</Section>
+{/if}
