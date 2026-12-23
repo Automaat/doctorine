@@ -214,6 +214,7 @@
 		<Button href="/journal/timeline">Travel and daily context</Button>
 		{#if !busy && !draft}
 			<Button href="/journal/comparisons">Porównania</Button>
+			<Button href="/journal/assistant">Asystent dziennika</Button>
 		{/if}
 		<label class="field-label"
 			>Journal day
