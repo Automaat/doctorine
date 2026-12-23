@@ -127,12 +127,13 @@
 				>Event
 				<select
 					class="native-field"
-					bind:value={kind}
+					value={kind}
 					onchange={(e) => {
-						unit = units[e.currentTarget.value]?.[0];
+						const next = e.currentTarget.value;
+						if (kind === 'sleepiness' || next === 'sleepiness') intensity = undefined;
+						kind = next;
+						unit = units[kind]?.[0];
 						amount = undefined;
-						if (e.currentTarget.value === 'sleepiness' || kind === 'sleepiness')
-							intensity = undefined;
 					}}
 				>
 					{#each Object.entries(kinds) as [key, label]}

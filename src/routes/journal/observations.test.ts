@@ -162,6 +162,8 @@ it('records a brief spontaneous sleepiness event without borrowing intensity or 
 	await choose('Event', 'sleepiness');
 	expect(select('Senność').selectedIndex).toBe(0);
 	expect(screen.queryByLabelText(/Duration/)).toBeNull();
+	await click('Confirm entry');
+	expect(api.post).not.toHaveBeenCalled();
 	await choose('Senność', '3');
 	await click('Confirm entry');
 	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
@@ -172,6 +174,25 @@ it('records a brief spontaneous sleepiness event without borrowing intensity or 
 			kind: 'sleepiness',
 			provenance: 'spontaneous',
 			intensity: 3
+		}
+	});
+});
+
+it.each([undefined, 2])('leaves sleepiness with only the new intensity (%s)', async (answer) => {
+	edit({ kind: 'sleepiness' });
+	await choose('Senność', '5');
+	await choose('Event', 'social_load');
+	expect(select('Nasilenie').selectedIndex).toBe(0);
+	if (answer) await choose('Nasilenie', String(answer));
+	await click('Confirm entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			...seed,
+			revision: 1,
+			kind: 'social_load',
+			provenance: 'spontaneous',
+			...(answer ? { intensity: answer } : {})
 		}
 	});
 });

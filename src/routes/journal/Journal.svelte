@@ -94,20 +94,23 @@
 			error = 'Consent change unconfirmed. Check the current setting before retrying.';
 		}
 	}
-	function start(proposal: Partial<Entry> = {}) {
+	function startOnSelectedDay() {
 		const current = localTime(new Date());
-		const now =
+		const observed_at =
 			day === current.slice(0, 10)
 				? current
 				: localTime(new Date(day + 'T' + current.slice(11, 19)));
+		start({ observed_at });
+	}
+	function start(proposal: Partial<Entry>) {
 		draft = {
 			source: 'doctorine',
 			client_id: crypto.randomUUID(),
 			revision: 0,
 			kind: 'check_in',
 			provenance: 'spontaneous',
-			observed_at: day + now.slice(10),
-			...proposal
+			...proposal,
+			observed_at: proposal.observed_at ?? localTime(new Date())
 		};
 		error = '';
 		text = '';
@@ -226,7 +229,7 @@
 			/></label
 		>
 		{#if active && !draft}
-			<Button disabled={busy} tone="signal" onclick={() => start()}>Add entry</Button>
+			<Button disabled={busy} tone="signal" onclick={startOnSelectedDay}>Add entry</Button>
 			<Button disabled={busy} onclick={() => start({ kind: 'sleepiness' })}>Zapisz senność</Button>
 		{/if}
 	</div>

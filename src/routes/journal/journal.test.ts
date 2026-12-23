@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
-import { minutes, propose, type Entry } from './journal';
+import { localTime, minutes, propose, type Entry } from './journal';
 import Journal from './Journal.svelte';
 
 vi.mock('$lib/apiClient', () => ({
@@ -11,6 +11,7 @@ vi.mock('$lib/apiClient', () => ({
 }));
 afterEach(() => {
 	cleanup();
+	vi.useRealTimers();
 	vi.resetAllMocks();
 	vi.restoreAllMocks();
 });
@@ -19,6 +20,7 @@ const consent = { source: 'doctorine', purpose: 'journal', revision: 1, granted:
 async function skipCheckIn() {
 	await fireEvent.click(await screen.findByText('Pomiń wpis'));
 	await screen.findByText('Add entry');
+	expect(api.post).not.toHaveBeenCalled();
 }
 async function setup(enabled = true, events: Entry[] = []) {
 	vi.mocked(api.get).mockImplementation(async (path) =>
@@ -28,6 +30,76 @@ async function setup(enabled = true, events: Entry[] = []) {
 	if (enabled) await skipCheckIn();
 }
 const button = (name: string) => screen.getByRole('button', { name });
+
+it.each(['sleepiness', 'routine', 'manual'])(
+	'reads a %s entry back on its intended day after midnight while browsing history',
+	async (mode) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-22T23:50:00'));
+		const routine = mode === 'routine';
+		let granted = !routine;
+		const entries: Entry[] = [];
+		vi.mocked(api.get).mockImplementation(async (path, options) => {
+			if (path === '/api/consents') return [{ ...consent, granted }];
+			return entries.filter((e) => e.day === options?.query?.from && e.day === options?.query?.to);
+		});
+		vi.mocked(api.post).mockImplementation(async (path, body) => {
+			if (path === '/api/consents') {
+				granted = true;
+				return consent;
+			}
+			const { entry } = body as { entry: Entry };
+			const saved = { ...entry, day: entry.observed_at.slice(0, 10) };
+			entries.push(saved);
+			return saved;
+		});
+		async function visit(day: string) {
+			const input = screen.getByLabelText('Journal day');
+			await fireEvent.change(input, { target: { value: day } });
+			await fireEvent.blur(input);
+			await waitFor(() => expect(input.hasAttribute('disabled')).toBe(false));
+		}
+		render(Journal, { account: 7 });
+		if (routine) await screen.findByText(/Grant Doctorine journal access/);
+		else await skipCheckIn();
+		await visit('2026-07-14');
+		vi.setSystemTime(new Date('2026-12-23T00:10:35'));
+		const expected = localTime(mode === 'manual' ? new Date('2026-07-14T00:10:35') : new Date());
+		const action = routine
+			? 'Grant Doctorine · Journal entries'
+			: mode === 'manual'
+				? 'Add entry'
+				: 'Zapisz senność';
+		await fireEvent.click(button(action));
+		await fireEvent.change(
+			await screen.findByLabelText(mode === 'sleepiness' ? 'Senność' : 'Energia'),
+			{
+				target: { value: '4' }
+			}
+		);
+		vi.setSystemTime(new Date('2026-12-23T00:20:00'));
+		await fireEvent.click(button(routine ? 'Zapisz wpis' : 'Confirm entry'));
+		await screen.findByText('Entry saved.');
+		expect(entries).toHaveLength(1);
+		expect(entries[0].observed_at).toBe(expected);
+		const day = expected.slice(0, 10);
+		expect((screen.getByLabelText('Journal day') as HTMLInputElement).value).toBe(day);
+		await visit('2026-12-22');
+		await screen.findByText('No entries for this day.');
+		await visit(day);
+		await screen.findByText(expected.replace('T', ' '), { exact: false, selector: 'h3' });
+		if (mode === 'manual') {
+			await fireEvent.click(button('Correct'));
+			await fireEvent.change(screen.getByLabelText('Energia'), { target: { value: '2' } });
+			await fireEvent.click(button('Confirm entry'));
+			expect(entries[1]).toMatchObject({
+				revision: 2,
+				observed_at: expected,
+				scores: { energy: 2 }
+			});
+		}
+	}
+);
 
 it('holds previous observations until a routine check-in is confirmed and distinguishes later events', async () => {
 	const events: Entry[] = [

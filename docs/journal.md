@@ -12,8 +12,9 @@ daily aggregate schemas and owner recovery after a device is disconnected.
 
 When journal access is on, answer the [optional check-in](journal-observations.md)
 or choose **Pomiń wpis** before viewing entries. Device sleep data still
-requires a separate request after a morning rating. Use **Zapisz senność**
-for a brief sleepiness event or choose the local day, then **Add entry**.
+requires a separate request after a morning rating. The check-in and **Zapisz
+senność** use the local date, time and UTC offset when the form opens, even
+when viewing history. For a past event, choose the local day, then **Add entry**.
 Leave unavailable ratings blank.
 Intensity measures the event itself, recovery measures how restored you felt
 after it, and an amount uses the chosen unit. Choose **Supplement taken** to confirm
