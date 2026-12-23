@@ -102,7 +102,8 @@ a conflicting revision to overwrite a different edit.
 The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
 `telegram/journal` and `garmin-personal/context`. The last controls
 [Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
-independently of metric imports. Change one scope with `POST /api/consents`.
+independently of metric imports. For `home-assistant`, grant `presence`,
+`temperature`, `humidity` and `light` separately. Change one scope with `POST /api/consents`.
 
 ```json
 { "account_id": 1, "source": "doctorine", "purpose": "journal", "granted": true, "revision": 1 }
@@ -215,6 +216,74 @@ the polling lock, disconnect cleanup and retry state. Never add a second
 consumer or a message text field. Current menus record only `check_in`
 with `scores.energy` from 1 to 5.
 
+## Home Assistant context
+
+1. Keep the existing [room CO₂ setup](../README.md#home-assistant-room-co₂)
+   including a nonempty room map, local origin, backend token, owner ID and
+   explicit IANA time zone. Leave the room schedule as configured.
+2. Set `DOCTORINE_HA_CONTEXT_ENABLED=true` on the backend (default false).
+   Set `DOCTORINE_HA_CONTEXT_ENTITIES` to a nonempty JSON object. Include
+   only the types you want. A synthetic example is
+   `{"presence":"person.example","temperature":"sensor.temp","humidity":"sensor.rh","light":"sensor.lux"}`.
+   Presence accepts `person` or `device_tracker`, the others require `sensor`.
+   Object IDs match `[a-z0-9_]{1,200}`. Duplicate keys, repeated entities,
+   additional keys and overlap with room sensors are invalid. Restart the backend.
+3. Connect Home Assistant in **Settings**. In **Journal → Consent settings**
+   grant each desired type separately. Return to **Settings → Optional context**
+   to refresh a single type or explicitly enable its daily schedule. Neither
+   connecting nor granting consent starts a collection. A manual refresh or
+   the first scheduled refresh includes the preceding eight days of history.
+
+Daily checks run at local noon with same-day catch-up on startup. A manual
+check since noon counts for that day. A failed check during the first hour
+gets one retry an hour later. Missing readings and denied access wait until
+the next day. When both schedules are due, each waits up to 25 seconds for
+the connection lock and checks again once after a minute if it stays busy.
+Each checks for an earlier import after obtaining the lock. Revoking a grant
+waits for its active transaction, prevents further reads from the source and
+keeps stored history. Granting it again requires a fresh daily opt-in. Changing
+the selected entity requires a separate daily selection for the new source.
+Settings and export distinguish sources by a numeric `series_id`. Each source
+keeps its own history even when timestamps overlap. Only the currently
+configured source has refresh controls. **Disconnect** clears all daily
+context selections and preserves history. **Remove imported data** deletes
+both room and context history, schedules and selections.
+
+Only `home` and `not_home` map to home and away. All other states become
+unknown. Doctorine discards named zones, coordinates, addresses and raw
+attributes. It stores temperature in °C (accepts °C and °F), relative humidity
+in % (0–100) and illuminance in lx (lx or lux). A missing or incompatible unit,
+an incompatible device class or an unavailable reading breaks coverage.
+Repeated readings at the same instant update one observation per owner, type and source.
+Failed fetches leave earlier observations intact.
+
+Select **Load day** for a local calendar day. Today's coverage ends at the
+current time. Sleep follows the same wake date, source priority and labeled
+22:00–07:00 fallback as room history. Both windows use elapsed time and exclude
+future readings and gaps.
+Only adjacent known readings up to 15 minutes apart contribute duration.
+The earlier value applies until the next reading. Averages weight covered
+seconds. Transitions count observed changes between home and away within
+that gap limit. A quiet sensor or tracker can leave long gaps even while
+its state is steady. A gap never establishes absence.
+
+Use the signed-in session. `GET /api/home-assistant/context?day=2026-01-02`
+defaults to today. It returns `account_id`, sleep bounds and a `types` array
+with consent revision, availability, daily status, last check, day and sleep
+summaries. Send `{"account_id":1,"purpose":"humidity","revision":1}` to
+`POST /api/home-assistant/context/sync` with the displayed consent revision.
+For `POST /api/home-assistant/context/schedule` also include `"daily":true`
+or `"daily":false`. A 204 response acknowledges the action. Read status for
+provider failures. Reload on 403 (consent) or 409 (stale, unavailable or busy).
+
+Migration 026 adds empty `home_context_points` and `home_context_sync` tables.
+Account export includes both as JSON Lines without the mapping digest.
+Account erasure removes both. To stop only context collection, turn off daily
+refresh, revoke the four grants and disable `DOCTORINE_HA_CONTEXT_ENABLED`.
+Restart with the current schema to retain historical reads. For an application
+rollback, use the offline procedure below with a matching pre-026 snapshot,
+schema 025 and prior images. The down migration destroys context data.
+
 ## Upgrade and rollback
 
 Tern 023 adds empty owner-scoped tables after 022. The account archive includes
@@ -230,7 +299,7 @@ PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 **To stop collection**, revoke the applicable grants in Consent settings and
 disable any connected collectors. For Telegram, disconnect, set
 `DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
-current application and schema 025.
+current application and schema 026.
 Existing history, withdrawal and export remain available.
 
 Before upgrading from 024, take the same protected offline snapshot described

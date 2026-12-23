@@ -118,6 +118,7 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal("Telegram upgrade changed existing sources or opted them in", err)
 	}
+	checkHomeContextMigration(t, conn, m)
 	if err := m.MigrateTo(ctx, 24); err != nil {
 		t.Fatal(err)
 	}
@@ -146,5 +147,34 @@ func TestExplicitLegacyOwner(t *testing.T) {
  AND NOT EXISTS (SELECT FROM supplement_revisions) FROM supplements`).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatal("upgrade changed unstructured supplement", err)
+	}
+}
+
+func checkHomeContextMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := conn.Exec(ctx, `INSERT INTO home_assistant(owner_id,config_id,timezone,initial_room,connected)
+ VALUES(10,'synthetic','UTC','main',true)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MigrateTo(ctx, 26); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err := conn.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM home_context_points)
+ AND NOT EXISTS (SELECT FROM home_context_sync) AND NOT EXISTS (SELECT FROM source_consents)
+ AND EXISTS (SELECT FROM home_assistant WHERE owner_id=10 AND connected AND initial_room='main')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("context migration activated collection or changed room settings", err)
+	}
+	if err := m.MigrateTo(ctx, 25); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT to_regclass('home_context_points') IS NULL
+ AND to_regclass('home_context_sync') IS NULL AND NOT EXISTS (SELECT FROM journal_telegram)
+ AND NOT EXISTS (SELECT FROM garmin_context) AND NOT EXISTS (SELECT FROM source_consents)
+ AND EXISTS (SELECT FROM home_assistant WHERE owner_id=10 AND connected)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("context downgrade changed existing sources", err)
 	}
 }

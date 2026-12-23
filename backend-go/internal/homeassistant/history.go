@@ -34,12 +34,20 @@ type state struct {
 }
 
 func (c *Config) history(ctx context.Context, now time.Time) ([]measurements.Sample, string) {
+	selected, status := c.states(ctx, now, c.rooms)
+	if status != "ok" {
+		return nil, status
+	}
+	return c.samples(selected, now.UTC().Truncate(time.Second))
+}
+
+func (c *Config) states(ctx context.Context, now time.Time, entities map[string]string) (map[string][]state, string) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	now = now.UTC().Truncate(time.Second)
 	from := now.In(c.zone).AddDate(0, 0, -8).UTC()
-	selected := make(map[string][]state, len(c.rooms))
-	for _, entity := range c.rooms {
+	selected := make(map[string][]state, len(entities))
+	for _, entity := range entities {
 		selected[entity] = nil
 	}
 	for day := range 8 {
@@ -50,7 +58,7 @@ func (c *Config) history(ctx context.Context, now time.Time) ([]measurements.Sam
 		}
 		// Recorder may exclude both endpoints. Overlap the requests, then
 		// assign each observation to a single range before joining intervals.
-		chunk, status := c.historyRange(ctx, start.Add(-time.Second), end)
+		chunk, status := c.historyRange(ctx, start.Add(-time.Second), end, entities)
 		if status != "ok" {
 			return nil, status
 		}
@@ -73,12 +81,12 @@ func (c *Config) history(ctx context.Context, now time.Time) ([]measurements.Sam
 			}
 		}
 	}
-	return c.samples(selected, now)
+	return selected, "ok"
 }
 
-func (c *Config) historyRange(ctx context.Context, from, now time.Time) ([][]state, string) {
+func (c *Config) historyRange(ctx context.Context, from, now time.Time, entities map[string]string) ([][]state, string) {
 	query := url.Values{
-		"filter_entity_id":         {strings.Join(slices.Sorted(maps.Values(c.rooms)), ",")},
+		"filter_entity_id":         {strings.Join(slices.Sorted(maps.Values(entities)), ",")},
 		"end_time":                 {now.Format(time.RFC3339)},
 		"significant_changes_only": {"0"},
 		"skip_initial_state":       {"1"},

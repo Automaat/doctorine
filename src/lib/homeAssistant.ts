@@ -16,6 +16,7 @@ export interface Night {
 }
 
 export interface Connection {
+	context?: boolean;
 	available: boolean;
 	saved: boolean;
 	connected: boolean;

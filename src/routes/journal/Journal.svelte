@@ -25,7 +25,11 @@
 		'doctorine/journal': 'Doctorine · Journal entries',
 		'doctorine/sensitive': 'Doctorine · Sensitive ratings (libido)',
 		'telegram/journal': 'Telegram · Safe journal buttons only',
-		'garmin-personal/context': 'Garmin · Sleep and activity clocks'
+		'garmin-personal/context': 'Garmin · Sleep and activity clocks',
+		'home-assistant/presence': 'Home Assistant · Presence (home, away or unknown)',
+		'home-assistant/temperature': 'Home Assistant · Indoor temperature',
+		'home-assistant/humidity': 'Home Assistant · Relative humidity',
+		'home-assistant/light': 'Home Assistant · Illuminance'
 	};
 	function label(c: Consent) {
 		return labels[c.source + '/' + c.purpose] ?? c.source + ' · ' + c.purpose;

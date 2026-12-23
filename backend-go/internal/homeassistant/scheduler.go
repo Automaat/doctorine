@@ -62,6 +62,20 @@ func nextSync(due time.Time, report *measurements.Report) time.Time {
 	return due.AddDate(0, 0, 1)
 }
 
+// Queue competing catch-ups behind the current import. A single history
+// request has a 20-second budget, leaving time for a second import to finish.
+func (h handler) scheduledLock(ctx context.Context, tx pgx.Tx) error {
+	if len(h.config.entities) == 0 {
+		return h.lock(ctx, tx, h.config.owner)
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '25s'"); err != nil {
+		return err
+	}
+	var connected bool
+	return tx.QueryRow(ctx, `SELECT connected FROM home_assistant
+ WHERE owner_id=$1 AND connected AND config_id=$2 FOR UPDATE`, h.config.owner, h.config.id).Scan(&connected)
+}
+
 func (h handler) scheduled(ctx context.Context, clock func() time.Time) (time.Time, error) {
 	now := clock().In(h.config.zone)
 	y, m, d := now.Date()
@@ -71,7 +85,7 @@ func (h handler) scheduled(ctx context.Context, clock func() time.Time) (time.Ti
 	}
 	next := due.AddDate(0, 0, 1)
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
-		if err := h.lock(ctx, tx, h.config.owner); err != nil {
+		if err := h.scheduledLock(ctx, tx); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

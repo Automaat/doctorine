@@ -24,6 +24,10 @@ var catalog = []Scope{
 	{"doctorine", "sensitive"},
 	{"telegram", "journal"},
 	{"garmin-personal", "context"},
+	{"home-assistant", "presence"},
+	{"home-assistant", "temperature"},
+	{"home-assistant", "humidity"},
+	{"home-assistant", "light"},
 }
 
 type Consent struct {
