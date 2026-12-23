@@ -16,6 +16,14 @@ The Calendar and Work targets share the package and upload code. Their
 pairings and queues are independent. See [macOS build and test](macos.md#build-and-test)
 for the standalone Swift Testing plugin path.
 
+Before pairing, have the operator verify the [HTTPS proxy configuration](device-sync.md#pair-and-disconnect).
+Use the same trusted HTTPS origin for pairing and upload. The TLS terminator
+must overwrite `X-Forwarded-Proto` with `https` on both POST routes,
+`/api/sync/clients` and `/api/sync/v1`. SvelteKit must use
+`PROTOCOL_HEADER=x-forwarded-proto`. Check the route configuration before
+issuing a key. A successful pairing alone cannot prove the upload route
+is configured the same way.
+
 1. In Doctorine open **Settings → Google Calendar preview and sync**. Enable
    Google Calendar totals in consent settings. Under **Device sync**, approve
    a fresh client with **only** that purpose. Keep its one-time key separate
@@ -35,7 +43,8 @@ for the standalone Swift Testing plugin path.
 
 The [Google desktop authorization flow](https://developers.google.com/identity/protocols/oauth2/native-app)
 uses a fresh state and PKCE S256 challenge. The Mac opens the system browser
-and accepts one callback on a randomly assigned IPv4 loopback port. The
+and accepts one callback on a randomly assigned IPv4 loopback port. Empty
+connections close immediately and idle ones close after two seconds. The
 listener closes before token exchange, on failure, on cancellation or after
 three minutes. Control-C stops the command. No external bind or port
 forwarding is needed. The installed client ID and any client secret stay
@@ -64,6 +73,7 @@ refresh. Changing either can replace a complete day with different totals.
   timed, busy event of the default type, including tentative events. It
   counts once on its start day. This is a workload estimate. It does not
   infer attendance or distinguish personal appointments from meetings.
+  A zero-duration timed meeting counts once and adds no occupied time.
   The client requests neither attendees nor titles, descriptions, places
   or meeting links.
 - Busy seconds are the union of occupied spans clipped at Mac-local
@@ -97,12 +107,18 @@ One batch can be outstanding.
 
 - For an unsent batch use `discard` to delete it locally, or `upload`
   later. While offline, keep the encrypted batch in place.
-- After a lost receipt, HTTP 408, 429 or server error, wait at least 30 seconds and use
+- After a lost receipt, HTTP 404, 408, 429 or server error, wait at least 30 seconds and use
   `upload` with the original pairing. It retries the original bytes after
   restart. Never reassign a batch to a different device, key or account.
-- A 401 or 403 stops further use. If a grant ends, review the client cursor
-  and saved dates in Doctorine. Quarantine or erase the local state. A new
-  approval cannot resume this client.
+- A 401 or 403 stops this client permanently, including a 403 from the HTTPS
+  proxy. Repairing the proxy does not resume a rejected queue. Keep the
+  original Keychain item and encrypted file intact. Do not erase or rebind
+  them. Use `status` to compare each pending day, revision and value with
+  **Review totals** and the client cursor in **Device sync**. Consult
+  account export for earlier revisions. Preserve confirmed history and
+  resolve discrepancies through the [owner session](device-sync.md#owner-recovery-after-expiry-or-revocation).
+  Leave unresolved dates quarantined. After reconciling and checking the
+  proxy, revoke the old grant. A new client can submit new days only.
 - For a 400, correct the inputs. Use `discard` only after confirming that
   Settings still shows the local cursor.
 
@@ -144,11 +160,14 @@ and enter the refreshed server cursor. Press return at the date prompt to
 change just the upload position. Both choices remain relative to the last
 confirmed receipt, even across restarts.
 
-For a held date that is **verified missing**, run `correct` and enter that
-date. Review the latest local values at the original revision, then run
-`upload` separately. The client keeps both versions until the server
-acknowledges that date. Releasing one date does not release other conflicts.
-Do not retry dates already saved or changed by the owner. Stop for expired
+For a held date that is **verified missing** or **still matches the original
+revision and values**, run `correct` and enter that date. Review the original
+values before running `upload` separately. This replays the original row.
+An identical current row from the same client is idempotent. Only a matching
+receipt releases that date. If the local preview changed, the client then
+queues those changes at the next revision for a separate explicit upload.
+Other held dates stay untouched. Do not retry owner edits or withdrawals.
+Stop for expired
 or revoked clients. A 401 or 403 cannot be cleared with `recover`, `correct`
 or `discard`.
 

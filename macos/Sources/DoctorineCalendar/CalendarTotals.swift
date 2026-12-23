@@ -107,7 +107,7 @@ struct CalendarTotals {
       let span = try Span(
         start: start.instant(in: window), end: end.instant(in: window),
         meeting: start.dateTime != nil && (event.eventType ?? "default") == "default")
-      guard span.end > span.start else { throw CalendarFailure.incomplete }
+      guard span.end >= span.start else { throw CalendarFailure.incomplete }
       // An exception keeps its original recurrence identity even when moved.
       let original = try event.originalStartTime?.instant(in: window)
       let key = SHA256.hash(

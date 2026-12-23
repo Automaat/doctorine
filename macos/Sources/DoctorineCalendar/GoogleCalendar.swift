@@ -144,6 +144,8 @@ struct GoogleCalendar {
       url.queryItems = params
       while true {
         try Task.checkCancellation()
+        url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(
+          of: "+", with: "%2B")
         var request = URLRequest(url: url.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let page = try JSONDecoder().decode(EventsPage.self, from: await send(request))

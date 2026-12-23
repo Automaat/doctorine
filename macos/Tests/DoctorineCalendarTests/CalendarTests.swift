@@ -8,3 +8,6 @@ import Testing
 @Test func calendarTimeoutRecovery() async throws { try await Scenarios.timeoutRecovery() }
 @Test func calendarCursorCorrections() async throws { try await Scenarios.cursorCorrections() }
 @Test func calendarPairingMismatch() async throws { try await Scenarios.pairingMismatch() }
+@Test func calendarSpeculativePeers() async throws { try await Scenarios.speculativePeers() }
+@Test func calendarEventBoundaries() async throws { try await Scenarios.eventBoundaries() }
+@Test func calendarReplayOriginal() async throws { try await Scenarios.replayOriginal() }

@@ -39,6 +39,28 @@ struct Loopback {
     return UInt16(bigEndian: address.sin_port)
   }
 
+  // A browser can open a speculative connection before sending the real callback.
+  static func header(until deadline: ContinuousClock.Instant, read: () -> Data?) async throws
+    -> String?
+  {
+    let end = min(deadline, ContinuousClock.now + .seconds(2))
+    var bytes = Data()
+    while ContinuousClock.now < end {
+      try Task.checkCancellation()
+      guard let chunk = read() else {
+        try await Task.sleep(
+          until: min(end, ContinuousClock.now + .milliseconds(50)), clock: .continuous)
+        continue
+      }
+      guard !chunk.isEmpty, bytes.count + chunk.count <= 16384 else { return nil }
+      bytes.append(chunk)
+      if bytes.range(of: Data("\r\n\r\n".utf8)) != nil {
+        return String(decoding: bytes, as: UTF8.self)
+      }
+    }
+    return nil
+  }
+
   static func signIn(
     client: DesktopClient.Registration,
     timeout: Duration = .seconds(180),
@@ -57,30 +79,23 @@ struct Loopback {
       if fd >= 0 {
         defer { close(fd) }
         guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { throw CalendarFailure.unavailable }
-        var header = Data()
         var buffer = [UInt8](repeating: 0, count: 2048)
-        while header.count < 16384 && ContinuousClock.now < deadline {
-          try Task.checkCancellation()
-          let n = recv(fd, &buffer, buffer.count, 0)
-          if n > 0 {
-            header.append(contentsOf: buffer.prefix(n))
-            guard header.range(of: Data("\r\n\r\n".utf8)) != nil else { continue }
-            let code = try callback(
-              String(decoding: header, as: UTF8.self), authorization: authorization)
-            let reply =
-              "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to the calendar client."
-            var on: Int32 = 1
-            if setsockopt(
-              fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on))) == 0
-            {
-              _ = reply.withCString { Darwin.send(fd, $0, reply.utf8.count, 0) }
-            }
-            return (authorization, code)
-          }
-          guard n < 0 && errno == EAGAIN else { throw CalendarFailure.unavailable }
-          try await Task.sleep(for: .milliseconds(50))
+        let request = try await header(until: deadline) {
+          let count = recv(fd, &buffer, buffer.count, 0)
+          if count < 0 && (errno == EAGAIN || errno == EINTR) { return nil }
+          return count > 0 ? Data(buffer.prefix(count)) : Data()
         }
-        throw CalendarFailure.incomplete
+        guard let request else { continue }
+        let code = try callback(request, authorization: authorization)
+        let reply =
+          "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to the calendar client."
+        var on: Int32 = 1
+        if setsockopt(
+          fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on))) == 0
+        {
+          _ = reply.withCString { Darwin.send(fd, $0, reply.utf8.count, 0) }
+        }
+        return (authorization, code)
       }
       guard errno == EAGAIN else { throw CalendarFailure.unavailable }
       try await Task.sleep(for: .milliseconds(50))

@@ -83,6 +83,7 @@ struct Outbox: Codable {
     try persist(self)
     let result = await send(request.body, origin)
     if result.status == 200 && result.receipt == batch.cursor + 1 {
+      let local = batch.aggregates.compactMap { held?[$0.day]?.local }
       for row in batch.aggregates {
         latest[row.day] = row
         held?[row.day] = nil
@@ -90,7 +91,9 @@ struct Outbox: Codable {
       cursor = batch.cursor + 1
       selectedCursor = nil
       pending = nil
-    } else if (400..<500).contains(result.status) && ![408, 429].contains(result.status) {
+      // Only a receipt makes a later local edit eligible for the next revision.
+      if !local.isEmpty { try enqueue(local, now: now) }
+    } else if (400..<500).contains(result.status) && ![404, 408, 429].contains(result.status) {
       pending?.rejection = result.status
     }
     try persist(self)
@@ -135,10 +138,8 @@ struct Outbox: Codable {
     else { throw CalendarFailure.conflict }
     if let day {
       guard let conflict = held?[day] else { throw CalendarFailure.conflict }
-      let row = Batch.Aggregate(
-        family: "calendar", day: day, offsetMinutes: conflict.local.offset,
-        revision: conflict.original.revision, coverage: "complete", values: conflict.local.values)
-      let batch = Batch(accountID: account, cursor: confirmedCursor, aggregates: [row])
+      let batch = Batch(
+        accountID: account, cursor: confirmedCursor, aggregates: [conflict.original])
       // Retain both versions until this specific day gets a receipt.
       pending = Pending(body: try JSONEncoder().encode(batch))
     }

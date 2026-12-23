@@ -32,6 +32,8 @@ private func preview(
   window: Window? = nil
 ) async throws -> [DayTotal] {
   var remaining = pages
+  var ids = Set(calendars).sorted()
+  var pageToken: String?
   let range = try window ?? Window(from: "2026-03-08", through: "2026-03-09", zone: .gmt)
   let rows = try await GoogleCalendar.preview(
     token: "synthetic", calendars: calendars, window: range
@@ -39,6 +41,12 @@ private func preview(
     let url = request.url!
     let params = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
     try check(url.host == "www.googleapis.com" && url.scheme == "https")
+    guard let id = ids.first else { throw Failed(line: #line) }
+    try check(url.path == "/calendar/v3/calendars/\(id)/events")
+    try check(
+      params.filter { $0.name == "pageToken" }.compactMap(\.value) == [pageToken].compactMap { $0 })
+    try check(!url.absoluteString.contains("+"))
+    try check(params.contains(URLQueryItem(name: "timeZone", value: range.zone.identifier)))
     try check(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
     try check(params.contains(URLQueryItem(name: "singleEvents", value: "true")))
     try check(params.contains(URLQueryItem(name: "showDeleted", value: "false")))
@@ -47,13 +55,52 @@ private func preview(
       try check(!fields.contains(excluded))
     }
     guard !remaining.isEmpty else { throw CalendarFailure.unavailable }
-    return Data(remaining.removeFirst().utf8)
+    let response = Data(remaining.removeFirst().utf8)
+    pageToken =
+      (try JSONSerialization.jsonObject(with: response) as? [String: Any])?["nextPageToken"]
+      as? String
+    if pageToken == nil { ids.removeFirst() }
+    return response
   }
-  try check(remaining.isEmpty)
+  try check(remaining.isEmpty && ids.isEmpty)
   return rows
 }
 
 enum Scenarios {
+  static func speculativePeers() async throws {
+    let empty = try await Loopback.header(until: .now + .seconds(1)) { Data() }
+    try check(empty == nil)
+    let idle = try await Loopback.header(until: .now + .milliseconds(5)) { nil }
+    try check(idle == nil)
+    let client = DesktopClient.Registration(clientID: "synthetic", clientSecret: nil)
+    let auth = try Authorization(client: client, port: 43210)
+    var chunks = [
+      "GET /?code=example&state=\(auth.state) HTTP/1.1\r\n", "Host: 127.0.0.1:43210\r\n\r\n",
+    ]
+    let valid = try await Loopback.header(until: .now + .seconds(1)) {
+      chunks.isEmpty ? Data() : Data(chunks.removeFirst().utf8)
+    }
+    try check(Loopback.callback(valid ?? "", authorization: auth) == "example")
+  }
+
+  static func eventBoundaries() async throws {
+    let zero =
+      #"{"status":"confirmed","iCalUID":"instant","start":{"dateTime":"2026-03-08T11:00:00Z"},"end":{"dateTime":"2026-03-08T11:00:00Z"}}"#
+    let padding = zero.replacingOccurrences(of: "03-08", with: "03-07").replacingOccurrences(
+      of: "instant", with: "outside")
+    let negative = zero.replacingOccurrences(
+      of: #""end":{"dateTime":"2026-03-08T11"#, with: #""end":{"dateTime":"2026-03-08T10"#)
+    let zone = TimeZone(identifier: "Etc/GMT+5")!
+    let window = try Window(from: "2026-03-08", through: "2026-03-08", zone: zone)
+    let totals = try await preview(
+      [
+        #"{"items":[\#(zero),\#(padding)],"nextPageToken":"Ab+c/d=="}"#,
+        #"{"items":[]}"#, #"{"items":[\#(one)]}"#,
+      ], calendars: ["primary", "other", "primary"], window: window)
+    try check(totals.first?.values == ["meetings": 2, "busy_seconds": 7200])
+    try await rejects { _ = try await preview([#"{"items":[\#(negative)]}"#]) }
+  }
+
   private static func loopback(_ client: DesktopClient.Registration) async throws {
     let peer = socket(AF_INET, SOCK_STREAM, 0)
     try check(peer >= 0)
@@ -282,6 +329,52 @@ enum Scenarios {
     rows[1].values["workday"] = 1
     try state.enqueue(rows, now: now)
     return state
+  }
+
+  static func replayOriginal() async throws {
+    var state = try await queuedRevision()
+    let cipher = CalendarCipher(token: "synthetic")
+    let body = state.pending!.body
+    let rows = try JSONDecoder().decode(Batch.self, from: body).aggregates
+    let ownerEdit = rows[0]
+    let saved = rows[1]
+    var durable = Data()
+    try await state.upload(
+      now: now, persist: { durable = try cipher.seal($0) }, send: { _, _ in (404, nil) })
+    state = try cipher.open(durable)
+    try check(state.pending?.body == body && state.pending?.rejection == nil)
+    try await rejects {
+      try await state.upload(now: now, persist: { _ in }, send: { _, _ in (200, 2) })
+    }
+    let later = now.addingTimeInterval(31)
+    try await state.upload(
+      now: later, persist: { _ in }, send: { data, _ in data == body ? (409, nil) : (400, nil) })
+    try state.recover(
+      confirmedCursor: 2, review: [ownerEdit.day: .hold, saved.day: .hold], now: later)
+    let edit = DayTotal(day: saved.day, offset: 60, values: ["meetings": 3, "busy_seconds": 7200])
+    try state.enqueue([edit], now: later)
+    try state.correct(confirmedCursor: 2, retry: saved.day, now: later)
+    let replay = try JSONDecoder().decode(Batch.self, from: state.pending!.body)
+    try check(replay.cursor == 2 && replay.aggregates.count == 1)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    try check(encoder.encode(replay.aggregates[0]) == encoder.encode(saved))
+    try await state.upload(
+      now: later, persist: { durable = try cipher.seal($0) }, send: { _, _ in (200, 2) })
+    state = try cipher.open(durable)
+    try check(state.cursor == 1 && state.held?[saved.day]?.local == edit)
+    try await state.upload(
+      now: later.addingTimeInterval(31), persist: { durable = try cipher.seal($0) },
+      send: { _, _ in (200, 3) })
+    state = try cipher.open(durable)
+    try check(state.latest[saved.day]?.values == saved.values && state.held?[saved.day] == nil)
+    try check(state.pending?.attempted == false && state.held?[ownerEdit.day] != nil)
+    let queued = try JSONDecoder().decode(Batch.self, from: state.pending!.body)
+    try check(queued.cursor == 3 && queued.aggregates.count == 1)
+    let next = queued.aggregates[0]
+    try check(
+      next.revision == saved.revision + 1 && next.day == saved.day
+        && next.offsetMinutes == edit.offset && next.values == edit.values)
   }
 
   static func conflictRecovery() async throws {

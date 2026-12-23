@@ -202,7 +202,10 @@ struct CalendarCommand {
           await Upload.send(body, origin: origin, token: pairing.token)
         })
       try status(box)
-      if box.pending != nil { throw CalendarFailure.unavailable }
+      if box.pending?.attempted == true { throw CalendarFailure.unavailable }
+      if box.pending != nil {
+        print("Original acknowledged. Review the queued local edit before uploading it separately.")
+      }
     case "recover":
       try recover(&box)
       try store.save(box, pairing: pairing)
@@ -215,7 +218,7 @@ struct CalendarCommand {
         throw CalendarFailure.cancelled
       }
       let day = try input(
-        "Enter a verified missing held date (YYYY-MM-DD), or return to change only the upload cursor:"
+        "Enter a held date (YYYY-MM-DD) to replay its original values, or return to change only the upload cursor:"
       )
       try box.correct(confirmedCursor: cursor, retry: day.isEmpty ? nil : day, now: Date())
       try status(box)
