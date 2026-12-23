@@ -30,13 +30,15 @@ test('device settings compare scope revisions only after consent loads', async (
 	const journal = page.getByRole('listitem').filter({ hasText: 'Structured journal entries' });
 	const empty = page.getByText('No purposes enabled.');
 	await expect(page.getByText('Checking consent…')).toBeVisible();
-	await expect(calendar).toHaveText('Google Calendar totals');
-	await expect(journal).toHaveText('Structured journal entries');
+	await expect(calendar).toHaveText('Google Calendar totals · revision 1');
+	await expect(journal).toHaveText('Structured journal entries · revision 1');
 	await expect(approve).toBeDisabled();
 	await expect(empty).toHaveCount(0);
 
 	pending.resolve();
 	await expect(page.getByText('Consent status unavailable.')).toBeVisible();
+	await expect(calendar).toHaveText('Google Calendar totals · revision 1');
+	await expect(journal).toHaveText('Structured journal entries · revision 1');
 	await expect(page.getByText(/pair again/i)).toHaveCount(0);
 	await expect(empty).toHaveCount(0);
 	await expect(approve).toBeDisabled();
@@ -54,8 +56,10 @@ test('device settings compare scope revisions only after consent loads', async (
 		{ times: 1 }
 	);
 	await refresh.click();
-	await expect(journal).toContainText('pair again');
-	await expect(calendar).toHaveText('Google Calendar totals');
+	await expect(journal).toHaveText(
+		'Structured journal entries · revision 1 · consent changed, pair again'
+	);
+	await expect(calendar).toHaveText('Google Calendar totals · revision 1');
 	await page.getByRole('checkbox', { name: 'Google Calendar totals' }).check();
 	await expect(approve).toBeEnabled();
 

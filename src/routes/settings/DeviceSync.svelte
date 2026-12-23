@@ -102,6 +102,11 @@
 		{#if created}
 			<div class="space-y-2 rounded-md border border-line p-3">
 				<p>Client #{created.id} · Account {created.account_id}</p>
+				<ul class="text-sm">
+					{#each Object.entries(created.scopes) as [key, revision]}
+						<li>{purposes[key]} · revision {revision}</li>
+					{/each}
+				</ul>
 				<p class="text-sm">
 					Enter this key only in the trusted client. It is shown once. Keep it out of messages and
 					logs.
@@ -125,7 +130,7 @@
 				<ul>
 					{#each Object.entries(client.scopes) as [key, revision]}
 						<li>
-							{purposes[key]}{scopes && scopes[key] !== revision
+							{purposes[key]} · revision {revision}{scopes && scopes[key] !== revision
 								? ' · consent changed, pair again'
 								: ''}
 						</li>
