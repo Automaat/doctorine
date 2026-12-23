@@ -46,6 +46,8 @@ export interface Entry {
 	timezone?: string;
 	ended_at?: string;
 	kind: string;
+	context?: string;
+	confirmed?: boolean;
 	scores?: Record<string, number>;
 	activity?: string;
 	intensity?: number;

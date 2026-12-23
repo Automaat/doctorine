@@ -62,7 +62,7 @@ func (e *Entry) validDevice() bool {
 
 // RegisterDeviceSync accepts only upload credentials on this dedicated endpoint.
 func RegisterDeviceSync(r chi.Router, pool *pgxpool.Pool) {
-	h := handler{pool}
+	h := handler{pool: pool}
 	r.Post("/api/sync/v1", h.upload)
 }
 

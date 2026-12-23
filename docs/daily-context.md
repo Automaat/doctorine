@@ -1,0 +1,114 @@
+# Travel and daily context
+
+Open **Journal → Travel and daily context**. Select the first day of a week
+to review, or navigate by seven local dates. The timeline only reads saved
+data. It never requests device location or contacts a provider.
+
+## Record a period
+
+1. Under **Journal → Consent settings**, grant Doctorine journal access to
+   write manual periods. [Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
+   has a separate, optional grant and worker setting. Both start off.
+2. Choose **Add period** and pick workday, weekend, leave, home, away or
+   travel. Enter each local date, time and UTC offset. Enter separate periods
+   for overlaps. A missing last date means a single day except for travel.
+3. For travel, select **Review trip** and confirm the dates. Omit the return
+   for an open trip. Use **Correct** when you return or need to fix a label
+   or offset. **Week after return** opens the next seven dates.
+4. **Withdraw** removes a period and its recovery markers from current views.
+   Revoking consent stops new writes and corrections. It preserves withdrawal,
+   history and export. Account deletion removes all revisions and source data.
+
+The label applies to both endpoint dates and intervening dates. The return
+date uses the last timestamp's own offset, including when that date precedes
+the departure date. The timeline does not reconstruct the route, intermediate
+clock changes or how much time you spent on a day. It never creates a trip
+from clocks, a weekend, a calendar event or presence.
+
+## Session API
+
+Follow the [journal contract](journal.md#session-api) for authentication,
+consent, idempotent retries, revision conflicts and withdrawal. POST this
+synthetic example to `/api/journal` only after the owner's confirmation.
+
+```json
+{
+	"account_id": 1,
+	"entry": {
+		"source": "doctorine",
+		"client_id": "period-1",
+		"revision": 1,
+		"kind": "context",
+		"context": "travel",
+		"confirmed": true,
+		"observed_at": "2026-01-30T23:00:00-03:30",
+		"ended_at": "2026-02-02T00:15:00+05:45"
+	}
+}
+```
+
+Only `travel` requires and accepts positive confirmation. Other labels are
+`workday`, `weekend`, `leave`, `home` and `away`. Omit free text, named zones,
+scores, amounts and location fields. End must follow start in absolute time.
+A correction replaces the whole period. Use the same ID and next revision.
+The journal lists these entries on the start date.
+
+`GET /api/journal/timeline?from=2026-02-01&to=2026-02-07` covers 1–31
+inclusive dates. The private session response contains `periods` (current
+journal entries overlapping the range or supplying a recovery marker) and
+`days` in ascending order. Empty collections within a day can be null.
+
+- `day` is a local date. `labels` contains distinct manual labels only.
+  `conflicts` flags competing schedule or presence labels, contradictory
+  device offsets at the same instant, or a stale measurement pairing.
+  Manual labels remain visible together until corrected.
+- `after_return` lists days 1–7 after each recorded return. Multiple windows
+  can overlap. Compare the observed series and self-reported recovery.
+  No score, trend or health conclusion is inferred.
+- `ratings` contains the journal source, original timestamp and available
+  mood, energy or event recovery scores. The timeline omits private notes
+  and other scores. Coverage counts dates with at least one observation for
+  each category. A missing value stays unknown.
+- `clocks` preserves [both Garmin endpoints](../backend-go/internal/measurements/README.md#garmin-context),
+  including exact minutes, independent provenance, source, profile, group,
+  revision and original profile date. `clock_status` reports the best anchor
+  on the date (`device`, `profile`, `unknown`), `stale` for evidence only on
+  the previous date or `absent` for neither. Earlier clocks never carry forward.
+- `readings` includes sleep, sessions, daily activity, steps and HRV.
+  Match source, profile, group and both instants before using the wake offset
+  for sleep or start offset for activity. Keep the measured duration.
+  Missing, unknown or mismatched clocks keep the source date, as do daily
+  summaries. See `original_day` and `alignment` on each reading. Preferred
+  sources are selected per aligned date, metric, definition and unit.
+  Separate HRV definitions and activities remain distinct.
+
+## Optional aggregate adapter
+
+The default journal registration uses no adapter. A server integration can
+use `journal.RegisterWithSignals(router, pool, bot, adapter)` in place of
+`journal.Register`. Implement `journal.AggregateAdapter.Signals(ctx, tx, owner,
+from, to)` using the provided read-only transaction and authenticated owner.
+Read only authorized local aggregates. Apply the source's consent and erasure
+rules. Return no signals for missing or revoked sources. Never fetch remote
+data or pass through identifiers, coordinates, locations or free text.
+Propagate storage errors so the timeline shows unavailable data.
+
+A synthetic `signals` item looks like
+`{"source":"summary","day":"2026-02-02","as_of":"2026-02-01","label":"away"}`.
+Use a fixed source key, target date, last evidence date and a schedule or
+presence label. Older evidence displays as stale. Only same-day suggestions
+participate in conflicts. Future dates relative to the target, travel labels
+and unsupported labels are discarded. No signal updates a journal entry.
+Go consumers can call `journal.ReadTimeline` with a repeatable-read snapshot,
+the authenticated owner, UTC calendar dates and a nil or approved adapter.
+
+## Rollback
+
+This change uses schema 029 without a migration. Revoke the relevant grants
+to stop collection. Before reverting application code, pause writers and
+preserve the current database, configuration and uploads together. Older
+journal clients cannot edit context periods safely. Keep journal writes
+disabled on those clients until the compatible release is restored. Preserve
+`journal_entries.jsonl`, consent and Garmin history in protected account
+exports. Verify owner isolation, deletions and revocations before resuming.
+Avoid downgrading the schema or restoring grants from older backups.

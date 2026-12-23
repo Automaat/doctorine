@@ -15,11 +15,20 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
 
-type handler struct{ pool *pgxpool.Pool }
+type handler struct {
+	pool    *pgxpool.Pool
+	adapter AggregateAdapter
+}
 
 func Register(r chi.Router, pool *pgxpool.Pool, bot *Telegram) {
-	h := handler{pool}
+	RegisterWithSignals(r, pool, bot, nil)
+}
+
+// RegisterWithSignals adds optional, owner-scoped daily evidence to the journal timeline.
+func RegisterWithSignals(r chi.Router, pool *pgxpool.Pool, bot *Telegram, adapter AggregateAdapter) {
+	h := handler{pool: pool, adapter: adapter}
 	h.registerClients(r)
+	r.Method(http.MethodGet, "/api/journal/timeline", auth.RequireSession(http.HandlerFunc(h.timeline)))
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		r.Method(method, "/api/consents", auth.RequireSession(http.HandlerFunc(h.consent)))
 		r.Method(method, "/api/journal", auth.RequireSession(http.HandlerFunc(h.entries)))
@@ -106,7 +115,7 @@ func (e *Entry) validManual() bool {
 }
 
 func (e *Entry) validEntry() bool {
-	if !clientID.MatchString(e.ClientID) || e.Revision < 1 {
+	if !clientID.MatchString(e.ClientID) || e.Revision < 1 || (e.Kind == "context" && e.Source != "doctorine") {
 		return false
 	}
 	if e.Withdrawn {
