@@ -319,6 +319,52 @@ func TestContextConsentWhileSyncing(t *testing.T) {
 	check(3, 4, 1)
 }
 
+func TestContextActivityPrecision(t *testing.T) {
+	start := time.Date(2026, 1, 1, 10, 0, 0, 250_000_000, time.UTC)
+	for _, key := range []string{"multi_sport", "multisport"} {
+		a := activity{
+			Begin: start.UnixMilli(), Start: "2026-01-01 10:00:00",
+			StartLocal: json.RawMessage(`"2026-01-01 15:45:00"`),
+			Type:       watchField[activityType]{value: &activityType{Key: key}},
+		}
+		b := newBatch(synthetic(t), start, 1, nil)
+		a.addContext(b, "group", start, start.Add(time.Minute))
+		row := b.contexts[0]
+		if row.Category == nil || *row.Category != "multisport" || !row.StartedAt.Equal(start) ||
+			row.StartProvenance != "unknown" || row.StartOffset != nil {
+			t.Errorf("%s: %+v", key, row)
+		}
+	}
+}
+
+func TestContextRepeatedMidnight(t *testing.T) {
+	// Model a one-hour rollback shortly after midnight. The first midnight
+	// bounds the fetch, but a later instant belongs to the previous day.
+	zone := synthetic(t).zone
+	day := time.Date(2024, 5, 2, 0, 0, 0, 0, zone)
+	_, offset := day.Zone()
+	first := time.Date(2024, 5, 2, 0, 0, 0, 0, time.FixedZone("before", offset+3600))
+	at := first.Add(10 * time.Minute).UTC()
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, r *http.Request) { activityFixture(w, at, 345) })
+	c.cfg.contextEnabled = true
+	c.cfg.scopes = map[string]bool{"activities": true}
+	setContextConsent(t, pool, c.cfg.owner, true)
+	plan := historyPlan{apply: true, endpoints: c.endpoints()}
+	for _, want := range []int{2, 0, 0} {
+		b := newBatch(c.cfg, day, 1, nil)
+		b.from = first
+		state, err := c.readConnection(t.Context(), pool, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.historyChunk(t.Context(), pool, plan, b, state.revision)
+		if err != nil || got != want || len(b.contexts) != 1 || b.contexts[0].Day != "2024-05-01" {
+			t.Fatalf("changes=%d want=%d context_changes=%d err=%v", got, want, b.contextChanges, err)
+		}
+	}
+	checkHistoryRows(t, pool, 1, 1)
+}
+
 func TestContextConcurrentCorrection(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	at := time.Now().UTC().AddDate(0, 0, -2).Truncate(time.Hour)

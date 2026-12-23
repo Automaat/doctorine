@@ -24,7 +24,9 @@ func (b *batch) changedContexts(ctx context.Context, tx pgx.Tx) ([]measurements.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := measurements.NewTxStore(tx).ListGarminContext(ctx, b.cfg.owner, b.from, b.to)
+	// A clock rollback after midnight can put an accepted instant on the
+	// previous date. Match the padded lookup used for measurement replay.
+	rows, err := measurements.NewTxStore(tx).ListGarminContext(ctx, b.cfg.owner, dayStart(b.from, -2), dayStart(b.to, 2))
 	if err != nil {
 		return nil, err
 	}

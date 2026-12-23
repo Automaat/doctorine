@@ -26,6 +26,8 @@ func (a activity) category() string {
 		return "cycling"
 	case "lap_swimming", "open_water_swimming":
 		return "swimming"
+	case "multi_sport":
+		return "multisport"
 	default:
 		return ""
 	}

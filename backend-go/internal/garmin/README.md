@@ -129,7 +129,10 @@ An unchanged replay reports zero changes.
 The worker pairs each sleep start and end timestamp in GMT with the
 corresponding local timestamp. For activities it compares `startTimeLocal`
 with `beginTimestamp` or `startTimeGMT`, and `endTimeLocal` with `endTimeGMT`.
-A conflicting pair of absolute starts leaves the start offset unknown.
+A conflicting pair of absolute starts leaves the start offset unknown,
+including subsecond differences. The worker keeps the original instant
+without rounding it to manufacture a match. Both `multisport` and
+`multi_sport` activity keys map to the `multisport` category.
 Without an absolute activity end, the original session calculation still
 uses duration. A local end alone cannot establish a device offset.
 
