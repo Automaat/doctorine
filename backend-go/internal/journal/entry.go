@@ -29,6 +29,8 @@ type Observation struct {
 	Recovery   *int           `json:"recovery,omitempty"`
 	Amount     *float64       `json:"amount,omitempty"`
 	Unit       string         `json:"unit,omitempty"`
+	Context    string         `json:"context,omitempty"`
+	Confirmed  bool           `json:"confirmed,omitempty"`
 }
 
 var (
@@ -64,6 +66,23 @@ func instant(value, zone string) (time.Time, bool) {
 func validScale(n *int) bool { return n == nil || *n >= 1 && *n <= 5 }
 
 func (o *Observation) validValues() bool {
+	if o.Kind == "context" {
+		if o.Activity != "" || o.Amount != nil || o.Unit != "" || o.Intensity != nil ||
+			o.Recovery != nil || len(o.Scores) != 0 || o.Timezone != "" {
+			return false
+		}
+		switch o.Context {
+		case "workday", "weekend", "leave", "home", "away":
+			return !o.Confirmed
+		case "travel":
+			return o.Confirmed
+		default:
+			return false
+		}
+	}
+	if o.Context != "" || o.Confirmed {
+		return false
+	}
 	if !validScale(o.Intensity) || !validScale(o.Recovery) || utf8.RuneCountInString(o.Activity) > 120 ||
 		strings.TrimSpace(o.Activity) != o.Activity || strings.IndexFunc(o.Activity, unicode.IsControl) >= 0 {
 		return false
@@ -108,7 +127,7 @@ func (o *Observation) validate() bool {
 	}
 	if o.EndedAt != "" {
 		end, ok := instant(o.EndedAt, o.Timezone)
-		if !ok || !end.After(start) || end.Sub(start) > 24*time.Hour {
+		if !ok || !end.After(start) || (o.Kind != "context" && end.Sub(start) > 24*time.Hour) {
 			return false
 		}
 	}

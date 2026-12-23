@@ -50,13 +50,9 @@ func TestJournalConsentLock(t *testing.T) {
 	}
 }
 
-func TestJournalBoundaries(t *testing.T) {
-	pool := accountDB(t)
-	dir := t.TempDir()
-	seedAccounts(t, pool, dir)
-	var logs bytes.Buffer
-	h, _ := New(Config{UploadDir: dir}, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Pool: pool})
-	call := func(who, method, path, body string, want int) []byte {
+func journalCaller(t *testing.T, h http.Handler) func(string, string, string, string, int) []byte {
+	t.Helper()
+	return func(who, method, path, body string, want int) []byte {
 		t.Helper()
 		r := httptest.NewRequestWithContext(t.Context(), method, "/api/"+path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+who)
@@ -68,6 +64,15 @@ func TestJournalBoundaries(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+}
+
+func TestJournalBoundaries(t *testing.T) {
+	pool := accountDB(t)
+	dir := t.TempDir()
+	seedAccounts(t, pool, dir)
+	var logs bytes.Buffer
+	h, _ := New(Config{UploadDir: dir}, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Pool: pool})
+	call := journalCaller(t, h)
 	const grant = `{"account_id":1,"source":"doctorine","purpose":"journal","granted":true,"revision":1}`
 	const entry = `{"account_id":1,"entry":{"source":"doctorine","client_id":"shared","revision":1,"observed_at":"2026-01-02T00:05:00+05:30","kind":"hobby","activity":"alice-only"}}`
 	const day = "journal?from=2026-01-02&to=2026-01-02"

@@ -170,6 +170,7 @@
 </Section>
 
 <div class="flex flex-wrap items-end gap-3">
+	<Button href="/journal/timeline">Travel and daily context</Button>
 	<label class="field-label"
 		>Journal day
 		<input
@@ -261,12 +262,18 @@
 					{#if e.withdrawn}<p>Withdrawn</p>
 					{:else}
 						<h3 class="font-semibold">
-							{kinds[e.kind]} · {e.observed_at.replace('T', ' ')}{e.timezone
-								? ' ' + e.timezone
-								: ''}
+							{e.kind === 'context' ? 'Daily context · ' + e.context : kinds[e.kind]} · {e.observed_at.replace(
+								'T',
+								' '
+							)}{e.timezone ? ' ' + e.timezone : ''}
 						</h3>
 						{#if e.activity}<p>{e.activity}</p>{/if}
-						{#if e.ended_at}<p>{minutes(e)} min · Ends {e.ended_at.replace('T', ' ')}</p>{/if}
+						{#if e.ended_at}<p>
+								{e.kind === 'context' ? '' : minutes(e) + ' min · '}Ends {e.ended_at.replace(
+									'T',
+									' '
+								)}
+							</p>{/if}
 						{#if e.amount}<p>{e.amount} {e.unit}</p>{/if}
 						{#if e.intensity}<p>Intensity {e.intensity}/5</p>{/if}
 						{#if e.recovery}<p>Recovery {e.recovery}/5</p>{/if}
@@ -276,7 +283,9 @@
 							</p>{/each}
 						{#if !history && ['doctorine', 'telegram', 'device'].includes(e.source)}
 							<div class="flex flex-wrap gap-2">
-								{#if e.source === 'doctorine' || e.source === 'device'}
+								{#if e.kind === 'context'}
+									<Button href={'/journal/timeline?from=' + e.day}>Review period</Button>
+								{:else if e.source === 'doctorine' || e.source === 'device'}
 									<Button
 										disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
 										onclick={() => {

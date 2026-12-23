@@ -20,6 +20,10 @@ especially when clocks change. The editor uses a fixed start offset and elapsed
 minutes. Use the API to set named zones, fractional seconds or distinct end offsets.
 Corrections preserve these values when the time fields stay unchanged.
 
+Use [Travel and daily context](daily-context.md) for manual schedules, presence,
+confirmed trips and recovery days. These periods share the journal grant and
+revision history.
+
 For a Polish preview, enter one event like “Drzemka o 14:30 przez 20 minut”,
 “Kawa o 10:00 80 mg” or “Nastrój 4/5 o 08:15”. Supported phrases use one
 exact clock time on the selected day. Ratings support energia, nastrój,
@@ -254,7 +258,8 @@ belong to the same day.
 - Use RFC 3339 with seconds, at most six fractional digits and Z or an explicit
   offset (up to ±14 hours). An optional IANA `timezone` must match each supplied
   offset at its instant. An optional `day` must match the start. End must be after
-  start and within 24 elapsed hours.
+  start and within 24 elapsed hours, except for multi-day `context` periods.
+  Context uses explicit offsets only.
 - `check_in` accepts only a nonempty `scores` object of optional integers 1–5.
   Keys are `morning_rest`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
   `initiation_difficulty`, `pleasure`, `overload`, `day_rating` and `libido`.

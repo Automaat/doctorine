@@ -132,6 +132,11 @@ func (s *Store) List(ctx context.Context, owner int, from, to time.Time) ([]Read
 	return s.list(ctx, owner, from, to, nil)
 }
 
+// TimelineReadings returns current observations before local clock alignment and source selection.
+func (s *Store) TimelineReadings(ctx context.Context, owner int, from, to time.Time) ([]Reading, error) {
+	return s.list(ctx, owner, from, to, []string{"sleep", "hrv", "session", "steps", "activity"})
+}
+
 func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics []string) ([]Reading, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT source_id, profile, priority, sample_id, revision, metric, definition, unit, value,
