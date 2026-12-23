@@ -110,11 +110,19 @@ time. The Mac retains totals until wiped. Keep the queue with its pairing.
   active. Check the client cursor in Settings, enter it and explicitly allow
   retry. Starting sync replays the original request unchanged. A consent
   denial or expired key cannot be resumed this way.
-- On 409, compare the affected day and cursor in Doctorine with the pending
-  request. Enter the verified cursor to set the day aside and resume other
-  days. The server cursor must match the local cursor or be exactly one ahead
-  if a receipt was lost before an owner correction. The affected day stays
-  excluded until wipe. For any other discrepancy, follow
+- A 409 pauses sync without advancing the cursor. Refresh **Settings → Device
+  sync**, check the client number and compare the affected day with Doctorine.
+  Enter the server cursor to set that day aside. Use the last receipt number
+  (initially zero) or one higher if a receipt was lost. This selection survives
+  restart and stays separate from the last receipt until an upload succeeds.
+- If you entered the wrong number, pause and choose **Correct upload cursor
+  only** with the refreshed value. If another day already got a 409, set it
+  aside at the correct cursor first. Check which day is missing from Doctorine,
+  enter the refreshed cursor again and choose **Queue [date] for retry** for
+  that day. Start sync to send it. Other set-aside days and their later changes
+  stay local. Leave owner corrections set aside. A saved request awaiting a
+  receipt must finish before you can change the cursor or queue another retry.
+- For a cursor outside the two allowed values, keep the queue paused and follow
   [owner recovery](device-sync.md#owner-recovery-after-expiry-or-revocation).
   Never transfer queued data to a new pairing or account.
 

@@ -132,6 +132,87 @@ func terminalRefusal(_ code: Int) throws {
   #expect(try restored.prepare(for: pairing.grant, now: later) == nil)
 }
 
+// A high typo (server 0) and a stale value after a lost receipt (server 1)
+// both produce a cursor conflict on a different, never-stored day.
+@Test(arguments: [0, 1])
+func recoverMistakenCursor(_ server: Int) throws {
+  let pairing = try device()
+  var q = queue(pairing)
+  let original = "1970-01-01"
+  let unrelated = "1970-01-02"
+  let wrong = 1 - server
+  let first = try #require(try q.prepare(for: pairing.grant, now: now))
+  if server == 1 {
+    try q.receive(first, status: 0, receipt: nil, now: now)
+    #expect(try q.prepare(for: pairing.grant, now: q.retryAfter) == first)
+  }
+  let later = now.addingTimeInterval(60)
+  try q.receive(first, status: 409, receipt: nil, now: later)
+  #expect(q.cursor == 0 && q.uploadCursor == 0)
+  try q.resolve(confirmedCursor: wrong)
+  q.days[original]?.values["active_seconds"] = 120
+  q = try pairing.open(pairing.seal(q))
+  #expect(q.cursor == 0 && q.uploadCursor == wrong)
+  #expect(!q.acceptsCursor(2))
+  var correction = q
+  try correction.reviewHeldDays(confirmedCursor: server)
+  #expect(correction.uploadCursor == server)
+  #expect(correction.conflicts == [original])
+
+  let rejected = try #require(try q.prepare(for: pairing.grant, now: later))
+  #expect(q.pendingDay == unrelated)
+  #expect(try JSONDecoder().decode(Batch.self, from: rejected).cursor == wrong)
+  try q.receive(rejected, status: 409, receipt: nil, now: later)
+  q = try pairing.open(pairing.seal(q))
+  #expect(q.cursor == 0 && q.uploadCursor == wrong)
+  #expect(throws: ClientError.self) { try q.resolve(confirmedCursor: 2) }
+  #expect(try q.prepare(for: pairing.grant, now: .distantFuture) == nil)
+  try q.resolve(confirmedCursor: server)
+  #expect(q.conflicts == [original, unrelated])
+  #expect(try q.prepare(for: pairing.grant, now: later) == nil)
+  for invalid in [-1, 2] {
+    #expect(throws: ClientError.self) {
+      try q.reviewHeldDays(confirmedCursor: invalid, retry: unrelated)
+    }
+  }
+  try q.reviewHeldDays(confirmedCursor: server, retry: unrelated)
+  q = try pairing.open(pairing.seal(q))
+  #expect(throws: ClientError.self) {
+    try q.reviewHeldDays(confirmedCursor: server, retry: original)
+  }
+  let retry = try #require(try q.prepare(for: pairing.grant, now: later))
+  let batch = try JSONDecoder().decode(Batch.self, from: retry)
+  #expect(batch.cursor == server)
+  #expect(batch.aggregates.map(\.day) == [unrelated])
+  #expect(batch.aggregates.first?.revision == 1)
+  for code in [401, 403] {
+    var denied = q
+    try denied.receive(retry, status: code, receipt: nil, now: later)
+    denied = try pairing.open(pairing.seal(denied))
+    #expect(throws: ClientError.self) { try denied.resolve(confirmedCursor: server) }
+    #expect(throws: ClientError.self) {
+      try denied.reviewHeldDays(confirmedCursor: server, retry: original)
+    }
+    #expect(try denied.prepare(for: pairing.grant, now: .distantFuture) == nil)
+  }
+  try q.receive(retry, status: 0, receipt: nil, now: later)
+  q = try pairing.open(pairing.seal(q))
+  #expect(try q.prepare(for: pairing.grant, now: q.retryAfter) == retry)
+  try q.receive(retry, status: 200, receipt: server + 1, now: q.retryAfter)
+  q = try pairing.open(pairing.seal(q))
+  #expect(q.cursor == server + 1 && q.selectedCursor == nil)
+  #expect(!q.acceptsCursor(0))
+  #expect(q.days[unrelated]?.revision == 1)
+  #expect(q.days[unrelated]?.dirty == false)
+  #expect(q.conflicts == [original])
+  #expect(q.days[original]?.dirty == true)
+  #expect(q.days[original]?.values["active_seconds"] == 120)
+  #expect(throws: ClientError.self) {
+    try q.reviewHeldDays(confirmedCursor: server + 1, retry: unrelated)
+  }
+  #expect(try q.prepare(for: pairing.grant, now: .distantFuture) == nil)
+}
+
 @Test func proxyRequiresExplicitReviewBeforeReplay() throws {
   let pairing = try device()
   var q = queue(pairing)
@@ -200,6 +281,36 @@ private final class FakeKeychain: PairingStore {
     return saved
   }
   func remove() throws { saved = nil }
+}
+
+@Test @MainActor func pausedRecoveryRequiresOriginalPairing() throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let storage = try Storage(directory: directory)
+  let pairing = try device()
+  let keychain = FakeKeychain()
+  keychain.saved = pairing
+  var q = queue(pairing)
+  let request = try #require(try q.prepare(for: pairing.grant, now: now))
+  try q.receive(request, status: 409, receipt: nil, now: now)
+  try storage.save(q, using: pairing)
+  let agent = Agent(storage: storage, keychain: keychain)
+  agent.restore()
+  agent.resolve(cursor: "1")
+  let restored = Agent(storage: storage, keychain: keychain)
+  restored.restore()
+  #expect(restored.queue?.uploadCursor == 1)
+  let day = "1970-01-01"
+  keychain.saved = try device(revision: 3)
+  restored.resolve(cursor: "0", retry: day)
+  #expect(restored.queue?.conflicts == [day])
+  #expect(try storage.load(using: pairing).uploadCursor == 1)
+  keychain.saved = pairing
+  restored.resolve(cursor: "0")
+  #expect(try storage.load(using: pairing).uploadCursor == 0)
+  restored.resolve(cursor: "0", retry: day)
+  #expect(try storage.load(using: pairing).pendingDay == day)
+  #expect(!restored.running)
 }
 
 @Test @MainActor func optInAndKeychainRefusal() throws {

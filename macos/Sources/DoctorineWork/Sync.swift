@@ -36,7 +36,10 @@ enum Stop: String, Codable {
 struct Queue: Codable {
   let grant: Grant
   var days: [String: Day] = [:]
-  var cursor = 0
+  // Only a receipt moves this anchor. Manual choices must remain reversible.
+  private(set) var cursor = 0
+  private(set) var selectedCursor: Int?
+  var uploadCursor: Int { selectedCursor ?? cursor }
   var pending: Data?
   var stop: Stop?
   var conflicts: Set<String> = []
@@ -46,6 +49,10 @@ struct Queue: Codable {
   var pendingDay: String? {
     guard let pending else { return nil }
     return try? JSONDecoder().decode(Batch.self, from: pending).aggregates.first?.day
+  }
+
+  var canReviewHeldDays: Bool {
+    stop == nil && pending == nil && !conflicts.isEmpty
   }
 
   mutating func prepare(for owner: Grant, now: Date) throws -> Data? {
@@ -59,12 +66,16 @@ struct Queue: Codable {
       let day = days.values.filter({ $0.dirty && !conflicts.contains($0.day) })
         .min(by: { $0.day < $1.day })
     else { return nil }
+    pending = try request(for: day, at: uploadCursor)
+    return pending
+  }
+
+  private func request(for day: Day, at position: Int) throws -> Data {
     let record = Batch.Aggregate(
       family: "work", day: day.day, offsetMinutes: day.offsetMinutes,
       revision: day.revision + 1, coverage: "partial", values: day.values)
-    let batch = Batch(accountID: grant.account, cursor: cursor, aggregates: [record])
-    pending = try JSONEncoder().encode(batch)
-    return pending
+    let batch = Batch(accountID: grant.account, cursor: position, aggregates: [record])
+    return try JSONEncoder().encode(batch)
   }
 
   mutating func receive(
@@ -72,16 +83,17 @@ struct Queue: Codable {
   ) throws {
     guard request == pending, stop == nil else { throw ClientError.mismatch }
     switch status {
-    case 200 where receipt == cursor + 1:
+    case 200 where receipt == uploadCursor + 1:
       let batch = try JSONDecoder().decode(Batch.self, from: request)
       guard let item = batch.aggregates.first, var day = days[item.day],
-        batch.cursor == cursor, batch.accountID == grant.account,
+        batch.cursor == uploadCursor, batch.accountID == grant.account,
         item.revision == day.revision + 1
       else { throw ClientError.mismatch }
       day.revision = item.revision
       day.dirty = day.values != item.values
       days[item.day] = day
-      cursor += 1
+      cursor = batch.cursor + 1
+      selectedCursor = nil
       pending = nil
       retryAfter = .distantPast
       delay = 15
@@ -107,12 +119,25 @@ struct Queue: Codable {
       // An owner correction can invalidate a committed batch whose receipt was lost.
       conflicts.insert(day)
       pending = nil
-      cursor = confirmedCursor
+      selectedCursor = confirmedCursor
     case .proxy:
       // Even if the server is one ahead, only replay can acknowledge the pending bytes.
       break
     default: throw ClientError.mismatch
     }
     stop = nil
+  }
+
+  mutating func reviewHeldDays(confirmedCursor: Int, retry dayID: String? = nil) throws {
+    guard canReviewHeldDays, acceptsCursor(confirmedCursor) else { throw ClientError.mismatch }
+    if let dayID {
+      guard conflicts.contains(dayID), let day = days[dayID], day.dirty else {
+        throw ClientError.mismatch
+      }
+      // Pin this day before resuming so a retry cannot release a different conflict.
+      pending = try request(for: day, at: confirmedCursor)
+      conflicts.remove(dayID)
+    }
+    selectedCursor = confirmedCursor
   }
 }

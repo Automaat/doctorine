@@ -41,7 +41,10 @@ struct ControlPanel: View {
       if let state = agent.queue {
         Section("Account \(state.grant.account) · Client \(state.grant.client)") {
           Text(state.grant.origin.absoluteString)
-          Text("Work consent revision \(state.grant.workRevision) · Cursor \(state.cursor)")
+          Text("Work consent revision \(state.grant.workRevision) · Last receipt \(state.cursor)")
+          if state.selectedCursor != nil {
+            Text("Selected upload cursor \(state.uploadCursor)")
+          }
           if let latest = state.days.keys.max(), let day = state.days[latest] {
             Text("Latest day \(latest) · \(day.values["active_seconds"] ?? 0) active seconds")
           }
@@ -50,15 +53,35 @@ struct ControlPanel: View {
           )
           if let day = state.pendingDay { Text("Pending receipt for \(day)") }
           if let stop = state.stop { Text(stop.rawValue).bold() }
-          if state.stop == .conflict || state.stop == .proxy {
+          if state.stop == .conflict || state.stop == .proxy
+            || (!agent.running && state.canReviewHeldDays)
+          {
+            Text(
+              "Refresh Settings → Device sync and verify this client’s cursor before confirming.")
             TextField("Confirmed server cursor", text: $form.cursor)
-            Button(
-              state.stop == .proxy
-                ? "I verified the proxy fix and original grant · Allow retry"
-                : "Set aside this day and use the confirmed cursor"
-            ) {
-              agent.resolve(cursor: form.cursor)
-              form.cursor = ""
+            Group {
+              if state.canReviewHeldDays {
+                Button("Correct upload cursor only") {
+                  agent.resolve(cursor: form.cursor)
+                  form.cursor = ""
+                }
+                Text("Retry only a day missing from Doctorine. Leave owner corrections set aside.")
+                ForEach(state.conflicts.sorted(), id: \.self) { day in
+                  Button("Queue \(day) for retry") {
+                    agent.resolve(cursor: form.cursor, retry: day)
+                    form.cursor = ""
+                  }
+                }
+              } else {
+                Button(
+                  state.stop == .proxy
+                    ? "I verified the proxy fix and original grant · Allow retry"
+                    : "Set aside this day and use the confirmed cursor"
+                ) {
+                  agent.resolve(cursor: form.cursor)
+                  form.cursor = ""
+                }
+              }
             }.disabled(!state.acceptsCursor(Int(form.cursor)))
           }
         }

@@ -72,15 +72,25 @@ final class Agent: NSObject, ObservableObject {
     } catch { storageFailure() }
   }
 
-  func resolve(cursor: String) {
+  func resolve(cursor: String, retry day: String? = nil) {
     guard var state = queue, let confirmed = Int(cursor), !running else { return }
     do {
-      try state.resolve(confirmedCursor: confirmed)
+      let message: String
+      if state.canReviewHeldDays {
+        try state.reviewHeldDays(confirmedCursor: confirmed, retry: day)
+        message =
+          day.map { "Queued \($0) for retry when you start sync." }
+          ?? "Updated the next upload cursor. Set-aside days remain on this Mac."
+      } else {
+        guard day == nil else { return }
+        try state.resolve(confirmedCursor: confirmed)
+        message =
+          state.pending == nil
+          ? "Day set aside. Other days can now sync."
+          : "Ready to retry the saved request when you start sync."
+      }
       try persist(state, using: keychain.read())
-      status =
-        state.pending == nil
-        ? "Conflicting day set aside. Other days can now sync."
-        : "Ready to retry the saved request when you start sync."
+      status = message
     } catch { status = "Check the cursor and Keychain. Nothing was resumed." }
   }
 
