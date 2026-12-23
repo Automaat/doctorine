@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import { minutes, propose, type Entry } from './journal';
@@ -284,6 +285,36 @@ it('pairs, requests a safe menu and disconnects without sending journal text', a
 			{ account_id: 7, action }
 		])
 	);
+});
+
+it.each([
+	['pair', 'disconnected', 'Send pairing button', 'pending'],
+	['menu', 'paired', 'Send energy menu', 'paired']
+])('disconnects while a Telegram %s request is stalled', async (request, status, label, late) => {
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
+		if (path === '/api/journal/telegram') return { status };
+		return [];
+	});
+	const send = Promise.withResolvers<{ status: string }>();
+	vi.mocked(api.post)
+		.mockReturnValueOnce(send.promise)
+		.mockResolvedValueOnce({ status: 'disconnected' });
+	render(Journal, { account: 7 });
+	(await screen.findByRole('button', { name: label })).click();
+	await tick();
+	button('Disconnect Telegram').click();
+	await tick();
+	expect(vi.mocked(api.post).mock.calls).toEqual(
+		[request, 'disconnect'].map((action) => ['/api/journal/telegram', { account_id: 7, action }])
+	);
+	await screen.findByText(/Pair the dedicated bot/);
+	send.resolve({ status: late });
+	await send.promise;
+	await tick();
+	expect(screen.getByText(/Pair the dedicated bot/)).toBeTruthy();
+	expect(button('Send pairing button').hasAttribute('disabled')).toBe(false);
+	expect(screen.queryByText(/Menu sent|Tap Połącz|Disconnect Telegram/)).toBeNull();
 });
 
 it('limits Telegram entries to withdrawal in Doctorine', async () => {

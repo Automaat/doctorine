@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 	"math"
 	"regexp"
 	"strings"
@@ -54,16 +55,13 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 		if err := b.consumerLock(ctx, tx); err != nil {
 			return err
 		}
-		before, err := b.state(ctx, tx)
-		if err != nil || before.ack != "" || !before.active(time.Now()) || time.Now().Before(before.retryAt) {
-			return err
+		updates, transportErr := b.batch(ctx, tx, before)
+		if limit, ok := errors.AsType[*rateLimitError](transportErr); ok {
+			return b.backoff(ctx, pool, limit)
 		}
-		var granted bool
-		if err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
-    WHERE owner_id=$1 AND source='telegram' AND purpose='journal'`, b.owner).Scan(&granted); err != nil || !granted {
-			return err
+		if transportErr != nil && !errors.Is(transportErr, errTransport) && !errors.Is(transportErr, errConsumer) {
+			return transportErr
 		}
-		updates, transportErr := b.updates(ctx, before.offset, 10)
 		if transportErr == nil && len(updates) == 0 {
 			return nil
 		}
@@ -81,13 +79,15 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			s.failure(transportErr)
 			return b.persist(ctx, tx, s)
 		}
-		u := updates[0]
-		if u.ID < s.offset || u.ID < 0 || u.ID == math.MaxInt64 {
-			return nil
-		}
-		s.offset = u.ID + 1
-		s.lastUpdate = time.Now()
-		if b.valid(u.Callback, s, time.Now()) {
+		for _, u := range updates {
+			if u.ID < s.offset || u.ID < 0 || u.ID == math.MaxInt64 {
+				continue
+			}
+			s.offset = u.ID + 1
+			s.lastUpdate = time.Now()
+			if !b.valid(u.Callback, s, s.lastUpdate) {
+				continue
+			}
 			accepted, err := b.apply(ctx, tx, &s, u.Callback.Data)
 			if err != nil {
 				return err
@@ -96,6 +96,8 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 				s.ack = u.Callback.ID
 				s.ackUntil = time.Now().Add(15 * time.Second)
 				answer = true
+				// Leave the tail unconfirmed until this action is durable and answered.
+				break
 			}
 		}
 		return b.persist(ctx, tx, s)
@@ -106,29 +108,62 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 	return b.acknowledge(ctx, pool)
 }
 
+// Retry a smaller batch at the same offset. A single oversized update must
+// remain unconfirmed because its identity and contents are unknown.
+func (b *Telegram) batch(ctx context.Context, tx pgx.Tx, before telegramState) ([]telegramUpdate, error) {
+	for size := 20; ; size /= 2 {
+		s, err := b.state(ctx, tx)
+		if err != nil || s.prompt != before.prompt || s.offset != before.offset || s.ack != "" ||
+			!s.active(time.Now()) || time.Now().Before(s.retryAt) {
+			return nil, err
+		}
+		var granted bool
+		if err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
+    WHERE owner_id=$1 AND source='telegram' AND purpose='journal'`, b.owner).Scan(&granted); err != nil || !granted {
+			return nil, err
+		}
+		updates, err := b.updates(ctx, before.offset, 10, size)
+		if size == 1 || !errors.Is(err, errOversized) {
+			return updates, err
+		}
+	}
+}
+
 // Answer only after the journal revision and cursor commit together. Retrying
 // an answer after a restart must never replay the journal mutation.
 func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockOwner(ctx, tx, b.owner); err != nil {
-			return err
-		}
-		s, err := b.state(ctx, tx)
-		if err != nil || s.ack == "" || time.Now().Before(s.retryAt) {
-			return err
-		}
-		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
-			return err
-		}
-		if time.Now().Before(s.ackUntil) && s.Status == "paired" {
-			var ok bool
-			if err := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": s.ack}, &ok); err != nil {
-				s.failure(err)
-				return b.persist(ctx, tx, s)
+	return b.withDelivery(ctx, pool, func(_ pgx.Tx) error {
+		var ack string
+		err := b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+			if s.ack == "" || time.Now().Before(s.retryAt) {
+				return nil
 			}
+			if time.Now().Before(s.ackUntil) && s.Status == "paired" {
+				ack = s.ack
+				return nil
+			}
+			s.ack = ""
+			return b.persist(ctx, tx, s)
+		})
+		if err != nil || ack == "" {
+			return err
 		}
-		s.ack = ""
-		return b.persist(ctx, tx, s)
+		var ok bool
+		delivery := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": ack}, &ok)
+		if limit, ok := errors.AsType[*rateLimitError](delivery); ok {
+			return b.backoff(ctx, pool, limit)
+		}
+		return b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+			if s.ack != ack {
+				return nil
+			}
+			if delivery != nil {
+				s.failure(delivery)
+			} else {
+				s.ack = ""
+			}
+			return b.persist(ctx, tx, s)
+		})
 	})
 }
 

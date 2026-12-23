@@ -84,6 +84,14 @@ webhook. Wait at least ten seconds between menus and observe provider backoff.
 After a timeout refresh before retrying. An unconfirmed send can leave an
 inert button in chat. Check the journal for the committed result.
 
+**Disconnect Telegram** stays available while a pairing or menu request
+is waiting for Telegram. Disconnect and consent withdrawal take effect
+locally. An in-flight message can still appear, but its buttons are inert.
+A late response cannot restore the link, change the screen or write a
+journal entry. Only the provider cooldown can increase after a late HTTP 429. All instances honor that deadline, including after a new consent grant.
+Wait for the old delivery to finish and the cooldown to expire before pairing
+again.
+
 ## Session API
 
 Use the signed-in session for all calls. Personal tokens are rejected. Send
@@ -203,18 +211,40 @@ is forbidden.
 `GET /api/journal/telegram` returns only `status`, one of `unavailable`,
 `disconnected`, `pending`, `paired` or `conflict`. POST to the same route
 with the current `account_id` and `action` of `pair`, `menu` or `disconnect`.
-HTTP 429 indicates a cooldown or a previous poll finishing after disconnect.
+HTTP 429 indicates a cooldown, an ongoing delivery or a previous poll finishing after disconnect.
 Wait briefly and retry. HTTP 503 indicates a delivery or consumer failure.
 Only the configured owner's authenticated session can perform these actions.
 
-Extend the single consumer in `internal/journal` for future scheduled buttons.
-Keep Polish prompts and their fixed actions in `Telegram.send`. Match each
-action in `Telegram.apply` after recipient, message, nonce and expiry checks.
-Use the owner lock and `RequireConsent` before sending or recording. Commit
-`saveLocked`, cursor and pending acknowledgment in one transaction. Reuse
-the polling lock, disconnect cleanup and retry state. Never add a second
-consumer or a message text field. Current menus record only `check_in`
-with `scores.energy` from 1 to 5.
+The single consumer requests up to 20 updates per poll with a one-second
+pause between successful polls. It skips unrelated updates and stops at
+the first accepted action. The journal revision, cursor and pending
+acknowledgment commit together. The next offset leaves the rest of the
+batch available after an acknowledgment retry or restart. The five-minute
+deadline still applies during backlogs, provider backoff and outages.
+The pairing probe requests one update. If a poll exceeds 1 MiB, Doctorine
+halves the batch size at the same offset and checks consent again. If a
+single update exceeds the cap, Doctorine cannot safely identify or confirm
+it. Polling backs off without advancing the cursor. Later updates remain
+blocked until the provider removes the oversized update, so a prompt can
+expire before its response is reached.
+
+In a local run with PostgreSQL 18.7 (Debian), Go's race detector and a fake
+transport, a pairing callback behind 321 stale updates succeeded in 17 polls
+(16.2 seconds). Disconnect completed in under 1 ms during both stalled
+pairing and menu sends, before either response was released. These figures
+measure the synthetic fixture only. Run `TestTelegramBacklog` and
+`TestTelegramDisconnectDuringDelivery` with the disposable database below.
+
+For scheduled buttons, extend `Telegram.action` and `Telegram.issue` in
+`internal/journal`. Reuse `withDelivery` for cross-replica exclusion and
+`authorized` for short owner and consent checks before each request and
+at completion. Keep provider waits outside those checks. Disconnect clears
+the binding even during the first pairing. Never restore a cleared binding
+from a response. Reuse the polling lock, cooldowns and disconnect cleanup.
+Keep Polish prompts and fixed actions in `Telegram.send`. Match each action
+in `Telegram.apply` after recipient, message, nonce and expiry checks.
+Never add a second consumer or a message text field. Current menus record
+only `check_in` with `scores.energy` from 1 to 5.
 
 ## Home Assistant context
 

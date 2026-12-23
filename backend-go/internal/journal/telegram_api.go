@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -26,6 +27,7 @@ type Telegram struct {
 var (
 	errConfig    = errors.New("invalid journal Telegram configuration")
 	errTransport = errors.New("journal Telegram unavailable")
+	errOversized = fmt.Errorf("%w: oversized response", errTransport)
 	errConsumer  = errors.New("journal Telegram consumer conflict")
 	tokenFormat  = regexp.MustCompile(`^[1-9][0-9]*:[a-zA-Z0-9_-]+$`)
 )
@@ -141,6 +143,8 @@ func (b *Telegram) call(ctx context.Context, method string, params, result any) 
 		return errConsumer
 	case resp.StatusCode == http.StatusTooManyRequests || envelope.Code == http.StatusTooManyRequests:
 		return &rateLimitError{time.Duration(min(max(1, envelope.Parameters.RetryAfter), 86400)) * time.Second}
+	case resp.StatusCode == http.StatusOK && len(body) > limit:
+		return errOversized
 	case !valid || resp.StatusCode != http.StatusOK || !envelope.OK || envelope.Result == nil:
 		return errTransport
 	}
@@ -149,7 +153,7 @@ func (b *Telegram) call(ctx context.Context, method string, params, result any) 
 
 func (b *Telegram) matches(c telegramChat) bool { return c.Type == "private" && c.ID == b.chat }
 
-func (b *Telegram) verify(ctx context.Context) error {
+func (b *Telegram) checkWebhook(ctx context.Context) error {
 	var webhook struct {
 		URL *string `json:"url"`
 	}
@@ -159,6 +163,10 @@ func (b *Telegram) verify(ctx context.Context) error {
 	if webhook.URL == nil || *webhook.URL != "" {
 		return errConsumer
 	}
+	return nil
+}
+
+func (b *Telegram) checkChat(ctx context.Context) error {
 	var chat telegramChat
 	if err := b.call(ctx, "getChat", map[string]int64{"chat_id": b.chat}, &chat); err != nil {
 		return err
@@ -169,10 +177,10 @@ func (b *Telegram) verify(ctx context.Context) error {
 	return nil
 }
 
-func (b *Telegram) updates(ctx context.Context, offset int64, timeout int) ([]telegramUpdate, error) {
+func (b *Telegram) updates(ctx context.Context, offset int64, timeout, limit int) ([]telegramUpdate, error) {
 	var updates []telegramUpdate
 	err := b.call(ctx, "getUpdates", map[string]any{
-		"offset": offset, "timeout": timeout, "limit": 1, "allowed_updates": []string{"callback_query"},
+		"offset": offset, "timeout": timeout, "limit": limit, "allowed_updates": []string{"callback_query"},
 	}, &updates)
 	return updates, err
 }
