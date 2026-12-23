@@ -149,7 +149,7 @@ func (b *Telegram) call(ctx context.Context, method string, params, result any) 
 
 func (b *Telegram) matches(c telegramChat) bool { return c.Type == "private" && c.ID == b.chat }
 
-func (b *Telegram) verify(ctx context.Context) error {
+func (b *Telegram) checkWebhook(ctx context.Context) error {
 	var webhook struct {
 		URL *string `json:"url"`
 	}
@@ -159,6 +159,10 @@ func (b *Telegram) verify(ctx context.Context) error {
 	if webhook.URL == nil || *webhook.URL != "" {
 		return errConsumer
 	}
+	return nil
+}
+
+func (b *Telegram) checkChat(ctx context.Context) error {
 	var chat telegramChat
 	if err := b.call(ctx, "getChat", map[string]int64{"chat_id": b.chat}, &chat); err != nil {
 		return err
@@ -172,7 +176,7 @@ func (b *Telegram) verify(ctx context.Context) error {
 func (b *Telegram) updates(ctx context.Context, offset int64, timeout int) ([]telegramUpdate, error) {
 	var updates []telegramUpdate
 	err := b.call(ctx, "getUpdates", map[string]any{
-		"offset": offset, "timeout": timeout, "limit": 1, "allowed_updates": []string{"callback_query"},
+		"offset": offset, "timeout": timeout, "limit": 20, "allowed_updates": []string{"callback_query"},
 	}, &updates)
 	return updates, err
 }

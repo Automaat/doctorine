@@ -81,13 +81,15 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			s.failure(transportErr)
 			return b.persist(ctx, tx, s)
 		}
-		u := updates[0]
-		if u.ID < s.offset || u.ID < 0 || u.ID == math.MaxInt64 {
-			return nil
-		}
-		s.offset = u.ID + 1
-		s.lastUpdate = time.Now()
-		if b.valid(u.Callback, s, time.Now()) {
+		for _, u := range updates {
+			if u.ID < s.offset || u.ID < 0 || u.ID == math.MaxInt64 {
+				continue
+			}
+			s.offset = u.ID + 1
+			s.lastUpdate = time.Now()
+			if !b.valid(u.Callback, s, s.lastUpdate) {
+				continue
+			}
 			accepted, err := b.apply(ctx, tx, &s, u.Callback.Data)
 			if err != nil {
 				return err
@@ -96,6 +98,8 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 				s.ack = u.Callback.ID
 				s.ackUntil = time.Now().Add(15 * time.Second)
 				answer = true
+				// Leave the tail unconfirmed until this action is durable and answered.
+				break
 			}
 		}
 		return b.persist(ctx, tx, s)
@@ -109,26 +113,35 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 // Answer only after the journal revision and cursor commit together. Retrying
 // an answer after a restart must never replay the journal mutation.
 func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockOwner(ctx, tx, b.owner); err != nil {
-			return err
-		}
-		s, err := b.state(ctx, tx)
-		if err != nil || s.ack == "" || time.Now().Before(s.retryAt) {
-			return err
-		}
-		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
-			return err
-		}
-		if time.Now().Before(s.ackUntil) && s.Status == "paired" {
-			var ok bool
-			if err := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": s.ack}, &ok); err != nil {
-				s.failure(err)
-				return b.persist(ctx, tx, s)
+	return b.withDelivery(ctx, pool, func(_ pgx.Tx) error {
+		var ack string
+		err := b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+			if s.ack == "" || time.Now().Before(s.retryAt) {
+				return nil
 			}
+			if time.Now().Before(s.ackUntil) && s.Status == "paired" {
+				ack = s.ack
+				return nil
+			}
+			s.ack = ""
+			return b.persist(ctx, tx, s)
+		})
+		if err != nil || ack == "" {
+			return err
 		}
-		s.ack = ""
-		return b.persist(ctx, tx, s)
+		var ok bool
+		delivery := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": ack}, &ok)
+		return b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+			if s.ack != ack {
+				return nil
+			}
+			if delivery != nil {
+				s.failure(delivery)
+			} else {
+				s.ack = ""
+			}
+			return b.persist(ctx, tx, s)
+		})
 	})
 }
 

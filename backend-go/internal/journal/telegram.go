@@ -18,6 +18,7 @@ const promptLifetime = 5 * time.Minute
 
 type telegramState struct {
 	Status            string `json:"status"`
+	bound             bool
 	prompt            string
 	messageID         int64
 	expires           time.Time
@@ -45,9 +46,9 @@ type querier interface {
 
 func (b *Telegram) state(ctx context.Context, q querier) (telegramState, error) {
 	var s telegramState
-	err := q.QueryRow(ctx, `SELECT status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at
+	err := q.QueryRow(ctx, `SELECT status,binding=$2,prompt,message_id,expires_at,rated,next_update,retry_at,next_send,pending_ack,ack_until,last_update_at
  FROM journal_telegram WHERE owner_id=$1 AND (binding=$2 OR (status='disconnected' AND length(binding)=0))`, b.owner, b.binding[:]).Scan(
-		&s.Status, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil, &s.lastUpdate)
+		&s.Status, &s.bound, &s.prompt, &s.messageID, &s.expires, &s.rated, &s.offset, &s.retryAt, &s.nextSend, &s.ack, &s.ackUntil, &s.lastUpdate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return telegramState{Status: "disconnected"}, nil
 	}
@@ -129,88 +130,160 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *telegramState) failure(err error) {
-	var limit *rateLimitError
-	switch {
-	case errors.Is(err, errConsumer):
+	if errors.Is(err, errConsumer) {
 		s.Status = "conflict"
 		s.prompt = ""
-	case errors.As(err, &limit):
-		s.retryAt = time.Now().Add(limit.after)
-	default:
-		s.retryAt = time.Now().Add(5 * time.Second)
+		return
+	}
+	delay := 5 * time.Second
+	if limit, ok := errors.AsType[*rateLimitError](err); ok {
+		delay = limit.after
+	}
+	// A send and an existing long poll can fail concurrently.
+	if until := time.Now().Add(delay); until.After(s.retryAt) {
+		s.retryAt = until
 	}
 }
 
-func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string) (telegramState, error) {
-	var s telegramState
-	var delivery error
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockOwner(ctx, tx, b.owner); err != nil {
+// Serialize outbound requests across replicas without holding account rows
+// during network I/O. Disconnect and revocation never take this lock.
+func (b *Telegram) withDelivery(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock('journal_telegram'::regclass::int,$1)", b.owner).Scan(&locked); err != nil {
 			return err
 		}
-		if action == "disconnect" {
-			s.Status = "disconnected"
-			return disconnectTelegram(ctx, tx, b.owner)
+		if !locked {
+			return &rateLimitError{}
+		}
+		return fn(tx)
+	})
+}
+
+func (b *Telegram) authorized(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx, telegramState) error) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockOwner(ctx, tx, b.owner); err != nil {
+			return err
 		}
 		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
 			return err
 		}
-		current, err := b.state(ctx, tx)
+		s, err := b.state(ctx, tx)
 		if err != nil {
 			return err
 		}
-		s = current
-		pair := action == "pair"
-		if (pair && s.Status != "disconnected") || (!pair && s.Status != "paired") {
-			return ErrConflict
-		}
-		if time.Now().Before(s.nextSend) || time.Now().Before(s.retryAt) {
-			return &rateLimitError{}
-		}
-		probe := !s.active(time.Now())
-		if probe {
-			if err := b.consumerLock(ctx, tx); err != nil {
-				if errors.Is(err, ErrConflict) {
-					return &rateLimitError{}
-				}
-				return err
-			}
-		}
-		delivery = b.issue(ctx, &s, pair, probe)
-		if delivery != nil {
-			s.failure(delivery)
-		}
-		return b.persist(ctx, tx, s)
+		return fn(tx, s)
 	})
-	if err != nil {
-		return telegramState{}, err
-	}
-	return s, delivery
 }
 
-func (b *Telegram) issue(ctx context.Context, s *telegramState, pair, probe bool) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := b.verify(ctx); err != nil {
-		return err
+func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string) (telegramState, error) {
+	if action == "disconnect" {
+		return telegramState{Status: "disconnected"}, pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if err := lockOwner(ctx, tx, b.owner); err != nil {
+				return err
+			}
+			return disconnectTelegram(ctx, tx, b.owner)
+		})
 	}
-	if probe {
-		if _, err := b.updates(ctx, s.offset, 0); err != nil {
+
+	pair := action == "pair"
+	var s telegramState
+	err := b.withDelivery(ctx, pool, func(lock pgx.Tx) error {
+		var probe bool
+		err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
+			s = current
+			if (pair && s.Status != "disconnected") || (!pair && (action != "menu" || s.Status != "paired")) {
+				return ErrConflict
+			}
+			if time.Now().Before(s.nextSend) || time.Now().Before(s.retryAt) {
+				return &rateLimitError{}
+			}
+			probe = !s.active(time.Now())
+			if probe {
+				if err := b.consumerLock(ctx, lock); err != nil {
+					if errors.Is(err, ErrConflict) {
+						return &rateLimitError{}
+					}
+					return err
+				}
+			}
+			// Even a first pairing needs a binding that disconnect can invalidate.
+			if pair {
+				return b.persist(ctx, tx, s)
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
+		return b.issue(ctx, pool, &s, pair, probe)
+	})
+	return s, err
+}
+
+func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramState, pair, probe bool) error {
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	steps := []func(context.Context) error{b.checkWebhook, b.checkChat}
+	if probe {
+		steps = append(steps, func(ctx context.Context) error {
+			_, err := b.updates(ctx, s.offset, 0)
+			return err
+		})
 	}
 	nonce := rand.Text()
-	id, err := b.send(ctx, pair, nonce)
+	var id int64
+	steps = append(steps, func(ctx context.Context) error {
+		var err error
+		id, err = b.send(ctx, pair, nonce)
+		return err
+	})
+
+	// A poll can commit while a menu is being sent. Always use its latest
+	// cursor, rating, acknowledgment and backoff rather than the old snapshot.
+	var delivery error
+	for i, step := range steps {
+		err := b.authorized(requestCtx, pool, func(tx pgx.Tx, current telegramState) error {
+			if !current.bound || current.Status != s.Status {
+				return ErrConflict
+			}
+			if time.Now().Before(current.retryAt) {
+				return &rateLimitError{}
+			}
+			if i == len(steps)-1 {
+				current.nextSend = time.Now().Add(10 * time.Second)
+				return b.persist(requestCtx, tx, current)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if delivery = step(requestCtx); delivery != nil {
+			break
+		}
+	}
+	err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
+		if !current.bound || current.Status != s.Status {
+			return ErrConflict
+		}
+		if delivery != nil {
+			current.failure(delivery)
+		} else {
+			if pair {
+				current.Status = "pending"
+			}
+			current.messageID = id
+			current.prompt = nonce
+			current.rated = false
+			current.expires = time.Now().Add(promptLifetime)
+			current.nextSend = time.Now().Add(10 * time.Second)
+		}
+		*s = current
+		return b.persist(ctx, tx, current)
+	})
 	if err != nil {
 		return err
 	}
-	if pair {
-		s.Status = "pending"
-	}
-	s.messageID = id
-	s.prompt = nonce
-	s.rated = false
-	s.expires = time.Now().Add(promptLifetime)
-	s.nextSend = time.Now().Add(10 * time.Second)
-	return nil
+	return delivery
 }
