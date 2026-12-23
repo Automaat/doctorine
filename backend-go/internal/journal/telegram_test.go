@@ -395,7 +395,7 @@ func TestTelegramTransport(t *testing.T) {
 	}{
 		{"hook", b.checkWebhook},
 		{"group", b.checkChat},
-		{"consumer", func(ctx context.Context) error { _, err := b.updates(ctx, 0, 0); return err }},
+		{"consumer", func(ctx context.Context) error { _, err := b.updates(ctx, 0, 0, 1); return err }},
 		{"getChat", b.checkChat},
 		{"sendMessage", func(ctx context.Context) error { _, err := b.send(ctx, true, "prompt"); return err }},
 	} {
@@ -419,13 +419,133 @@ func TestTelegramTransport(t *testing.T) {
 }
 
 func TestTelegramConcurrentBackoff(t *testing.T) {
-	var s telegramState
-	s.failure(&rateLimitError{after: time.Minute})
+	s := telegramState{retryAt: time.Now().Add(time.Minute)}
 	retry := s.retryAt
 	s.failure(errTransport)
-	s.failure(&rateLimitError{after: time.Second})
 	if !s.retryAt.Equal(retry) {
 		t.Fatal("concurrent failure shortened provider backoff")
+	}
+}
+
+func TestTelegramLateRateLimit(t *testing.T) {
+	for _, step := range []string{"getChat", "sendMessage", "answerCallbackQuery", "getUpdates"} {
+		t.Run(step, func(t *testing.T) {
+			ctx := t.Context()
+			pool := telegramDB(t)
+			f, replica := &fakeTelegram{t: t}, &fakeTelegram{t: t}
+			b, other := fakeBot(t, f), fakeBot(t, replica)
+			c := Consent{Scope: Scope{"telegram", "journal"}, Granted: true, Revision: 1}
+			if err := change(ctx, pool, 1, c); err != nil {
+				t.Fatal(err)
+			}
+			poll := step == "answerCallbackQuery" || step == "getUpdates"
+			if poll {
+				if _, err := b.action(ctx, pool, "pair"); err != nil {
+					t.Fatal(err)
+				}
+				f.queue = append(f.queue, f.callback(1, f.buttons[0][0].Data))
+			}
+			f.fail = step
+			var released time.Time
+			f.onCall = func(method string) {
+				if method != step {
+					return
+				}
+				if step == "sendMessage" {
+					c.Granted = false
+					c.Revision++
+					if err := change(ctx, pool, 1, c); err != nil {
+						t.Fatal(err)
+					}
+				} else if _, err := other.action(ctx, pool, "disconnect"); err != nil {
+					t.Fatal(err)
+				}
+				released = time.Now()
+			}
+			if poll {
+				if err := b.poll(ctx, pool); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := b.action(ctx, pool, "pair"); err == nil {
+				t.Fatal("late 429 reported success")
+			}
+			if !c.Granted {
+				c.Granted = true
+				c.Revision++
+				if err := change(ctx, pool, 1, c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if released.IsZero() {
+				t.Fatal("missing provider response")
+			}
+			var limited *rateLimitError
+			if _, err := other.action(ctx, pool, "pair"); !errors.As(err, &limited) || replica.calls != 0 {
+				t.Fatal("replica issued early requests", replica.calls, err)
+			}
+			var clean bool
+			if err := pool.QueryRow(ctx, `SELECT status='disconnected' AND length(binding)=0 AND prompt=''
+ AND next_update=0 AND message_id=0 AND pending_ack='' AND retry_at >= $1 AND NOT EXISTS(SELECT FROM journal_entries)
+ FROM journal_telegram WHERE owner_id=1`, released.Add(33*time.Second)).Scan(&clean); err != nil || !clean {
+				t.Fatal("lost 33s backoff or restored disconnected state", err)
+			}
+		})
+	}
+}
+
+func TestTelegramResponseLimit(t *testing.T) {
+	ctx := t.Context()
+	pool := telegramDB(t)
+	f := &fakeTelegram{t: t}
+	b := fakeBot(t, f)
+	if err := change(ctx, pool, 1, Consent{Scope: Scope{"telegram", "journal"}, Granted: true, Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	message := func(id, size int) string {
+		return fmt.Sprintf(`{"update_id":%d,"message":{"text":"discard-me","padding":"%s"}}`, id, strings.Repeat("x", size))
+	}
+	appendBatch := func(first int) {
+		for i := range 20 {
+			f.queue = append(f.queue, message(first+i, 57000))
+		}
+	}
+	poll := func(offset int64) telegramState {
+		t.Helper()
+		if err := fakeBot(t, f).poll(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		s, err := b.state(ctx, pool)
+		if err != nil || s.offset != offset {
+			t.Fatalf("got offset %d, want %d: %v", s.offset, offset, err)
+		}
+		return s
+	}
+	appendBatch(1)
+	if _, err := b.action(ctx, pool, "pair"); err != nil {
+		t.Fatal(err)
+	}
+	f.queue = append(f.queue, f.callback(21, f.buttons[0][0].Data))
+	poll(11)
+	if s := poll(22); s.Status != "paired" || f.acks != 1 {
+		t.Fatal("pairing lost behind oversized batch")
+	}
+	if _, err := b.action(ctx, pool, "menu"); err != nil {
+		t.Fatal(err)
+	}
+	appendBatch(22)
+	rating := f.buttons[0][3].Data
+	f.queue = append(f.queue, f.callback(42, rating), f.callback(43, rating))
+	poll(32)
+	poll(43)
+	poll(44)
+	f.queue = append(f.queue, message(44, 1<<20), f.callback(45, f.buttons[1][0].Data))
+	if s := poll(44); !s.rated || !s.retryAt.After(time.Now()) || f.lastOffset != 44 || f.acks != 2 {
+		t.Fatal("acknowledged an unseen update or dropped rating")
+	}
+	var ok bool
+	if err := pool.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(owner_id=1 AND source='telegram'
+ AND revision=1 AND payload->'scores'->>'energy'='4') FROM journal_entries`).Scan(&ok); err != nil || !ok {
+		t.Fatal("rating lost or duplicated", err)
 	}
 }
 
@@ -745,7 +865,7 @@ func TestTelegramQuietWeek(t *testing.T) {
 	if f.lastOffset != 1235 || len(f.queue) != 0 {
 		t.Fatal("rating was not permanently confirmed")
 	}
-	if updates, err := b.updates(ctx, 0, 0); err != nil || len(updates) != 0 {
+	if updates, err := b.updates(ctx, 0, 0, 1); err != nil || len(updates) != 0 {
 		t.Fatal("confirmed update resurfaced", err)
 	}
 	f.queue = append(f.queue, f.callback(1235, rating), f.callback(1236, staleUndo))

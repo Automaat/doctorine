@@ -20,30 +20,36 @@
 	};
 	type Status = keyof typeof descriptions;
 	let status = $state<Status>();
-	let working = $state(false);
+	type Action = 'pair' | 'menu' | 'disconnect';
+	let pending = $state<Action | 'refresh'>();
+	let sending = $derived(pending === 'pair' || pending === 'menu');
+	let generation = 0;
 	let notice = $state('');
 	let error = $state('');
 	onMount(() => {
 		void update();
 	});
-	async function update(action?: 'pair' | 'menu' | 'disconnect') {
-		working = true;
+	async function update(action?: Action) {
+		const request = ++generation;
+		pending = action ?? 'refresh';
 		notice = '';
 		error = '';
 		try {
 			const result = action
 				? await api.post<{ status: Status }>(path, { account_id: account, action })
 				: await api.get<{ status: Status }>(path);
+			if (request !== generation) return;
 			status = result.status;
 			if (action === 'menu')
 				notice = 'Menu sent. Tap Cofnij ocenę in the same menu to undo within five minutes.';
 		} catch (e) {
+			if (request !== generation) return;
 			error =
 				e instanceof ApiError && e.status === 429
 					? 'Please wait before retrying.'
 					: 'Telegram action unconfirmed. Refresh to check the connection.';
 		} finally {
-			working = false;
+			if (request === generation) pending = undefined;
 		}
 	}
 </script>
@@ -58,23 +64,23 @@
 		</p>
 		<div class="flex flex-wrap gap-2">
 			{#if status === 'disconnected'}
-				<Button disabled={disabled || working} onclick={() => update('pair')}
+				<Button disabled={disabled || !!pending} onclick={() => update('pair')}
 					>Send pairing button</Button
 				>
 			{:else if status === 'paired'}
-				<Button disabled={disabled || working} onclick={() => update('menu')}
+				<Button disabled={disabled || !!pending} onclick={() => update('menu')}
 					>Send energy menu</Button
 				>
 			{/if}
 			<Button
-				disabled={disabled || working}
+				disabled={disabled || !!pending}
 				onclick={async () => {
 					await update();
 					await refresh();
 				}}>Refresh connection and entries</Button
 			>
-			{#if status && status !== 'disconnected'}
-				<Button disabled={disabled || working} onclick={() => update('disconnect')}
+			{#if sending || (status && status !== 'disconnected')}
+				<Button disabled={!sending && (disabled || !!pending)} onclick={() => update('disconnect')}
 					>Disconnect Telegram</Button
 				>
 			{/if}

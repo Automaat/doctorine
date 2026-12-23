@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 	"math"
 	"regexp"
 	"strings"
@@ -54,16 +55,13 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 		if err := b.consumerLock(ctx, tx); err != nil {
 			return err
 		}
-		before, err := b.state(ctx, tx)
-		if err != nil || before.ack != "" || !before.active(time.Now()) || time.Now().Before(before.retryAt) {
-			return err
+		updates, transportErr := b.batch(ctx, tx, before)
+		if limit, ok := errors.AsType[*rateLimitError](transportErr); ok {
+			return b.backoff(ctx, pool, limit)
 		}
-		var granted bool
-		if err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
-    WHERE owner_id=$1 AND source='telegram' AND purpose='journal'`, b.owner).Scan(&granted); err != nil || !granted {
-			return err
+		if transportErr != nil && !errors.Is(transportErr, errTransport) && !errors.Is(transportErr, errConsumer) {
+			return transportErr
 		}
-		updates, transportErr := b.updates(ctx, before.offset, 10)
 		if transportErr == nil && len(updates) == 0 {
 			return nil
 		}
@@ -110,6 +108,27 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 	return b.acknowledge(ctx, pool)
 }
 
+// Retry a smaller batch at the same offset. A single oversized update must
+// remain unconfirmed because its identity and contents are unknown.
+func (b *Telegram) batch(ctx context.Context, tx pgx.Tx, before telegramState) ([]telegramUpdate, error) {
+	for size := 20; ; size /= 2 {
+		s, err := b.state(ctx, tx)
+		if err != nil || s.prompt != before.prompt || s.offset != before.offset || s.ack != "" ||
+			!s.active(time.Now()) || time.Now().Before(s.retryAt) {
+			return nil, err
+		}
+		var granted bool
+		if err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
+    WHERE owner_id=$1 AND source='telegram' AND purpose='journal'`, b.owner).Scan(&granted); err != nil || !granted {
+			return nil, err
+		}
+		updates, err := b.updates(ctx, before.offset, 10, size)
+		if size == 1 || !errors.Is(err, errOversized) {
+			return updates, err
+		}
+	}
+}
+
 // Answer only after the journal revision and cursor commit together. Retrying
 // an answer after a restart must never replay the journal mutation.
 func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
@@ -131,6 +150,9 @@ func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		var ok bool
 		delivery := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": ack}, &ok)
+		if limit, ok := errors.AsType[*rateLimitError](delivery); ok {
+			return b.backoff(ctx, pool, limit)
+		}
 		return b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
 			if s.ack != ack {
 				return nil

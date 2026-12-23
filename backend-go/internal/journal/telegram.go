@@ -135,14 +135,25 @@ func (s *telegramState) failure(err error) {
 		s.prompt = ""
 		return
 	}
-	delay := 5 * time.Second
-	if limit, ok := errors.AsType[*rateLimitError](err); ok {
-		delay = limit.after
-	}
 	// A send and an existing long poll can fail concurrently.
-	if until := time.Now().Add(delay); until.After(s.retryAt) {
+	if until := time.Now().Add(5 * time.Second); until.After(s.retryAt) {
 		s.retryAt = until
 	}
+}
+
+// A provider cooldown outlives consent. Never recreate the row or touch
+// the binding, cursor or journal when a late 429 arrives.
+func (b *Telegram) backoff(ctx context.Context, pool *pgxpool.Pool, limit *rateLimitError) error {
+	until := time.Now().Add(limit.after)
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockOwner(ctx, tx, b.owner); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE journal_telegram SET retry_at=$3 WHERE owner_id=$1
+ AND (binding=$2 OR (status='disconnected' AND length(binding)=0)) AND retry_at<$3`,
+			b.owner, b.binding[:], until)
+		return err
+	})
 }
 
 // Serialize outbound requests across replicas without holding account rows
@@ -227,7 +238,7 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 	steps := []func(context.Context) error{b.checkWebhook, b.checkChat}
 	if probe {
 		steps = append(steps, func(ctx context.Context) error {
-			_, err := b.updates(ctx, s.offset, 0)
+			_, err := b.updates(ctx, s.offset, 0, 1)
 			return err
 		})
 	}
@@ -262,6 +273,12 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 		if delivery = step(requestCtx); delivery != nil {
 			break
 		}
+	}
+	if limit, ok := errors.AsType[*rateLimitError](delivery); ok {
+		if err := b.backoff(ctx, pool, limit); err != nil {
+			return err
+		}
+		return delivery
 	}
 	err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
 		if !current.bound || current.Status != s.Status {

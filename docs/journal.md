@@ -84,12 +84,13 @@ webhook. Wait at least ten seconds between menus and observe provider backoff.
 After a timeout refresh before retrying. An unconfirmed send can leave an
 inert button in chat. Check the journal for the committed result.
 
-Disconnect and consent withdrawal take effect locally while a delivery is
-still waiting for Telegram. A request already handed to the transport can
-finish and a message can still appear. Its buttons are inert. Doctorine
-discards the late response, including any new retry instructions, and starts
-no further requests for that connection. A new pairing must wait for the
-old delivery to finish and for any recorded cooldown to expire.
+**Disconnect Telegram** stays available while a pairing or menu request
+is waiting for Telegram. Disconnect and consent withdrawal take effect
+locally. An in-flight message can still appear, but its buttons are inert.
+A late response cannot restore the link, change the screen or write a
+journal entry. Only the provider cooldown can increase after a late HTTP 429. All instances honor that deadline, including after a new consent grant.
+Wait for the old delivery to finish and the cooldown to expire before pairing
+again.
 
 ## Session API
 
@@ -220,8 +221,12 @@ the first accepted action. The journal revision, cursor and pending
 acknowledgment commit together. The next offset leaves the rest of the
 batch available after an acknowledgment retry or restart. The five-minute
 deadline still applies during backlogs, provider backoff and outages.
-Responses are limited to 1 MiB. A larger response fails without advancing
-the cursor.
+The pairing probe requests one update. If a poll exceeds 1 MiB, Doctorine
+halves the batch size at the same offset and checks consent again. If a
+single update exceeds the cap, Doctorine cannot safely identify or confirm
+it. Polling backs off without advancing the cursor. Later updates remain
+blocked until the provider removes the oversized update, so a prompt can
+expire before its response is reached.
 
 In a local run with PostgreSQL 18.7 (Debian), Go's race detector and a fake
 transport, a pairing callback behind 321 stale updates succeeded in 17 polls
