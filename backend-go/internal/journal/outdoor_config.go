@@ -56,8 +56,16 @@ type area struct {
 }
 
 type Outdoors struct {
+	Clock  func() time.Time
 	areas  []area
 	client *http.Client
+}
+
+func (o Outdoors) now() time.Time {
+	if o.Clock != nil {
+		return o.Clock()
+	}
+	return time.Now()
 }
 
 // LoadOutdoors accepts only operator-defined cells. Browser selections expire on restart.
@@ -114,6 +122,10 @@ func (o Outdoors) Reconcile(ctx context.Context, pool *pgxpool.Pool) error {
 		ids := make([]string, 0, len(o.areas))
 		for _, a := range o.areas {
 			ids = append(ids, a.id)
+			if _, err := tx.Exec(ctx, `UPDATE outdoor_days SET retired=true
+ WHERE area_code=$1 AND NOT retired AND EXISTS(SELECT FROM outdoor_catalog WHERE area_id=$1 AND signature<>$2)`, a.id, a.signature); err != nil {
+				return err
+			}
 			_, err := tx.Exec(ctx, `UPDATE outdoor_settings SET area_id=NULL,revision=revision+1
  WHERE area_id=$1 AND EXISTS(SELECT FROM outdoor_catalog WHERE area_id=$1 AND signature<>$2)`, a.id, a.signature)
 			if err != nil {
@@ -123,6 +135,10 @@ func (o Outdoors) Reconcile(ctx context.Context, pool *pgxpool.Pool) error {
  ON CONFLICT(area_id) DO UPDATE SET signature=EXCLUDED.signature`, a.id, a.signature); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE outdoor_days SET retired=true
+ WHERE area_code IS NOT NULL AND NOT retired AND area_code<>ALL($1)`, ids); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE outdoor_settings SET area_id=NULL,revision=revision+1
  WHERE area_id IS NOT NULL AND area_id<>ALL($1)`, ids); err != nil {

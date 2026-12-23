@@ -16,6 +16,9 @@
 	type State = {
 		purpose: string;
 		area: string;
+		area_code: string;
+		retired: boolean;
+		no_coverage: boolean;
 		settings_revision: number;
 		day_revision: number;
 		withdrawn: boolean;
@@ -86,7 +89,9 @@
 			});
 			notice =
 				action === 'refresh'
-					? 'Daily summary updated.'
+					? snapshot.states.find((row) => row.purpose === s.purpose)?.no_coverage
+						? 'No new readings available.'
+						: 'Daily summary updated.'
 					: action === 'withdraw'
 						? 'Summary removed. Daily refresh is off.'
 						: action === 'start'
@@ -159,11 +164,21 @@
 								</div>
 							{/if}
 						{/if}
-						{#if s.attempted_at && s.attempted_at !== s.fetched_at && !s.withdrawn}<p>
+						{#if s.no_coverage}
+							<p>
+								Last refresh returned no readings. {s.summary
+									? 'Showing the previous summary.'
+									: 'Retry after six hours.'}
+							</p>
+						{:else if s.attempted_at && s.attempted_at !== s.fetched_at && !s.withdrawn}<p>
 								Last refresh failed. Retry after six hours.
 							</p>{/if}
 						{#if s.summary}
-							<p class="text-sm text-secondary">{s.summary.day} · Retrieved {s.fetched_at}</p>
+							<p class="text-sm text-secondary">
+								{s.summary.day} · Recorded area {s.area_code}{s.retired
+									? ' (previous definition)'
+									: ''} · Retrieved {s.fetched_at}
+							</p>
 							<dl class="space-y-2">
 								{#each s.summary.readings as m}
 									<div class="flex flex-wrap justify-between gap-1 text-sm">
@@ -184,7 +199,11 @@
 							<Button disabled={busy} onclick={() => update(s, 'withdraw')}>Withdraw summary</Button
 							>
 						{:else}<p class="text-sm text-secondary">
-								{s.withdrawn ? 'Summary withdrawn.' : 'No summary for this day.'}
+								{s.withdrawn
+									? 'Summary withdrawn.'
+									: s.no_coverage
+										? 'Unavailable for this day.'
+										: 'No summary for this day.'}
 							</p>{/if}
 					</div>
 				{/each}

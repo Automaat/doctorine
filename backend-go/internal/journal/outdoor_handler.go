@@ -40,7 +40,7 @@ func (a area) allowed(day string, now time.Time) bool {
 
 func (o Outdoors) read(ctx context.Context, pool *pgxpool.Pool, owner int, day string) (outdoorDay, error) {
 	response := outdoorDay{Areas: make([]choice, 0, len(o.areas))}
-	now := time.Now()
+	now := o.now()
 	for _, a := range o.areas {
 		first, last := a.dates(now)
 		_, _, supported := bounds(day, a.zone)

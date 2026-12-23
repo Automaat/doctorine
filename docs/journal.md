@@ -333,7 +333,9 @@ content to select an area.
 3. Optionally select **Enable daily refresh** for each purpose. This saves
    only the area code as a location reference. On API startup and hourly, the
    worker checks yesterday in the selected zone. It skips saved and withdrawn
-   summaries. Older gaps require manual refresh.
+   summaries, including observations saved under a different area. Changing
+   the schedule never relabels past observations. To correct a saved day,
+   select the intended area and use manual refresh. Older gaps require manual refresh.
 4. **Disconnect daily refresh** stops future checks for that purpose. Revoke
    its consent to stop manual collection too. **Withdraw summary** clears that
    day's values and stops the schedule. Previously saved days stay readable
@@ -362,7 +364,9 @@ private and tell users the meaning of the codes separately.
 Restart the API to apply changes. Startup compares catalog fingerprints
 before accepting traffic. Removed or changed definitions, including a change
 of timezone, disconnect their subscriptions. Restoring a code later requires
-a new opt-in. The server keeps coordinates in configuration only. Treat the
+a new opt-in. Prior observations keep the original opaque `area_code` and
+are marked `retired` in the API and export. The journal labels these as a
+previous definition even after a code is reused. The server keeps coordinates in configuration only. Treat the
 global catalog fingerprints as private because the grid is coarse. They are
 excluded from API responses and exports. Browser selections expire on restart.
 
@@ -396,10 +400,15 @@ eligible for both manual and daily refresh.
 Manual and automatic work share one attempt per account, day and purpose
 per six hours, including failures and changes of area. Each attempt has a
 five-second HTTP timeout, no redirects and a 128 KiB response limit. A failed
-request preserves the previous result. Automatic retries end when the target
+request preserves the previous result. When every reading is unavailable,
+`no_coverage` is true. The attempt leaves any saved values, retrieval time,
+revision and recorded area unchanged. An initial empty response creates no
+observation and remains eligible for retry. A partial response with usable
+measurements, including zero, is a new observation. Automatic retries end when the target
 day is no longer yesterday. There is one saved summary per key, no raw hourly
 cache and no cross-account reuse. Only aggregated values, source date,
-retrieval and attempt times, revision and withdrawal state are retained for
+opaque area code, retirement and coverage flags, retrieval and attempt
+times, revision and withdrawal state are retained for
 the day. Summary correction replaces the earlier values.
 
 ### Outdoor session API
@@ -427,7 +436,8 @@ Use `weather` or `air`. Send the current settings revision on every action.
 `refresh` and `start` require the current grant revision and selection.
 `refresh` and `withdraw` check the current day revision. `stop` disconnects
 without requiring a grant. Success returns updated state. Reload on conflict.
-HTTP 422 means a nonexistent local date, 429 a cooldown and 502 an unavailable
+HTTP 409 also covers a busy purpose. HTTP 422 means a nonexistent local date,
+429 a cooldown and 502 an unavailable
 source. Account export includes `outdoor_settings.jsonl` and
 `outdoor_days.jsonl`. Account erasure deletes both and the grants.
 

@@ -52,6 +52,15 @@ type summary struct {
 	Readings []reading `json:"readings"`
 }
 
+func (s summary) hasValues() bool {
+	for _, r := range s.Readings {
+		if r.Value != nil {
+			return true
+		}
+	}
+	return false
+}
+
 type forecast struct {
 	Offset *int                       `json:"utc_offset_seconds"`
 	Units  map[string]string          `json:"hourly_units"`

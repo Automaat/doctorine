@@ -52,7 +52,7 @@ func (o Outdoors) RefreshDue(ctx context.Context, pool *pgxpool.Pool) error {
 		if a == nil {
 			continue
 		}
-		_, day := a.dates(time.Now())
+		_, day := a.dates(o.now())
 		req := outdoorRequest{Account: s.Owner, Purpose: s.Purpose, Day: day, Selection: a.token, Settings: s.Revision, Action: "refresh"}
 		err = o.apply(ctx, pool, req, true)
 		if err != nil && !errors.Is(err, errCooldown) && !errors.Is(err, ErrConflict) && !errors.Is(err, errBoundary) && !errors.Is(err, ErrDenied) {

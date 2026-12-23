@@ -17,11 +17,15 @@ CREATE TABLE outdoor_days (
     local_day date NOT NULL,
     revision integer NOT NULL DEFAULT 0,
     attempted_at timestamptz NOT NULL,
+    no_coverage boolean NOT NULL DEFAULT false,
     fetched_at timestamptz,
+    area_code text,
+    retired boolean NOT NULL DEFAULT false,
     payload jsonb,
     withdrawn boolean NOT NULL DEFAULT false,
     PRIMARY KEY (owner_id, purpose, local_day),
-    CHECK ((payload IS NULL) = (fetched_at IS NULL))
+    CHECK ((payload IS NULL) = (fetched_at IS NULL)),
+    CHECK ((payload IS NULL) = (area_code IS NULL))
 );
 
 ---- create above / drop below ----
