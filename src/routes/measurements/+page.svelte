@@ -4,13 +4,14 @@
 	import { getLocalTimeZone, today } from '@internationalized/date';
 	import { Button, PageHeader, Section } from '@smykla-skalski/sui';
 	import { source } from '../weekly/review';
-	import { composition, history, monthError, series, stamp, valueText } from './history';
+	import { composition, history, monthError, series, stamp, training, valueText } from './history';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 	const range = $derived(data.range);
 	const metric = $derived(data.selected[0]);
 	const days = $derived(history(range.days, data.selected, data.rows ?? []));
+	const fields = $derived(metric === 'session' ? training : composition);
 	const covered = $derived(days.filter((day) => day.entries.length).length);
 	// Reset both drafts on a filter change, but keep edits made during a refresh.
 	const loadedMonth = $derived(range.month);
@@ -117,6 +118,12 @@
 					</p>
 				{:else if metric.startsWith('sleep')}
 					<p class="mt-1 text-secondary">Listed by local wake date.</p>
+				{:else if metric === 'session'}
+					<p class="mt-1 text-secondary">
+						Garmin workout type requires clock consent. Moving time, elapsed time and training
+						effects (0–5) require extended consent. Recovery time and training readiness are
+						unsupported.
+					</p>
 				{/if}
 				<ol class="mt-4 space-y-2 tabular-nums">
 					{#each days as { day, entries }}
@@ -133,11 +140,16 @@
 											<span>{source(row)} · {row.quality}</span>
 										</div>
 										<p class="text-secondary">{stamp(row)}</p>
+										{#if metric === 'session' && row.source_id === 'garmin-personal'}
+											<p>
+												Workout type · {row.activity_category?.replaceAll('_', ' ') ?? 'Missing'}
+											</p>
+										{/if}
 										{#if parts}
 											<dl class="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
 												{#each parts as part, index}
 													<div>
-														<dt class="text-secondary">{composition[index][3]}</dt>
+														<dt class="text-secondary">{fields[index][3]}</dt>
 														<dd>
 															{#if part}
 																{valueText(part)} · {part.quality === 'derived'

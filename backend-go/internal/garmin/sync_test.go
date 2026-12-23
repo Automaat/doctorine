@@ -45,7 +45,7 @@ func TestWeightBackfillAndRepair(t *testing.T) {
 	c.cfg.scopes = map[string]bool{"weight": true}
 	pool := database(t, c)
 	var preview bytes.Buffer
-	if err := c.preview(ctx, json.NewEncoder(&preview)); err != nil {
+	if err := c.preview(ctx, nil, json.NewEncoder(&preview)); err != nil {
 		t.Fatal(err)
 	}
 	var summary struct {

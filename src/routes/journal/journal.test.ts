@@ -362,9 +362,11 @@ it('requires opt-in and binds the change to the displayed account', async () => 
 		revision: 2
 	});
 });
-it('grants and revokes Garmin clocks independently of journal entries', async () => {
-	const scope = { source: 'garmin-personal', purpose: 'context' };
-	const label = 'Garmin · Sleep and activity clocks';
+it.each([
+	['context', 'Garmin · Sleep and activity clocks'],
+	['extended', 'Garmin · Stress, recovery and training']
+])('grants and revokes Garmin %s independently of journal entries', async (purpose, label) => {
+	const scope = { source: 'garmin-personal', purpose };
 	vi.mocked(api.get)
 		.mockResolvedValueOnce([{ ...scope, granted: false, revision: 0 }])
 		.mockResolvedValueOnce([])

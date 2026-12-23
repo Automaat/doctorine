@@ -208,9 +208,11 @@ a conflicting revision to overwrite a different edit.
 `GET /api/consents` returns an array of supported scopes. Each has `source`,
 `purpose`, `granted` and `revision`. Missing settings read as false at revision 0.
 The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
-`telegram/journal` and `garmin-personal/context`. The last controls
-[Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
-independently of metric imports. For `home-assistant`, grant `presence`,
+`telegram/journal`, `garmin-personal/context` for
+[Garmin clock evidence and workout categories](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
+and `garmin-personal/extended` for
+[stress, recovery and training](../backend-go/internal/garmin/README.md#optional-stress-recovery-and-training).
+The Garmin grants are independent. For `home-assistant`, grant `presence`,
 `temperature`, `humidity` and `light` separately. For `open_meteo`, grant `weather`
 and `air` separately. For `device`, grant each [daily aggregate family](device-sync.md#daily-totals)
 individually. Change one scope with `POST /api/consents`.

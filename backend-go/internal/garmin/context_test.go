@@ -147,7 +147,7 @@ func TestContextReplay(t *testing.T) {
 	checkHistoryRows(t, pool, 1, 1)
 	c.cfg.contextEnabled = true
 	var preview bytes.Buffer
-	if err := c.preview(ctx, json.NewEncoder(&preview)); err != nil || !strings.Contains(preview.String(), `"contexts":1`) || strings.Contains(preview.String(), "discard") {
+	if err := c.preview(ctx, nil, json.NewEncoder(&preview)); err != nil || !strings.Contains(preview.String(), `"contexts":1`) || strings.Contains(preview.String(), "discard") {
 		t.Fatal(preview.String(), err)
 	}
 	flags := "--scope watch --from " + day.Format(time.DateOnly) + " --to " + day.Format(time.DateOnly)

@@ -199,7 +199,7 @@ func TestPreviewAndMissingFields(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	var buf bytes.Buffer
-	if err := c.preview(t.Context(), json.NewEncoder(&buf)); err != nil {
+	if err := c.preview(t.Context(), nil, json.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range []string{
@@ -214,7 +214,7 @@ func TestPreviewAndMissingFields(t *testing.T) {
 		t.Fatal("sensitive preview")
 	}
 	c.cfg.name = "other"
-	if err := c.preview(t.Context(), json.NewEncoder(&buf)); !errors.Is(err, errProfile) {
+	if err := c.preview(t.Context(), nil, json.NewEncoder(&buf)); !errors.Is(err, errProfile) {
 		t.Fatal(err)
 	}
 }

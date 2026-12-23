@@ -130,3 +130,47 @@ it('keeps comparable watch definitions separate and never carries prior readings
 	expect(history([day], selected, rows)[0].entries).toEqual([{ row: hrv, parts: null }]);
 	expect(history([day], selected, [])[0].entries).toEqual([]);
 });
+
+it('keeps effort and missing durations scoped to each workout window', () => {
+	const selected = series.find(([key]) => key === 'session')!;
+	const first = {
+		...scale,
+		metric: 'session',
+		definition: 'training_duration',
+		unit: 'min',
+		ended_at: '2026-03-29T00:15:00Z',
+		value: 60
+	};
+	const next = { ...first, group_id: 'second', sample_id: 'second' };
+	const moving = { ...first, metric: 'training_moving', definition: 'moving_duration', value: 0 };
+	const effect = {
+		...next,
+		metric: 'training_aerobic_effect',
+		definition: 'garmin_training_effect',
+		unit: 'score',
+		value: 3.5
+	};
+	const rows = [
+		first,
+		next,
+		moving,
+		effect,
+		{ ...moving, group_id: 'second', profile: 'other' },
+		{ ...moving, group_id: 'second', ended_at: '2026-03-29T00:05:00Z' }
+	];
+	const entries = history([day], selected, rows)[0].entries;
+	expect(entries[0].parts).toEqual([moving, null, null, null]);
+	expect(entries[1].parts).toEqual([null, null, effect, null]);
+	const shorter = { ...first, value: 20 };
+	const staleMoving = { ...moving, value: 29 };
+	const staleElapsed = {
+		...moving,
+		metric: 'training_elapsed',
+		definition: 'elapsed_duration',
+		value: 19
+	};
+	expect(
+		history([day], selected, [shorter, staleMoving, staleElapsed])[0].entries[0].parts
+	).toEqual([null, null, null, null]);
+	expect(history([day], selected, [effect])[0].entries).toEqual([]);
+});

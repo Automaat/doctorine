@@ -24,6 +24,7 @@ var catalog = []Scope{
 	{"doctorine", "sensitive"},
 	{"telegram", "journal"},
 	{"garmin-personal", "context"},
+	{"garmin-personal", "extended"},
 	{"home-assistant", "presence"},
 	{"home-assistant", "temperature"},
 	{"home-assistant", "humidity"},

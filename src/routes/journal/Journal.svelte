@@ -42,6 +42,7 @@
 		'doctorine/sensitive': 'Doctorine · Sensitive ratings (libido)',
 		'telegram/journal': 'Telegram · Safe journal buttons only',
 		'garmin-personal/context': 'Garmin · Sleep and activity clocks',
+		'garmin-personal/extended': 'Garmin · Stress, recovery and training',
 		'home-assistant/presence': 'Home Assistant · Presence (home, away or unknown)',
 		'home-assistant/temperature': 'Home Assistant · Indoor temperature',
 		'home-assistant/humidity': 'Home Assistant · Relative humidity',
@@ -185,6 +186,12 @@
 						<p class="text-secondary">
 							Save local time offsets and workout categories when enabled on the worker. Revoking
 							keeps saved history and leaves metric sync running.
+						</p>
+					{:else if c.source === 'garmin-personal' && c.purpose === 'extended'}
+						<p class="text-secondary">
+							Save stress, Body Battery changes, workout durations and training effects when enabled
+							on the worker. Workout categories need separate clock consent. Revoking keeps past
+							readings and regular sync.
 						</p>
 					{/if}
 				</div>

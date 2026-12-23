@@ -140,7 +140,12 @@ func (s *Store) TimelineReadings(ctx context.Context, owner int, from, to time.T
 func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics []string) ([]Reading, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT source_id, profile, priority, sample_id, revision, metric, definition, unit, value,
-			observed_at, ended_at, timezone, quality, room_id, group_id, session_id, local_day
+			observed_at, ended_at, timezone, quality, room_id, group_id, session_id, local_day,
+			CASE WHEN m.metric='session' AND m.source_id='garmin-personal' THEN (
+				SELECT c.category FROM garmin_context c
+				WHERE (c.owner_id,c.source_id,c.profile,c.group_id)=(m.owner_id,m.source_id,m.profile,m.group_id)
+					AND c.kind='activity' AND c.day=m.local_day AND c.started_at=m.observed_at AND c.ended_at=m.ended_at
+			) END AS activity_category
 		FROM measurement_samples m JOIN measurement_sources USING (owner_id, source_id, profile)
 		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND m.quality <> 'retracted'
 			AND ($4::text[] IS NULL OR metric = ANY($4)) AND NOT EXISTS (
@@ -151,12 +156,12 @@ func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics
 		)
 		UNION ALL
 		SELECT 'manual', '', 0, id::text, 1, 'weight', 'body_mass', 'kg', weight_kg,
-			NULL::timestamptz AS observed_at, NULL::timestamptz AS ended_at, '', 'manual', '', '', '', measured_on
+			NULL::timestamptz AS observed_at, NULL::timestamptz AS ended_at, '', 'manual', '', '', '', measured_on, NULL
 		FROM weight_entries WHERE owner_id=$1 AND measured_on BETWEEN $2 AND $3
 			AND ($4 IS NULL OR 'weight' = ANY($4))
 		UNION ALL
 		SELECT 'manual', '', 0, 'bp:' || id || ':' || part.definition, 1, 'blood_pressure',
-			part.definition, part.unit, part.value, observed_at, NULL, timezone, 'manual', '', id::text, session_id, local_day
+			part.definition, part.unit, part.value, observed_at, NULL, timezone, 'manual', '', id::text, session_id, local_day, NULL
 		FROM blood_pressure_entries
 		CROSS JOIN LATERAL (VALUES
 			('systolic', 'mmHg', systolic), ('diastolic', 'mmHg', diastolic), ('pulse', 'bpm', pulse)
@@ -173,7 +178,7 @@ func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics
 		var day time.Time
 		err := row.Scan(&r.SourceID, &r.Profile, &r.Priority, &r.SampleID, &r.Revision,
 			&r.Metric, &r.Definition, &r.Unit, &r.Value, &r.ObservedAt, &r.EndedAt,
-			&r.Timezone, &r.Quality, &r.RoomID, &r.GroupID, &r.SessionID, &day)
+			&r.Timezone, &r.Quality, &r.RoomID, &r.GroupID, &r.SessionID, &day, &r.ActivityCategory)
 		r.Day = day.Format(time.DateOnly)
 		return r, err
 	})

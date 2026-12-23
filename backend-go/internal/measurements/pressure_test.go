@@ -57,7 +57,8 @@ func TestPressureRequiresCommonIdentity(t *testing.T) {
 	} {
 		pair := cuff("one", 123, 81)
 		source := Source{"monitor", "a", 1}
-		a, b := Reading{source, pair[0], "2026-03-01"}, Reading{source, pair[1], "2026-03-01"}
+		a := Reading{Source: source, Sample: pair[0], Day: "2026-03-01"}
+		b := Reading{Source: source, Sample: pair[1], Day: "2026-03-01"}
 		change(&b)
 		if h := pressureHistory([]Reading{a, b}, 1); len(h.Readings) != 0 || h.Summary.MeanSystolic != nil {
 			t.Errorf("%s: %+v", name, h)
@@ -74,7 +75,7 @@ func TestPressureSelectionAfterPairing(t *testing.T) {
 	var rows []Reading
 	add := func(src Source, parts []Sample) {
 		for _, part := range parts {
-			rows = append(rows, Reading{src, part, "2026-03-01"})
+			rows = append(rows, Reading{Source: src, Sample: part, Day: "2026-03-01"})
 		}
 	}
 	split := cuff("same", 168, 90)
