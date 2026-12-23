@@ -20,6 +20,10 @@ schedules, reminders, delivery or the other clients.
   it the catalog and plan remain visible with locked results. Journal-only
   questions work without any connector. Garmin data requires its context
   grant. Missing inputs never authorize collection.
+- With both Doctorine and Telegram journal grants, saved Telegram entries
+  contribute only their local day to `unknown` coverage. The report counts
+  each day once across sources and ignores Telegram scores and clocks.
+  Revoking the Telegram grant removes that contribution on the next read.
 - Select a private question separately and confirm a single read. Sensitive
   ratings also require the existing sensitive grant. Private dates and
   results stay out of query strings, notifications, Telegram, digests and
@@ -125,7 +129,9 @@ Season groups are month contrasts. They do not infer location.
    provenance separate. For loads and durations, a qualifying high event
    takes precedence over a low one. Never count taps as independent days.
 2. Reuse timeline source priority, overlapping sleep selection, device clock
-   alignment, local wake dates and confirmed travel periods. Use the first
+   alignment, local wake dates and confirmed travel periods. A trip can
+   return on a local date before its departure date. Include the overlapping
+   days even when the report ends on that return date. Use the first
    selected total sleep reading on each date. The baseline uses at least
    seven observed nights in the preceding 28 local days within the report,
    excluding conflicts, the current day and future dates. Offset changes

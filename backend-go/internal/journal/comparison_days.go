@@ -58,6 +58,11 @@ func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
 	var meal time.Time
 	seen := map[string]bool{}
 	for _, e := range entries {
+		if e.Source == "telegram" {
+			// Only the day is available for coverage, never a score or clock.
+			seen["unknown"] = true
+			continue
+		}
 		at, _ := time.Parse(time.RFC3339, e.ObservedAt)
 		_, seconds := at.Zone()
 		d.addOffset(at, seconds/60)

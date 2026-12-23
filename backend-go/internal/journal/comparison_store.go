@@ -51,14 +51,18 @@ func comparisonGrants(ctx context.Context, tx pgx.Tx, owner int) (map[Scope]bool
 	return grants, rows.Err()
 }
 
-func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, sensitive, garmin bool) error {
-	rows, err := tx.Query(ctx, `SELECT (CASE WHEN $4 THEN payload ELSE payload #- '{scores,libido}' END) - 'activity' - 'client_id' - 'timezone'
- FROM journal_entries j WHERE j.owner_id=$1 AND NOT withdrawn AND source IN ('doctorine','device')
- AND (local_day BETWEEN $2 AND $3 OR (payload->>'kind'='context' AND local_day<=$3 AND
+func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, sensitive bool, grants map[Scope]bool) error {
+	// Match timelineEntries for periods crossing the date line. Only periods can extend past to.
+	start, end := from.AddDate(0, 0, -3), to.AddDate(0, 0, 2)
+	rows, err := tx.Query(ctx, `SELECT CASE WHEN source='telegram' THEN jsonb_build_object('source',source,'day',local_day)
+ ELSE (CASE WHEN $4 THEN payload ELSE payload #- '{scores,libido}' END) - 'activity' - 'client_id' - 'timezone' END
+ FROM journal_entries j WHERE j.owner_id=$1 AND NOT withdrawn
+ AND (source IN ('doctorine','device') OR (source='telegram' AND $5))
+ AND (local_day BETWEEN $2 AND $3 OR (source<>'telegram' AND payload->>'kind'='context' AND local_day<=$6 AND
  (left(payload->>'ended_at',10)::date >= $2::date-7 OR (payload->>'context'='travel' AND NOT payload ? 'ended_at'))))
  AND NOT EXISTS (SELECT FROM journal_entries n WHERE n.owner_id=j.owner_id AND n.source=j.source
  AND n.client_id=j.client_id AND n.revision>j.revision)
- ORDER BY observed_at,source,client_id`, owner, from, to, sensitive)
+ ORDER BY observed_at,source,client_id`, owner, from, to, sensitive, grants[Scope{"telegram", "journal"}], end)
 	if err != nil {
 		return err
 	}
@@ -82,13 +86,12 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 		}
 	}
 	store := measurements.NewTxStore(tx)
-	start, end := from.AddDate(0, 0, -3), to.AddDate(0, 0, 2)
 	samples, err := store.TimelineReadings(ctx, owner, start, end)
 	if err != nil {
 		return err
 	}
 	var clocks []measurements.GarminContext
-	if garmin {
+	if grants[Scope{"garmin-personal", "context"}] {
 		clocks, err = store.ListGarminContext(ctx, owner, start, end)
 		if err != nil {
 			return err
@@ -273,7 +276,7 @@ func ReadComparisons(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequ
 	private := enabled && r.Private && (!sensitive || grants[Scope{"doctorine", "sensitive"}])
 	data := newComparisonData(from, to)
 	if enabled {
-		if err := data.readDays(ctx, tx, owner, from, to, private && sensitive, grants[Scope{"garmin-personal", "context"}]); err != nil {
+		if err := data.readDays(ctx, tx, owner, from, to, private && sensitive, grants); err != nil {
 			return ComparisonReport{}, err
 		}
 		if private && r.Question == "thyroid" {

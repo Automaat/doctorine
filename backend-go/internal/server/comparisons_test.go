@@ -84,3 +84,50 @@ func TestComparisonSnapshot(t *testing.T) {
 		t.Fatal("revoked")
 	}
 }
+
+func TestComparisonTelegramCoverage(t *testing.T) {
+	f := newSyncFixture(t)
+	f.consent(t)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"first","revision":1,"observed_at":"2026-02-01T10:00:00Z","kind":"check_in","scores":{"energy":4}}}`, 200)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
+ SELECT owner_id,'telegram',id,rev,d+time '09:00',d,withdrawn,
+ jsonb_build_object('source','telegram','day',d,'kind','check_in','observed_at',d||'T09:00:00+05:00','scores','{"energy":4}'::jsonb)
+ FROM (VALUES (1,'same',1,date '2026-02-01',false), (1,'new',1,'2026-02-02',false),
+ (1,'undo',1,'2026-02-03',false), (1,'undo',2,'2026-02-03',true), (2,'other',1,'2026-02-04',false))
+ AS entries(owner_id,id,rev,d,withdrawn)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		raw := f.call(t, "alice", "POST", "journal/comparisons", `{"account_id":1,"from":"2026-02-01","to":"2026-02-28","question":"all"}`, 200)
+		var report journal.ComparisonReport
+		if err := json.Unmarshal([]byte(raw), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Coverage["unknown"] != want || len(report.Coverage) != 1 || len(report.OffsetDays) != 0 {
+			t.Fatalf("want %d unknown days only, got %v, offsets %v", want, report.Coverage, report.OffsetDays)
+		}
+	}
+	check(1)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":1,"granted":true}`, 200)
+	check(2)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":2,"granted":false}`, 200)
+	check(1)
+}
+
+func TestComparisonTravelRangeEnd(t *testing.T) {
+	f := newSyncFixture(t)
+	f.consent(t)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"home","revision":1,"kind":"context","context":"home","observed_at":"2026-03-20T08:00:00+13:00","ended_at":"2026-04-01T08:00:00+13:00"}}`, 200)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"trip","revision":1,"kind":"context","context":"travel","confirmed":true,"observed_at":"2026-04-02T00:30:00+13:00","ended_at":"2026-04-01T08:00:00-10:00"}}`, 200)
+	raw := f.call(t, "alice", "POST", "journal/comparisons", `{"account_id":1,"from":"2026-03-20","to":"2026-04-01","question":"travel"}`, 200)
+	var report journal.ComparisonReport
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.ContextDays) != 1 || report.ContextDays[0] != "2026-04-01" ||
+		len(report.Questions) != 1 || report.Questions[0].ExposureDays != 1 || report.Questions[0].ReferenceDays != 12 {
+		t.Fatal(report.ContextDays, report.Questions)
+	}
+}
