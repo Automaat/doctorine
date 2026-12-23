@@ -86,6 +86,21 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	}
 	exec(`INSERT INTO supplements(owner_id,name,value_text,frequency,notes)
  VALUES(10,'Synthetic','one scoop','every other morning','keep note')`)
+	if err := m.MigrateTo(ctx, 22); err != nil {
+		t.Fatal(err)
+	}
+	exec("INSERT INTO users(id,username,password_hash,is_admin) VALUES(20,'second','synthetic',false)")
+	if err := m.MigrateTo(ctx, 23); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT (SELECT count(*)=2 FROM users)
+ AND NOT EXISTS (SELECT FROM source_consents) AND NOT EXISTS (SELECT FROM journal_entries)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("journal upgrade changed accounts or opted them in", err)
+	}
+	if err := m.MigrateTo(ctx, 22); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}

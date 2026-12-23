@@ -1,0 +1,257 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { Button, FormError, Textarea, Section } from '@smykla-skalski/sui';
+	import { api } from '$lib/apiClient';
+	import Editor from './Editor.svelte';
+	import { propose, localTime, minutes, kinds, scales, type Consent, type Entry } from './journal';
+	let { account }: { account: number } = $props();
+	let consents = $state<Consent[]>([]);
+	let events = $state<Entry[]>([]);
+	let day = $state('');
+	let history = $state(false);
+	let busy = $state(true);
+	let error = $state('');
+	let notice = $state('');
+	let text = $state('');
+	let draft = $state<Entry>();
+	const active = $derived(
+		consents.some((c) => c.source === 'doctorine' && c.purpose === 'journal' && c.granted)
+	);
+	const sensitive = $derived(
+		consents.some((c) => c.source === 'doctorine' && c.purpose === 'sensitive' && c.granted)
+	);
+	const labels: Record<string, string> = {
+		'doctorine/journal': 'Doctorine · Journal entries',
+		'doctorine/sensitive': 'Doctorine · Sensitive ratings (libido)',
+		'telegram/journal': 'Telegram · Safe journal buttons only'
+	};
+	function label(c: Consent) {
+		return labels[c.source + '/' + c.purpose] ?? c.source + ' · ' + c.purpose;
+	}
+	onMount(() => {
+		day = localTime(new Date()).slice(0, 10);
+		void refresh();
+	});
+	async function refresh() {
+		busy = true;
+		error = '';
+		events = [];
+		try {
+			consents = await api.get<Consent[]>('/api/consents');
+			events = await api.get<Entry[]>('/api/journal', {
+				query: { from: day, to: day, history: String(history) }
+			});
+		} catch {
+			error = 'Journal unavailable. Reload to try again.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function change(c: Consent) {
+		busy = true;
+		notice = '';
+		try {
+			await api.post('/api/consents', {
+				...c,
+				account_id: account,
+				granted: !c.granted,
+				revision: c.revision + 1
+			});
+			if (c.source === 'doctorine' && c.purpose === 'journal') text = '';
+			await refresh();
+		} catch {
+			await refresh();
+			error = 'Consent change unconfirmed. Check the current setting before retrying.';
+		}
+	}
+	function start(proposal: Partial<Entry> = {}) {
+		const now = localTime(new Date(day + 'T' + localTime(new Date()).slice(11, 19)));
+		draft = {
+			source: 'doctorine',
+			client_id: crypto.randomUUID(),
+			revision: 0,
+			kind: 'check_in',
+			observed_at: day + now.slice(10),
+			...proposal
+		};
+		error = '';
+		text = '';
+		notice = '';
+	}
+	function preview() {
+		const proposal = propose(text, day);
+		if (!proposal) {
+			error = 'Enter one supported event and one exact time, or use the manual form.';
+			return;
+		}
+		start(proposal);
+	}
+	async function close(saved?: Entry) {
+		draft = undefined;
+		if (!saved) return;
+		day = saved.day ?? day;
+		history = false;
+		notice = 'Entry saved.';
+		await refresh();
+	}
+	async function withdraw(e: Entry) {
+		if (!window.confirm('Withdraw this entry? Previous versions remain in history and export.'))
+			return;
+		busy = true;
+		notice = '';
+		try {
+			await api.post('/api/journal', {
+				account_id: account,
+				entry: {
+					source: e.source,
+					client_id: e.client_id,
+					revision: e.revision + 1,
+					withdrawn: true
+				}
+			});
+			notice = 'Entry withdrawn.';
+			await refresh();
+		} catch {
+			error = 'Withdrawal unconfirmed. Reload to check history.';
+			busy = false;
+		}
+	}
+</script>
+
+<Section title="Consent settings">
+	<div id="consent" class="space-y-3">
+		<p class="text-sm text-secondary">
+			Choose what to record. Revoking stops new entries and keeps history. Telegram needs separate
+			pairing. Only safe buttons and 1–5 ratings are allowed there.
+		</p>
+		{#each consents as c}
+			<div class="flex items-center justify-between gap-3">
+				<span class="text-sm">{label(c)} · {c.granted ? 'On' : 'Off'}</span>
+				<Button
+					disabled={busy || !!draft}
+					aria-label={(c.granted ? 'Revoke ' : 'Grant ') + label(c)}
+					onclick={() => change(c)}>{c.granted ? 'Revoke' : 'Grant'}</Button
+				>
+			</div>
+		{/each}
+	</div>
+</Section>
+
+<div class="flex flex-wrap items-end gap-3">
+	<label class="field-label"
+		>Journal day
+		<input
+			class="native-field"
+			type="date"
+			min="0001-01-01"
+			max="9999-12-31"
+			required
+			value={day}
+			disabled={busy || !!draft}
+			onkeydown={(e) => {
+				if (e.key === 'Enter') e.currentTarget.blur();
+			}}
+			onblur={(e) => {
+				if (e.currentTarget.validity.valid && e.currentTarget.value !== day) {
+					day = e.currentTarget.value;
+					notice = '';
+					void refresh();
+				} else {
+					e.currentTarget.value = day;
+				}
+			}}
+		/></label
+	>
+	{#if active && !draft}<Button disabled={busy} tone="signal" onclick={() => start()}
+			>Add entry</Button
+		>{/if}
+</div>
+{#if error}<FormError message={error} />{/if}
+{#if notice}<p role="status">{notice}</p>{/if}
+{#if draft}
+	<Editor {account} {sensitive} initial={draft} {close} />
+{:else if active}
+	<div class="space-y-2">
+		<label class="field-label"
+			>Describe one event in Polish
+			<Textarea
+				bind:value={text}
+				maxlength={240}
+				rows={2}
+				autocomplete="off"
+				spellcheck={false}
+				placeholder="Drzemka o 14:30 przez 20 minut"
+			/></label
+		>
+		<p class="text-sm text-secondary">
+			Try “Energia 4 o 08:15” or “Kawa o 10:00 80 mg”. Text stays on this device. Check the date and
+			offset before confirming.
+		</p>
+		<Button disabled={busy || !text.trim()} onclick={preview}>Preview entry</Button>
+		<Button
+			disabled={!text}
+			onclick={() => {
+				text = '';
+				error = '';
+			}}>Clear text</Button
+		>
+	</div>
+{:else if !busy}
+	<p>Grant Doctorine journal access to add entries.</p>
+{/if}
+
+<Section title={history ? 'Revision history' : 'Entries'}>
+	<div class="space-y-3">
+		<Button
+			disabled={busy || !!draft}
+			onclick={() => {
+				history = !history;
+				void refresh();
+			}}>{history ? 'Show current entries' : 'Show all revisions'}</Button
+		>
+		{#if busy}<p role="status">Loading journal…</p>
+		{:else if !events.length && !error}<p class="text-sm text-secondary">
+				No entries for this day.
+			</p>{/if}
+		<ol class="space-y-3">
+			{#each events as e}
+				<li class="space-y-2 rounded-md border border-line bg-surface p-4 wrap-anywhere">
+					<p class="text-sm text-secondary">
+						{e.source} · Version {e.revision}{history ? ' · ' + e.client_id : ''}
+					</p>
+					{#if e.withdrawn}<p>Withdrawn</p>
+					{:else}
+						<h3 class="font-semibold">
+							{kinds[e.kind]} · {e.observed_at.replace('T', ' ')}{e.timezone
+								? ' ' + e.timezone
+								: ''}
+						</h3>
+						{#if e.activity}<p>{e.activity}</p>{/if}
+						{#if e.ended_at}<p>{minutes(e)} min · Ends {e.ended_at.replace('T', ' ')}</p>{/if}
+						{#if e.amount}<p>{e.amount} {e.unit}</p>{/if}
+						{#if e.intensity}<p>Intensity {e.intensity}/5</p>{/if}
+						{#if e.recovery}<p>Recovery {e.recovery}/5</p>{/if}
+						{#each Object.entries(e.scores ?? {}) as [key, value]}<p>
+								{scales[key]}
+								{value}/5
+							</p>{/each}
+						{#if !history && e.source === 'doctorine'}
+							<div class="flex flex-wrap gap-2">
+								<Button
+									disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
+									onclick={() => {
+										draft = e;
+										notice = '';
+										error = '';
+									}}>Correct</Button
+								>
+								<Button disabled={!!draft} onclick={() => withdraw(e)}>Withdraw</Button>
+							</div>
+						{/if}
+					{/if}
+				</li>
+			{/each}
+		</ol>
+	</div>
+</Section>

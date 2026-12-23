@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Button,
+		Link,
 		TextInput,
 		FormError,
 		IconButton,
@@ -84,6 +85,7 @@
 
 <section class="space-y-6">
 	<PageHeader title="Settings" />
+	<Link href="/journal#consent">Journal and source consent settings</Link>
 	{#if data.user}
 		{#key data.user.id}
 			<HealthProfile userId={data.user.id} />
