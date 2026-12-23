@@ -3,6 +3,7 @@
 	import { delayed, format, reviewSeries, source } from './review';
 	import Actions from './Actions.svelte';
 	import Evidence from './Evidence.svelte';
+	import WeeklyDigest from './WeeklyDigest.svelte';
 	import WeightTrend from './WeightTrend.svelte';
 	import type { PageData } from './$types';
 
@@ -53,6 +54,11 @@
 			</form>{/snippet}</PageHeader
 	>
 	<Actions {data} />
+	{#if data.user}
+		{#key `${data.user.id}:${data.days[13]}:${data.clock.today}`}
+			<WeeklyDigest account={data.user.id} end={data.days[13]} today={data.clock.today} />
+		{/key}
+	{/if}
 	<Section title="Daily averages"
 		><div class="space-y-3">
 			<p>
