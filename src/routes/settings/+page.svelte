@@ -91,6 +91,7 @@
 		{#key data.user.id}
 			<HealthProfile userId={data.user.id} />
 			<DeviceSync account={data.user.id} />
+			<Link href="/settings/calendar">Google Calendar preview and sync</Link>
 		{/key}
 	{/if}
 	<Section title="API tokens"
