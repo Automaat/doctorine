@@ -1,0 +1,18 @@
+[
+	{
+		"family": "calendar",
+		"day": "2026-03-08",
+		"revision": 1,
+		"offset_minutes": 0,
+		"coverage": "complete",
+		"values": { "meetings": 2, "busy_seconds": 7200, "leave": 0, "workday": 1 }
+	},
+	{
+		"family": "calendar",
+		"day": "2026-03-09",
+		"revision": 1,
+		"offset_minutes": 0,
+		"coverage": "complete",
+		"values": { "meetings": 0, "busy_seconds": 3600 }
+	}
+]

@@ -8,5 +8,7 @@ let package = Package(
         .target(name: "DoctorineSync"),
         .executableTarget(name: "DoctorineWork", dependencies: ["DoctorineSync"]),
         .testTarget(name: "DoctorineWorkTests", dependencies: ["DoctorineWork", "DoctorineSync"]),
+        .executableTarget(name: "DoctorineCalendar", dependencies: ["DoctorineSync"]),
+        .testTarget(name: "DoctorineCalendarTests", dependencies: ["DoctorineCalendar", "DoctorineSync"]),
     ]
 )
