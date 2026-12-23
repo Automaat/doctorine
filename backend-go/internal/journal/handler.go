@@ -17,11 +17,12 @@ import (
 
 type handler struct{ pool *pgxpool.Pool }
 
-func Register(r chi.Router, pool *pgxpool.Pool) {
+func Register(r chi.Router, pool *pgxpool.Pool, bot *Telegram) {
 	h := handler{pool}
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		r.Method(method, "/api/consents", auth.RequireSession(http.HandlerFunc(h.consent)))
 		r.Method(method, "/api/journal", auth.RequireSession(http.HandlerFunc(h.entries)))
+		r.Method(method, "/api/journal/telegram", auth.RequireSession(telegramHandler{pool, bot}))
 	}
 }
 
@@ -97,11 +98,14 @@ func (h handler) entries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *Entry) validManual() bool {
-	if e.Source != "doctorine" || !clientID.MatchString(e.ClientID) || e.Revision < 1 {
+	if !clientID.MatchString(e.ClientID) || e.Revision < 1 {
 		return false
 	}
 	if e.Withdrawn {
-		return reflect.DeepEqual(e.Observation, Observation{})
+		return (e.Source == "doctorine" || e.Source == "telegram") && reflect.DeepEqual(e.Observation, Observation{})
+	}
+	if e.Source != "doctorine" {
+		return false
 	}
 	if len(e.Scores) == 0 {
 		e.Scores = nil

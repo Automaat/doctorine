@@ -21,46 +21,50 @@ func save(ctx context.Context, pool *pgxpool.Pool, owner int, e Entry) error {
 		if err := lockOwner(ctx, tx, owner); err != nil {
 			return err
 		}
-		if !e.Withdrawn {
-			if err := RequireConsent(ctx, tx, owner, e.Source, "journal"); err != nil {
-				return err
-			}
-			if _, sensitive := e.Scores["libido"]; sensitive {
-				if err := RequireConsent(ctx, tx, owner, e.Source, "sensitive"); err != nil {
-					return err
-				}
-			}
-		}
-		var latest Entry
-		err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3
- ORDER BY revision DESC LIMIT 1`, owner, e.Source, e.ClientID).Scan(&latest)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return saveLocked(ctx, tx, owner, e)
+	})
+}
+
+func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry) error {
+	if !e.Withdrawn {
+		if err := RequireConsent(ctx, tx, owner, e.Source, "journal"); err != nil {
 			return err
 		}
-		if e.Revision <= latest.Revision {
-			var old Entry
-			err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3 AND revision=$4`,
-				owner, e.Source, e.ClientID, e.Revision).Scan(&old)
-			if err != nil {
+		if _, sensitive := e.Scores["libido"]; sensitive {
+			if err := RequireConsent(ctx, tx, owner, e.Source, "sensitive"); err != nil {
 				return err
 			}
-			if reflect.DeepEqual(e, old) {
-				return nil
-			}
-			return ErrConflict
 		}
-		if e.Revision != latest.Revision+1 || latest.Withdrawn || (e.Withdrawn && latest.Revision == 0) {
-			return ErrConflict
-		}
-		when := e.Observation
-		if e.Withdrawn {
-			when = latest.Observation
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
- VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8)`,
-			owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e)
+	}
+	var latest Entry
+	err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3
+ ORDER BY revision DESC LIMIT 1`, owner, e.Source, e.ClientID).Scan(&latest)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
-	})
+	}
+	if e.Revision <= latest.Revision {
+		var old Entry
+		err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3 AND revision=$4`,
+			owner, e.Source, e.ClientID, e.Revision).Scan(&old)
+		if err != nil {
+			return err
+		}
+		if reflect.DeepEqual(e, old) {
+			return nil
+		}
+		return ErrConflict
+	}
+	if e.Revision != latest.Revision+1 || latest.Withdrawn || (e.Withdrawn && latest.Revision == 0) {
+		return ErrConflict
+	}
+	when := e.Observation
+	if e.Withdrawn {
+		when = latest.Observation
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
+ VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8)`,
+		owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e)
+	return err
 }
 
 func list(ctx context.Context, pool *pgxpool.Pool, owner int, from, to string, history bool) ([]json.RawMessage, error) {

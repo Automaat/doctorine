@@ -38,16 +38,17 @@ import (
 const requestTimeout = 60 * time.Second
 
 type Config struct {
-	Addr          string
-	CORSOrigins   string
-	CookieSecure  bool
-	UploadDir     string
-	WebhookURL    string
-	WebhookOwner  int
-	Telegram      *reminders.Telegram
-	OIDC          *auth.OIDCConfig
-	HomeAssistant *homeassistant.Config
-	Withings      *withings.Config
+	Addr            string
+	CORSOrigins     string
+	CookieSecure    bool
+	UploadDir       string
+	WebhookURL      string
+	WebhookOwner    int
+	Telegram        *reminders.Telegram
+	JournalTelegram *journal.Telegram
+	OIDC            *auth.OIDCConfig
+	HomeAssistant   *homeassistant.Config
+	Withings        *withings.Config
 }
 
 type Deps struct {
@@ -137,7 +138,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
-		journal.Register(r, pool)
+		journal.Register(r, pool, cfg.JournalTelegram)
 		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
 		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))
 		r.Method(http.MethodDelete, "/api/account", auth.RequireSession(http.HandlerFunc(account.Delete)))

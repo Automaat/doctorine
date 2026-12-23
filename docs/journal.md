@@ -30,8 +30,56 @@ The Telegram grant alone never pairs an account or starts delivery. A separate
 verified private chat integration is required. Only Polish-labeled 1–5 scores
 and allowlisted non-sensitive quick buttons are eligible there. Never send text
 replies. No Telegram text parsing, sensitive prompts, private details or
-confirmation flows are supported. These APIs reject Telegram submissions.
-Journal data is excluded from notification payloads and application logs.
+confirmation flows are supported. The manual entry API rejects Telegram
+observations. Journal data is excluded from reminders and application logs.
+
+## Private Telegram buttons
+
+This optional integration starts off. It uses a dedicated bot for one owner.
+Telegram sees the prompt and button clicks, including the selected score.
+Keep sensitive ratings, private details and unstructured confirmations in
+authenticated Doctorine. Never reply with text. The consumer requests only
+callback queries and skips other queued updates without reading message text.
+
+1. The operator must independently verify the intended positive private chat
+   and user IDs, the existing Doctorine account and the dedicated bot. The
+   owner must already be able to receive private messages from this bot.
+   Never share the reminder bot, configure a webhook or run a second poller.
+   Keep tokens and identifiers outside the repository. Configure only the API
+   through its protected environment, using the following variables.
+2. In **Journal → Consent settings**, grant **Telegram · Safe journal buttons only**.
+   This is independent of manual journal consent. Click **Send pairing button**.
+   Tap **Połącz** in the verified private chat within five minutes. Back in the
+   journal, click **Refresh connection and entries** to confirm pairing.
+3. Click **Send energy menu**. Tap **1** (low) through **5** (high) once.
+   Tap **Cofnij ocenę** in that same menu to withdraw it. The entire menu lasts
+   five minutes. A new menu invalidates the previous buttons. Refresh in
+   Doctorine to see the entry. You can still withdraw it there after expiry.
+   The time recorded is the server processing time in the configured zone.
+4. **Disconnect Telegram** cancels the link and outstanding buttons locally.
+   Revoking Telegram consent also disconnects. Granting it again requires
+   fresh pairing. Neither action deletes existing journal history or messages
+   already in Telegram. Use account erasure for Doctorine data.
+
+| Backend variable                       | Required value                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `DOCTORINE_JOURNAL_TELEGRAM_ENABLED`   | `true` for availability, defaults to `false`                            |
+| `DOCTORINE_JOURNAL_TELEGRAM_BOT_TOKEN` | Separate bot credential, distinct bot ID even if reminders are disabled |
+| `DOCTORINE_JOURNAL_TELEGRAM_CHAT_ID`   | Independently verified positive private chat ID                         |
+| `DOCTORINE_JOURNAL_TELEGRAM_USER_ID`   | Independently verified user ID matching the private chat                |
+| `DOCTORINE_JOURNAL_TELEGRAM_OWNER_ID`  | Positive ID of the linked Doctorine user                                |
+| `DOCTORINE_JOURNAL_TELEGRAM_TIMEZONE`  | Explicit IANA zone such as `UTC`                                        |
+
+No values are inherited from reminders. Keep the existing reminder token
+visible to the API for the shared-bot check if reminders are configured.
+There is no public webhook. Changing bot credentials, recipient or zone
+invalidates the current binding. Disconnect before reconfiguration.
+No Telegram traffic starts until the owner requests pairing with consent.
+If Telegram reports a conflict, disconnect, remove the competing consumer
+or webhook outside Doctorine and pair again. Doctorine never removes a
+webhook. Wait at least ten seconds between menus and observe provider backoff.
+After a timeout refresh before retrying. An unconfirmed send can leave an
+inert button in chat. Check the journal for the committed result.
 
 ## Session API
 
@@ -135,6 +183,9 @@ belong to the same day.
   `supplement_missed` accepts no amount or unit.
 
 Withdraw with a terminal revision. A new observation needs a new ID.
+The same withdrawal shape is allowed for source `telegram` with its existing
+client ID. Creating or correcting Telegram observations through this API
+is forbidden.
 
 ```json
 {
@@ -143,17 +194,47 @@ Withdraw with a terminal revision. A new observation needs a new ID.
 }
 ```
 
+### Telegram connection
+
+`GET /api/journal/telegram` returns only `status`, one of `unavailable`,
+`disconnected`, `pending`, `paired` or `conflict`. POST to the same route
+with the current `account_id` and `action` of `pair`, `menu` or `disconnect`.
+HTTP 429 indicates a cooldown and 503 a delivery or consumer failure.
+Only the configured owner's authenticated session can perform these actions.
+
+Extend the single consumer in `internal/journal` for future scheduled buttons.
+Keep Polish prompts and their fixed actions in `Telegram.send`. Match each
+action in `Telegram.apply` after recipient, message, nonce and expiry checks.
+Use the owner lock and `RequireConsent` before sending or recording. Commit
+`saveLocked`, cursor and pending acknowledgment in one transaction. Reuse
+the polling lock, disconnect cleanup and retry state. Never add a second
+consumer or a message text field. Current menus record only `check_in`
+with `scores.energy` from 1 to 5.
+
 ## Upgrade and rollback
 
 Tern 023 adds empty owner-scoped tables after 022. The account archive includes
 `journal_entries.jsonl` (including payload and recording time) and
-`source_consents.jsonl`. Test with a disposable local PostgreSQL database using
-`DOCTORINE_TEST_DATABASE_URL` and `go test ./internal/db ./internal/server` in
+`source_consents.jsonl`. After the Garmin context upgrade in 024,
+Tern 025 adds the empty, owner-scoped
+`journal_telegram` table. Its archive file contains connection status only.
+Account deletion cascades to connection state. Test with a disposable local
+PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
+`go test ./internal/db ./internal/journal ./internal/server` in
 `backend-go`.
 
 **To stop collection**, revoke the applicable grants in Consent settings and
-disable any connected collectors. Keep the current application and schema 023.
+disable any connected collectors. For Telegram, disconnect, set
+`DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
+current application and schema 025.
 Existing history, withdrawal and export remain available.
+
+Before upgrading from 024, take the same protected offline snapshot described
+below. To restore 024, stop writers and restore the matching pre-upgrade
+snapshot and images offline. Verify version 24 and reconcile all later
+changes, including withdrawals and revocations, before reopening. The 025
+down migration drops connection state and does not remove Telegram entries
+from journal history. Require fresh pairing after a restore.
 
 **To roll back the application**, restore a matched offline snapshot. The
 previous API rejects schema 023 at startup. Never edit the version table or

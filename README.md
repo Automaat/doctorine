@@ -494,6 +494,8 @@ optional, on-demand imports in Settings. Each user authorizes their own account.
 
 ## Private Telegram reminders
 
+For optional button-only journal ratings, use a [separate private journal bot](docs/journal.md#private-telegram-buttons).
+
 Delivery is off by default. Only the sole administrator of a private
 single-user installation can opt in. Keep it off for demos. The sender
 uses the follow-up plan directly and has no access to the examination

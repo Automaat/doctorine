@@ -76,6 +76,9 @@ func TestJournalBoundaries(t *testing.T) {
 	call("", "GET", day, "", 401)
 	call(pat, "GET", day, "", 403)
 	call(pat, "POST", "consents", grant, 403)
+	call("", "GET", "journal/telegram", "", 401)
+	call(pat, "POST", "journal/telegram", `{"account_id":1,"action":"pair"}`, 403)
+	call("alice", "POST", "journal/telegram", `{"account_id":1,"action":"pair"}`, 403)
 	call(pat, "POST", "journal", entry, 403)
 	call("bravo", "POST", "consents", grant, 400)
 	call("bravo", "POST", "journal", entry, 400)
@@ -152,13 +155,18 @@ func TestJournalBoundaries(t *testing.T) {
 	if strings.Contains(logs.String(), "alice-only") || strings.Contains(logs.String(), "libido") {
 		t.Fatal("private content in logs")
 	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO journal_telegram
+ (owner_id,binding,status,prompt,message_id,expires_at,rated,next_update,retry_at,next_send)
+ VALUES(1,'binding','paired','private-prompt',42,now(),false,9,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
 	data := call("alice", "GET", "account/export", "", 200)
 	checkArchive(t, data, "alice", "bravo")
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"source_consents.jsonl": "sensitive", "journal_entries.jsonl": "alice-only"} {
+	for name, want := range map[string]string{"source_consents.jsonl": "sensitive", "journal_entries.jsonl": "alice-only", "journal_telegram.jsonl": "paired"} {
 		file, err := z.Open(name)
 		if err != nil {
 			t.Fatal(err)
@@ -172,6 +180,7 @@ func TestJournalBoundaries(t *testing.T) {
 	call("alice", "DELETE", "account", `{"id":1,"confirm":"DELETE alice"}`, 204)
 	var clean bool
 	err = pool.QueryRow(t.Context(), `SELECT NOT EXISTS(SELECT FROM journal_entries WHERE owner_id=1)
+ AND NOT EXISTS(SELECT FROM journal_telegram WHERE owner_id=1)
  AND NOT EXISTS(SELECT FROM source_consents WHERE owner_id=1)`).Scan(&clean)
 	if err != nil || !clean || read("bravo", day, 1)[0].Activity != "bravo-only" {
 		t.Fatal("incorrect erasure", err)
