@@ -147,7 +147,32 @@ Tern 023 adds empty owner-scoped tables after 022. The account archive includes
 `journal_entries.jsonl` (including payload and recording time) and
 `source_consents.jsonl`. Test with a disposable local PostgreSQL database using
 `DOCTORINE_TEST_DATABASE_URL` and `go test ./internal/db ./internal/server` in
-`backend-go`. For rollback, stop new writes and take a protected backup. Prefer
-keeping the additive tables while rolling back the application. Downgrading
-Tern to 022 drops all journal and consent data. Restore a matching database and
-application together and honor any revocations and erasures since the backup.
+`backend-go`.
+
+**To stop collection**, revoke the applicable grants in Consent settings and
+disable any connected collectors. Keep the current application and schema 023.
+Existing history, withdrawal and export remain available.
+
+**To roll back the application**, restore a matched offline snapshot. The
+previous API rejects schema 023 at startup. Never edit the version table or
+bypass migration checks. Running the 023 down migration destroys journal and
+consent data.
+
+1. Before upgrading, pause writes and take a protected, consistent snapshot of
+   the 022 database, uploads and configuration. Record the matching API and
+   frontend image digests, counts and file hashes. Rehearse the restore offline.
+2. Stop traffic, jobs and writers. Preserve the current database, files and
+   configuration separately for reconciliation. Keep both environments isolated
+   with provider access, collection and message delivery disabled.
+3. Follow the [account restore procedure](account-ownership.md#rollback-retention-and-restore)
+   to restore the pre-upgrade dump into a fresh database and the matching files
+   into an empty uploads directory. Restore the matching offline configuration.
+   Verify `SELECT version FROM public.schema_version` returns 22, check the
+   counts, permissions and hashes, then start the matching prior images in
+   isolation. Verify `GET /health`, account isolation and document access.
+4. Before reopening service, reconcile every later write, correction, withdrawal,
+   account deletion, file removal and revoked consent. Invalidate restored
+   sessions, tokens and integration grants. Restoring a backup never authorizes
+   collection. Require fresh opt-in before enabling a source. If later changes
+   cannot be represented safely on 022, keep both copies offline and reconcile
+   under a compatible newer schema before resuming.

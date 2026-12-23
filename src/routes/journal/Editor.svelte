@@ -20,7 +20,7 @@
 	let local = $state(seed.observed_at.slice(0, 19));
 	const originalOffset = seed.observed_at.endsWith('Z') ? '+00:00' : seed.observed_at.slice(-6);
 	let offset = $state(originalOffset);
-	let duration = $state(minutes(seed));
+	let duration = $state<number | null | undefined>(minutes(seed));
 	let scores = $state<Record<string, number | undefined>>({ ...seed.scores });
 	let intensity = $state(seed.intensity);
 	let recovery = $state(seed.recovery);
@@ -44,7 +44,7 @@
 			kind,
 			observed_at
 		};
-		const sameInterval = sameStart && duration === minutes(seed);
+		const sameInterval = sameStart && (duration ?? undefined) === minutes(seed);
 		if (sameInterval && seed.timezone) entry.timezone = seed.timezone;
 		if (kind === 'check_in') {
 			const chosen = Object.entries(scores).filter(
@@ -55,7 +55,7 @@
 		} else {
 			if (sameInterval && seed.ended_at) {
 				entry.ended_at = seed.ended_at;
-			} else if (duration !== undefined) {
+			} else if (duration !== undefined && duration !== null) {
 				if (duration <= 0) throw new Error('Duration must be positive.');
 				const start = Date.parse(observed_at.replace(/(?:Z|[+-]\d\d:\d\d)$/, 'Z'));
 				const localEnd = new Date(start + Math.round(duration * 60000));

@@ -23,6 +23,41 @@ function setup(enabled = true, events: Entry[] = []) {
 }
 const button = (name: string) => screen.getByRole('button', { name });
 
+it.each(['preview', 'correction'])('clears an optional duration from a %s', async (mode) => {
+	const entry = {
+		source: 'doctorine',
+		client_id: 'nap',
+		revision: 1,
+		kind: 'nap',
+		observed_at: '2026-07-14T14:30:00Z',
+		ended_at: '2026-07-14T14:50:00Z'
+	};
+	setup(true, mode === 'correction' ? [entry] : []);
+	if (mode === 'correction') {
+		await fireEvent.click(await screen.findByText('Correct'));
+	} else {
+		const input = await screen.findByLabelText('Describe one event in Polish');
+		await fireEvent.input(input, { target: { value: 'Drzemka o 14:30 przez 20 minut' } });
+		await fireEvent.click(button('Preview entry'));
+	}
+	const duration = screen.getByLabelText(/Duration in minutes/) as HTMLInputElement;
+	expect(duration.value).toBe('20');
+	await fireEvent.input(duration, { target: { value: '' } });
+	vi.mocked(api.post).mockResolvedValueOnce({ day: '2026-07-14' });
+	await fireEvent.click(button('Confirm entry'));
+	await screen.findByText('Entry saved.');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			source: 'doctorine',
+			kind: 'nap',
+			client_id: mode === 'correction' ? 'nap' : expect.any(String),
+			revision: mode === 'correction' ? 2 : 1,
+			observed_at: mode === 'correction' ? entry.observed_at : expect.any(String)
+		}
+	});
+});
+
 it('waits for Enter or blur before loading a keyboard-entered date', async () => {
 	setup();
 	await screen.findByText('Add entry');
