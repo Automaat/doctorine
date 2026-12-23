@@ -8,13 +8,13 @@ import (
 )
 
 type observationWindow struct {
-	index  int
-	start  int
-	end    int
-	dates  []string
-	mean   float64
-	period string
-	kind   string
+	index     int
+	start     int
+	end       int
+	dates     []string
+	statistic float64
+	period    string
+	kind      string
 }
 
 func average(values []float64) float64 {
@@ -44,6 +44,9 @@ func followUp(days []comparisonDay, i int, q ComparisonResult) (observationWindo
 	if outcome == "energy_sd" {
 		outcome = "energy"
 	}
+	if q.ID == "focus" && q.Lag == "same" {
+		outcome = "post_focus"
+	}
 	var values []float64
 	for j := i + lag[0]; j <= w.end; j++ {
 		d := days[j]
@@ -69,7 +72,14 @@ func followUp(days []comparisonDay, i int, q ComparisonResult) (observationWindo
 	if len(values)*2 < lag[1]-lag[0]+1 {
 		return w, false
 	}
-	w.mean = average(values)
+	if q.Outcome == "energy_sd" {
+		if len(values) < 2 {
+			return w, false
+		}
+		w.statistic = deviation(values)
+	} else {
+		w.statistic = average(values)
+	}
 	return w, true
 }
 
@@ -93,11 +103,19 @@ func (q *ComparisonResult) collect(days []comparisonDay, pattern string) ([]obse
 		if !ok || d.conflict {
 			continue
 		}
+		runEnd := i
 		if high {
-			if !seasonal && i+1 < len(days) && days[i+1].arms[q.ID] {
+			lastUsable := i
+			for !seasonal && runEnd+1 < len(days) && days[runEnd+1].arms[q.ID] {
+				runEnd++
+				if !days[runEnd].conflict {
+					lastUsable = runEnd
+				}
+			}
+			if lastUsable != i {
 				continue
 			}
-			run := i > 0 && days[i-1].arms[q.ID]
+			run := runEnd > i || i > 0 && days[i-1].arms[q.ID]
 			if (pattern == "run" && !run) || (pattern == "isolated" && run) {
 				continue
 			}
@@ -110,6 +128,7 @@ func (q *ComparisonResult) collect(days []comparisonDay, pattern string) ([]obse
 			continue
 		}
 		if high && !seasonal {
+			w.end = max(w.end, runEnd)
 			for w.start > 0 && days[w.start-1].arms[q.ID] {
 				w.start--
 			}
@@ -137,16 +156,16 @@ func occupy(w observationWindow, used []bool) {
 	}
 }
 
-func (q *ComparisonResult) match(days []comparisonDay, high, low []observationWindow) ([]float64, []float64) {
+func (q *ComparisonResult) match(days []comparisonDay, high, low []observationWindow) []float64 {
 	used := make([]bool, len(days))
-	var exposed, reference []float64
+	var differences []float64
 	for _, h := range high {
 		if !independent(h, used) {
 			continue
 		}
-		best := -1
+		var closest observationWindow
 		distance := len(days)
-		for j, l := range low {
+		for _, l := range low {
 			if h.period != l.period || h.kind != l.kind || !independent(l, used) ||
 				(l.end+1 >= h.start && h.end+1 >= l.start) {
 				continue
@@ -154,39 +173,19 @@ func (q *ComparisonResult) match(days []comparisonDay, high, low []observationWi
 			gap := max(l.index-h.index, h.index-l.index)
 			if gap < distance {
 				distance = gap
-				best = j
+				closest = l
 			}
 		}
-		if best < 0 {
+		if distance == len(days) {
 			continue
 		}
-		l := low[best]
+		l := closest
 		occupy(h, used)
 		occupy(l, used)
 		q.Pairs = append(q.Pairs, ComparisonPair{days[h.index].date, days[l.index].date, h.dates, l.dates})
-		exposed = append(exposed, h.mean)
-		reference = append(reference, l.mean)
+		differences = append(differences, h.statistic-l.statistic)
 	}
-	return exposed, reference
-}
-
-func pairedEstimate(a, b []float64, variability bool) (float64, float64) {
-	if !variability {
-		var differences []float64
-		for i := range a {
-			differences = append(differences, a[i]-b[i])
-		}
-		return average(differences), deviation(differences) / math.Sqrt(float64(len(a)))
-	}
-	// Delete one matched pair at a time for the jackknife standard error.
-	var estimates []float64
-	for i := range a {
-		left := slices.Delete(slices.Clone(a), i, i+1)
-		right := slices.Delete(slices.Clone(b), i, i+1)
-		estimates = append(estimates, deviation(left)-deviation(right))
-	}
-	n := float64(len(a))
-	return deviation(a) - deviation(b), deviation(estimates) * (n - 1) / math.Sqrt(n)
+	return differences
 }
 
 func nextObservation(id string) string {
@@ -232,8 +231,8 @@ func nextObservation(id string) string {
 
 func (q *ComparisonResult) estimate(days []comparisonDay, pattern string) {
 	high, low := q.collect(days, pattern)
-	a, b := q.match(days, high, low)
-	q.IndependentPairs = len(a)
+	differences := q.match(days, high, low)
+	q.IndependentPairs = len(differences)
 	if q.ExposureDays == 0 {
 		q.Missing = append(q.Missing, "Brak obserwacji w pierwszej grupie")
 	}
@@ -243,17 +242,23 @@ func (q *ComparisonResult) estimate(days []comparisonDay, pattern string) {
 	if len(high)*2 < q.ExposureDays || len(low)*2 < q.ReferenceDays {
 		q.Missing = append(q.Missing, "Wynik w co najmniej połowie okien każdej grupy")
 	}
-	if len(a) < 4 {
+	if len(differences) < 4 {
 		q.Missing = append(q.Missing, "Co najmniej 4 niezależne pary z wynikiem z podobnej pory i typu dnia")
 	}
 	if len(q.Missing) > 0 {
 		q.Next = nextObservation(q.ID)
 		if q.ExposureDays > 0 && q.ReferenceDays > 0 {
 			q.Next = "Uzupełnij wynik w porównywalnych oknach"
+			if len(high) == q.ExposureDays && len(low) == q.ReferenceDays {
+				q.Next = "Wybierz dłuższy okres z porównywalnymi dniami"
+			}
+		}
+		if q.Outcome == "energy_sd" && (q.Lag == "same" || q.Lag == "next") {
+			q.Next = "Wybierz okno obejmujące co najmniej dwa dni"
 		}
 		return
 	}
-	mean, se := pairedEstimate(a, b, q.Outcome == "energy_sd")
+	mean, se := average(differences), deviation(differences)/math.Sqrt(float64(len(differences)))
 	q.Difference = &mean
 	q.Uncertainty = &se
 	q.Readiness = "ready"

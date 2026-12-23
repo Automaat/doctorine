@@ -15,6 +15,8 @@ type comparisonDay struct {
 	arms     map[string]bool
 	values   map[string]dayValue
 	offset   *int
+	offsetAt time.Time
+	focusEnd time.Time
 	context  bool
 	conflict bool
 }
@@ -43,11 +45,13 @@ func (d *comparisonDay) rating(key string, v int) {
 	}
 }
 
-func (d *comparisonDay) addOffset(minutes int) {
+func (d *comparisonDay) addOffset(at time.Time, minutes int) {
 	if d.offset != nil && *d.offset != minutes {
 		d.arms["clock"] = true
 	}
-	d.offset = &minutes
+	if !at.Before(d.offsetAt) {
+		d.offsetAt, d.offset = at, &minutes
+	}
 }
 
 func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
@@ -56,7 +60,7 @@ func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
 	for _, e := range entries {
 		at, _ := time.Parse(time.RFC3339, e.ObservedAt)
 		_, seconds := at.Zone()
-		d.addOffset(seconds / 60)
+		d.addOffset(at, seconds/60)
 		period := []string{"00–06", "06–12", "12–18", "18–24"}[at.Hour()/6]
 		if e.Provenance == "" {
 			seen["unknown"] = true
@@ -78,6 +82,11 @@ func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
 			seen[string(e.ActivityAttempt)] = true
 		}
 		for key, n := range e.Scores {
+			if key == "overload" && !d.focusEnd.IsZero() && at.After(d.focusEnd) {
+				if _, exists := d.values["post_focus"]; !exists {
+					d.values["post_focus"] = dayValue{float64(n), period}
+				}
+			}
 			if key == "pleasure" && e.ActivityAttempt != Attempted {
 				continue
 			}
@@ -120,7 +129,14 @@ func (d *comparisonDay) addEvent(e Entry, at time.Time) {
 		if e.Kind == "absorption" {
 			key = "engagement"
 		}
-		d.arms[key] = d.arms[key] || end.Sub(at) >= 90*time.Minute
+		long := end.Sub(at) >= 90*time.Minute
+		if previous, known := d.arms[key]; !known || (long && !previous) {
+			d.arms[key] = long
+			if key == "focus" {
+				d.focusEnd = end
+				delete(d.values, "post_focus")
+			}
+		}
 	case "social_load", "sensory_load":
 		if e.Intensity != nil {
 			key := "social"
@@ -188,10 +204,10 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 	}
 	for _, c := range day.Clocks {
 		if c.StartOffset != nil && c.StartProvenance == "device" {
-			d.addOffset(*c.StartOffset)
+			d.addOffset(c.StartedAt, *c.StartOffset)
 		}
 		if c.EndOffset != nil && c.EndProvenance == "device" {
-			d.addOffset(*c.EndOffset)
+			d.addOffset(c.EndedAt, *c.EndOffset)
 		}
 	}
 }

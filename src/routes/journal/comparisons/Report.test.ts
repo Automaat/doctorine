@@ -11,13 +11,14 @@ afterEach(() => {
 	sessionStorage.clear();
 });
 
-function fixture() {
+function fixture(failFirst = false) {
 	const calls: ComparisonRequest[] = [];
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (_url: string, options: RequestInit) => {
 			const request = JSON.parse(String(options.body)) as ComparisonRequest;
 			calls.push(request);
+			if (failFirst && calls.length === 1) return new Response(null, { status: 503 });
 			const base = {
 				title: 'Porównanie energii',
 				id: 'sleep',
@@ -62,6 +63,19 @@ function fixture() {
 	render(Report, { props: { account: 11, initial: 'treatment' } });
 	return calls;
 }
+
+it('preserves selected lag and pattern when retrying the first report', async () => {
+	const calls = fixture(true);
+	await screen.findByText(/Nie udało się odczytać danych/);
+	await fireEvent.change(screen.getByLabelText('Okno wyniku'), { target: { value: '8-14' } });
+	await fireEvent.change(screen.getByLabelText('Wzorzec pierwszej grupy'), {
+		target: { value: 'run' }
+	});
+	await fireEvent.click(screen.getByText('Pokaż wyniki'));
+	await screen.findByText('za mało danych');
+	expect(calls[1]).toMatchObject({ question: 'all', lag: '8-14', pattern: 'run' });
+	expect(calls[1].private).toBeUndefined();
+});
 
 it('opens all questions without private access, and pauses the plan independently', async () => {
 	const calls = fixture();

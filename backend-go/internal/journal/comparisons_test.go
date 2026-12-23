@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestComparisonLagBoundariesAndOverlap(t *testing.T) {
 	for lag, bounds := range map[string][2]int{"next": {1, 1}, "2-7": {2, 7}, "8-14": {8, 14}, "15-28": {15, 28}} {
 		q := ComparisonResult{ComparisonQuestion: ComparisonQuestion{ID: "engagement", Outcome: "energy"}, Lag: lag}
 		w, ok := followUp(days, 0, q)
-		if !ok || w.mean != float64(bounds[0]+bounds[1])/2 || len(w.dates) != bounds[1]-bounds[0]+1 {
+		if !ok || w.statistic != float64(bounds[0]+bounds[1])/2 || len(w.dates) != bounds[1]-bounds[0]+1 {
 			t.Fatal(lag, w)
 		}
 		q.estimate(days, "run")
@@ -185,9 +186,92 @@ func TestComparisonFamilies(t *testing.T) {
 		!days[6].arms["training"] || days[13].arms["variability"] || !days[2].arms["social"] || days[2].arms["sensory"] {
 		t.Fatal(days)
 	}
-	diff, se := pairedEstimate([]float64{1, 2, 4, 5}, []float64{2, 2, 2, 2}, true)
-	if diff <= 0 || se <= 0 {
-		t.Fatal(diff, se)
+}
+
+func TestComparisonClockOrder(t *testing.T) {
+	days := comparisonFixture(3)
+	for i, at := range []string{"2026-01-05T18:00:00Z", "2026-01-06T18:00:00+01:00", "2026-01-07T18:00:00+01:00"} {
+		days[i].addEntries([]Entry{{Observation: Observation{ObservedAt: at, Provenance: Routine}}}, map[string]int{})
+	}
+	old := 0
+	days[1].applyTimeline(&TimelineDay{Clocks: []measurements.GarminContext{{
+		Kind: "sleep", EndedAt: time.Date(2026, 1, 6, 8, 0, 0, 0, time.UTC), EndOffset: &old, EndProvenance: "device",
+	}}})
+	deriveComparisons(days)
+	if !days[1].arms["clock"] || days[2].arms["clock"] {
+		t.Fatal("older clock shifted the change to the next day")
+	}
+}
+
+func TestComparisonFocusOrder(t *testing.T) {
+	days := comparisonFixture(1)
+	entries := []Entry{
+		{Observation: Observation{Kind: "focus", Provenance: Spontaneous, ObservedAt: "2026-01-05T07:00:00Z", EndedAt: "2026-01-05T07:30:00Z"}},
+		{Observation: Observation{Kind: "check_in", Provenance: Routine, ObservedAt: "2026-01-05T08:00:00Z", Scores: map[string]int{"overload": 2}}},
+		{Observation: Observation{Kind: "focus", Provenance: Spontaneous, ObservedAt: "2026-01-05T14:00:00Z", EndedAt: "2026-01-05T17:00:00Z"}},
+		{Observation: Observation{Kind: "check_in", Provenance: Routine, ObservedAt: "2026-01-05T15:00:00Z", Scores: map[string]int{"overload": 3}}},
+	}
+	days[0].addEntries(entries, map[string]int{})
+	q := ComparisonResult{ComparisonQuestion: ComparisonQuestion{ID: "focus", Outcome: "overload"}, Lag: "same"}
+	if _, ok := followUp(days, 0, q); ok {
+		t.Fatal("pre-session score counted")
+	}
+	days[0].addEntries([]Entry{{Observation: Observation{Kind: "check_in", Provenance: Routine, ObservedAt: "2026-01-05T18:00:00Z", Scores: map[string]int{"overload": 5}}}}, map[string]int{})
+	if w, ok := followUp(days, 0, q); !ok || w.statistic != 5 || !days[0].arms["focus"] {
+		t.Fatal(w)
+	}
+}
+
+func TestComparisonTrainingVariation(t *testing.T) {
+	days := comparisonFixture(180)
+	for i := range days {
+		days[i].values["energy"] = dayValue{3, "morning"}
+	}
+	for i := 6; i+7 < len(days); i += 21 {
+		high := (i-6)%42 == 0
+		days[i].arms["variability"] = high
+		if high {
+			for j := 2; j <= 7; j++ {
+				days[i+j].values["energy"] = dayValue{float64(1 + 4*(j%2)), "morning"}
+			}
+		}
+	}
+	q := ComparisonQuestion{ID: "variability", Outcome: "energy_sd", PrimaryLag: "2-7"}
+	for _, lag := range []string{"same", "next", "2-7"} {
+		r := questionResult(q, ComparisonRequest{Lag: lag})
+		r.estimate(days, "")
+		if lag == "2-7" {
+			if r.Difference == nil || math.Abs(*r.Difference-math.Sqrt(4.8)) > 1e-8 || r.Readiness != "ready" {
+				t.Fatal(r)
+			}
+		} else if r.Difference != nil || r.Readiness != "insufficient" {
+			t.Fatal(r)
+		}
+	}
+	short := questionResult(q, ComparisonRequest{})
+	short.estimate(days[:90], "")
+	if !strings.Contains(short.Next, "dłuższy okres") {
+		t.Fatal(short.Next)
+	}
+}
+
+func TestComparisonConflictingRunTail(t *testing.T) {
+	days := comparisonFixture(6)
+	for i := range days {
+		days[i].arms["rest"] = true
+		days[i].conflict = i != 0 && i != 3
+		days[i].values["morning_rest"] = dayValue{4, "morning"}
+	}
+	q := ComparisonResult{ComparisonQuestion: ComparisonQuestion{ID: "rest", Outcome: "morning_rest"}, Lag: "same"}
+	for _, pattern := range []string{"all", "run", "isolated"} {
+		w, _ := q.collect(days, pattern)
+		if pattern == "isolated" {
+			if len(w) != 0 {
+				t.Fatal("run classified as isolated")
+			}
+		} else if len(w) != 1 || w[0].index != 3 || w[0].start != 0 || w[0].end != 5 {
+			t.Fatal(w)
+		}
 	}
 }
 

@@ -146,8 +146,8 @@ func (data *comparisonData) readThyroid(ctx context.Context, tx pgx.Tx, owner in
 		if date == day || math.IsNaN(value) || math.IsInf(value, 0) {
 			continue
 		}
-		if unit == u && value != previous {
-			data.byDay[date].arms["thyroid"] = value > previous
+		if d := data.byDay[date]; d != nil && unit == u && value != previous {
+			d.arms["thyroid"] = value > previous
 		}
 		previous, unit, day = value, u, date
 	}

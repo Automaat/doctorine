@@ -3,7 +3,6 @@
 	import { Button, Section, FormError } from '@smykla-skalski/sui';
 	import {
 		comparisons,
-		publicComparisons,
 		lags,
 		outcomes,
 		type ComparisonReport,
@@ -67,9 +66,7 @@
 				request.private = true;
 				if (dateView) request.treatment_day = date;
 			}
-			const result = first
-				? await publicComparisons(account, from, to, signal)
-				: await comparisons(request, signal);
+			const result = await comparisons(request, signal);
 			if (signal.aborted) return;
 			if (first) {
 				catalog = result.questions.map((q) => ({

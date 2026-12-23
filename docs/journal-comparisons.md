@@ -97,13 +97,13 @@ groups only. They are fixed before loading the observations.
 | short_sleep                                   | At least 60 minutes below personal mean vs at or above mean                                   | Energy next day                                                    |
 | engagement, combined                          | Recorded absorption ≥90 vs <90 min, combined also requires shorter vs at least baseline sleep | Energy next day                                                    |
 | travel, return                                | Confirmed trip or first day after return vs marked home outside the recovery week             | Energy that day                                                    |
-| training, variability                         | Monday–Sunday with ≥3 vs 1 observed training days, anchored Sunday                            | Mean or between-window SD of energy on days 2–7                    |
+| training, variability                         | Monday–Sunday with ≥3 vs 1 observed training days, anchored Sunday                            | Mean or within-window SD of energy on days 2–7                     |
 | social, sensory                               | Separate spontaneous intensity 4–5 vs 1–2                                                     | Energy next day                                                    |
 | rest                                          | Sleep <7 vs 7–9 hours                                                                         | Morning rest that day                                              |
 | clock                                         | Observed offset change vs unchanged offset                                                    | HRV in ms next day, matching the same definition                   |
 | strength                                      | Strength vs other categorized training                                                        | Mood next day                                                      |
 | meal                                          | ≥5000 vs fewer measured daily steps                                                           | Routine sleepiness within two hours after a recorded meal that day |
-| focus                                         | Recorded focus ≥90 vs <90 minutes                                                             | Overload that day                                                  |
+| focus                                         | Recorded focus ≥90 vs <90 minutes                                                             | First routine overload score after that session ends that day      |
 | initiation                                    | Difficulty 4–5 vs 1–2 on attempted activities                                                 | Enjoyment at the same check-in                                     |
 | leave, weekend                                | Marked leave or weekend vs workday                                                            | Energy that day                                                    |
 | season, spring                                | Jun–Aug vs Dec–Feb, Mar–May vs Sep–Nov                                                        | Energy that day, sampled weekly from the range start               |
@@ -129,10 +129,12 @@ Season groups are month contrasts. They do not infer location.
    selected total sleep reading on each date. The baseline uses at least
    seven observed nights in the preceding 28 local days within the report,
    excluding conflicts, the current day and future dates. Offset changes
+   use the latest instant each day, independent of source order. They
    are clock context only. A change does not establish travel.
 3. Default to weekday or weekend unless edited by the owner. Drop conflicting
    dates and flagged experiment days. Collapse adjacent exposed dates at
-   the last observed date. Isolated means no adjacent recorded exposure.
+   the last non-conflicting date. Reserve the entire run, including any
+   conflicting tail. Isolated means no adjacent recorded exposure.
    For calendar seasons sample one anchor per week. Missing days can break
    a run. Ignore truncated follow-up windows.
 4. Require at least half the dates in a window to have an outcome in the
@@ -145,8 +147,10 @@ Season groups are month contrasts. They do not infer location.
    each classified group. Otherwise show **za mało danych**. Subtract the
    reference window mean from the exposed window mean and average paired
    differences. Report the sample standard error in the original unit.
-   For variability, contrast sample standard deviations across matched
-   window means and use a delete-one-pair jackknife standard error.
+   For variability, compute a sample standard deviation inside each window
+   and average the paired differences between standard deviations. This
+   requires at least two observations per window. For training at the
+   primary lag, four pairs require at least 161 days of history.
 6. For a selected event, match the same weekday in the corresponding
    week before and after the date, excluding the event day. Require the
    same clock band and day type. Four matched days allow a descriptive
