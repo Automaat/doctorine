@@ -22,6 +22,7 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/documents"
 	"github.com/Automaat/doctorine/backend-go/internal/garmin"
 	"github.com/Automaat/doctorine/backend-go/internal/homeassistant"
+	"github.com/Automaat/doctorine/backend-go/internal/journal"
 	"github.com/Automaat/doctorine/backend-go/internal/reminders"
 	"github.com/Automaat/doctorine/backend-go/internal/server"
 	"github.com/Automaat/doctorine/backend-go/internal/withings"
@@ -104,6 +105,23 @@ func loadServerConfig() (server.Config, error) {
 	if enabled {
 		cfg.Withings = &withingsCfg
 	}
+	bot, enabled, err := reminders.Load(os.Getenv)
+	if err != nil {
+		return server.Config{}, err
+	}
+	if enabled {
+		cfg.Telegram = &bot
+	}
+	journalBot, enabled, err := journal.LoadTelegram(os.Getenv)
+	if err != nil {
+		return server.Config{}, err
+	}
+	if enabled {
+		if os.Getenv("DATABASE_URL") == "" && os.Getenv("PGHOST") == "" {
+			return server.Config{}, errors.New("journal Telegram requires a database")
+		}
+		cfg.JournalTelegram = &journalBot
+	}
 	return cfg, nil
 }
 
@@ -115,14 +133,6 @@ func run() int {
 	if err != nil {
 		logger.Error("invalid server configuration", "err", err)
 		return 2
-	}
-	bot, remindersEnabled, err := reminders.Load(os.Getenv)
-	if err != nil {
-		logger.Error("invalid Telegram reminder configuration")
-		return 2
-	}
-	if remindersEnabled {
-		cfg.Telegram = &bot
 	}
 	oidcCfg, oidcEnabled, err := auth.LoadOIDCConfig(os.Getenv)
 	if err != nil {
@@ -161,11 +171,18 @@ func run() int {
 			return 2
 		}
 		deps.Pool = pool
+		if err := cfg.ResolveJournalOwner(ctx, pool, logger); err != nil {
+			logger.Error("journal Telegram owner lookup failed")
+			return 2
+		}
 		var workers sync.WaitGroup
 		defer func() { stop(); workers.Wait() }()
+		if cfg.JournalTelegram != nil {
+			workers.Go(func() { cfg.JournalTelegram.Run(ctx, pool) })
+		}
 		workers.Go(func() { cfg.HomeAssistant.Run(ctx, pool, logger) })
-		if remindersEnabled {
-			workers.Go(func() { bot.Run(ctx, pool, logger) })
+		if cfg.Telegram != nil {
+			workers.Go(func() { cfg.Telegram.Run(ctx, pool, logger) })
 		}
 	} else {
 		logger.Warn("no DB config; DB-backed endpoints disabled")

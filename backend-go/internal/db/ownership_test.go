@@ -109,6 +109,23 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal("Garmin upgrade changed existing sources or opted them in", err)
 	}
+	if err := m.MigrateTo(ctx, 25); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM journal_telegram)
+ AND NOT EXISTS (SELECT FROM source_consents) AND NOT EXISTS (SELECT FROM journal_entries)
+ AND EXISTS (SELECT FROM measurement_sources WHERE owner_id=10 AND profile='synthetic')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("Telegram upgrade changed existing sources or opted them in", err)
+	}
+	if err := m.MigrateTo(ctx, 24); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT to_regclass('journal_telegram') IS NULL
+ AND NOT EXISTS (SELECT FROM garmin_context) AND NOT EXISTS (SELECT FROM source_consents)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("Telegram downgrade lost Garmin context or journal schema", err)
+	}
 	if err := m.MigrateTo(ctx, 23); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@
 	import { Button, FormError, Textarea, Section } from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
 	import Editor from './Editor.svelte';
+	import Telegram from './Telegram.svelte';
 	import { propose, localTime, minutes, kinds, scales, type Consent, type Entry } from './journal';
 	let { account }: { account: number } = $props();
 	let consents = $state<Consent[]>([]);
@@ -144,6 +145,9 @@
 				>
 			</div>
 		{/each}
+		{#if consents.some((c) => c.source === 'telegram' && c.purpose === 'journal' && c.granted)}
+			<Telegram {account} {refresh} disabled={busy || !!draft} />
+		{/if}
 	</div>
 </Section>
 
@@ -245,16 +249,18 @@
 								{scales[key]}
 								{value}/5
 							</p>{/each}
-						{#if !history && e.source === 'doctorine'}
+						{#if !history && (e.source === 'doctorine' || e.source === 'telegram')}
 							<div class="flex flex-wrap gap-2">
-								<Button
-									disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
-									onclick={() => {
-										draft = e;
-										notice = '';
-										error = '';
-									}}>Correct</Button
-								>
+								{#if e.source === 'doctorine'}
+									<Button
+										disabled={!active || !!draft || (!sensitive && !!e.scores?.libido)}
+										onclick={() => {
+											draft = e;
+											notice = '';
+											error = '';
+										}}>Correct</Button
+									>
+								{/if}
 								<Button disabled={!!draft} onclick={() => withdraw(e)}>Withdraw</Button>
 							</div>
 						{/if}

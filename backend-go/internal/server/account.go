@@ -169,6 +169,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"health_export_connections": "SELECT expires_at,metrics,timezone,last_sync FROM health_export_connections WHERE owner_id=$1",
 		"withings_connections":      "SELECT profile,last_update,incomplete,denied FROM withings_connections WHERE owner_id=$1",
 		"garmin_personal":           "SELECT profile,enabled,backfill,next_sync,revision FROM garmin_personal WHERE owner_id=$1",
+		"journal_telegram":          "SELECT status FROM journal_telegram WHERE owner_id=$1",
 	}
 	for _, table := range []string{
 		"health_profiles", "illnesses", "supplements", "supplement_revisions", "supplement_evidence",

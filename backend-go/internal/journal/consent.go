@@ -91,6 +91,9 @@ func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner_id,source,purpose)
  DO UPDATE SET granted=EXCLUDED.granted,revision=EXCLUDED.revision,updated_at=now()`,
 			owner, c.Source, c.Purpose, c.Granted, c.Revision)
+		if err == nil && c.Source == "telegram" && c.Purpose == "journal" && !c.Granted {
+			return disconnectTelegram(ctx, tx, owner)
+		}
 		return err
 	})
 }

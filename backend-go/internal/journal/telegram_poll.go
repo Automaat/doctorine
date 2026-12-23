@@ -1,0 +1,182 @@
+package journal
+
+import (
+	"context"
+	"math"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// The transaction lock spans one poll and commit, including across API replicas.
+// Do not lock the account while waiting for updates. Disconnect must stay local.
+func (b *Telegram) consumerLock(ctx context.Context, tx pgx.Tx) error {
+	var locked bool
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", -b.bot).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (b *Telegram) Run(ctx context.Context, pool *pgxpool.Pool) {
+	for ctx.Err() == nil {
+		delay := time.Second
+		if err := b.poll(ctx, pool); err != nil {
+			delay = 3 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
+	before, err := b.state(ctx, pool)
+	if err != nil || time.Now().Before(before.retryAt) {
+		return err
+	}
+	if before.ack != "" {
+		return b.acknowledge(ctx, pool)
+	}
+	if !before.active(time.Now()) {
+		return nil
+	}
+	var answer bool
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := b.consumerLock(ctx, tx); err != nil {
+			return err
+		}
+		before, err := b.state(ctx, tx)
+		if err != nil || before.ack != "" || !before.active(time.Now()) || time.Now().Before(before.retryAt) {
+			return err
+		}
+		var granted bool
+		if err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
+    WHERE owner_id=$1 AND source='telegram' AND purpose='journal'`, b.owner).Scan(&granted); err != nil || !granted {
+			return err
+		}
+		updates, transportErr := b.updates(ctx, before.offset, 10)
+		if transportErr == nil && len(updates) == 0 {
+			return nil
+		}
+		if err := lockOwner(ctx, tx, b.owner); err != nil {
+			return err
+		}
+		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
+			return err
+		}
+		s, err := b.state(ctx, tx)
+		if err != nil || s.prompt != before.prompt || !s.active(time.Now()) {
+			return err
+		}
+		if transportErr != nil {
+			s.failure(transportErr)
+			return b.persist(ctx, tx, s)
+		}
+		u := updates[0]
+		if u.ID < s.offset || u.ID < 0 || u.ID == math.MaxInt64 {
+			return nil
+		}
+		s.offset = u.ID + 1
+		s.lastUpdate = time.Now()
+		if b.valid(u.Callback, s, time.Now()) {
+			accepted, err := b.apply(ctx, tx, &s, u.Callback.Data)
+			if err != nil {
+				return err
+			}
+			if accepted {
+				s.ack = u.Callback.ID
+				s.ackUntil = time.Now().Add(15 * time.Second)
+				answer = true
+			}
+		}
+		return b.persist(ctx, tx, s)
+	})
+	if err != nil || !answer {
+		return err
+	}
+	return b.acknowledge(ctx, pool)
+}
+
+// Answer only after the journal revision and cursor commit together. Retrying
+// an answer after a restart must never replay the journal mutation.
+func (b *Telegram) acknowledge(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := lockOwner(ctx, tx, b.owner); err != nil {
+			return err
+		}
+		s, err := b.state(ctx, tx)
+		if err != nil || s.ack == "" || time.Now().Before(s.retryAt) {
+			return err
+		}
+		if err := RequireConsent(ctx, tx, b.owner, "telegram", "journal"); err != nil {
+			return err
+		}
+		if time.Now().Before(s.ackUntil) && s.Status == "paired" {
+			var ok bool
+			if err := b.call(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": s.ack}, &ok); err != nil {
+				s.failure(err)
+				return b.persist(ctx, tx, s)
+			}
+		}
+		s.ack = ""
+		return b.persist(ctx, tx, s)
+	})
+}
+
+var callbackID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func (b *Telegram) valid(c telegramCallback, s telegramState, now time.Time) bool {
+	m := c.Message
+	return s.active(now) && callbackID.MatchString(c.ID) && c.Inline == "" &&
+		c.From.ID == b.user && c.From.Bot != nil && !*c.From.Bot &&
+		b.matches(m.Chat) && b.sentByBot(m) && m.ID == s.messageID &&
+		m.Date > 0 && m.Date <= now.Unix()+5 && now.Sub(time.Unix(m.Date, 0)) < promptLifetime &&
+		strings.HasPrefix(c.Data, s.prompt+":")
+}
+
+func (b *Telegram) apply(ctx context.Context, tx pgx.Tx, s *telegramState, data string) (bool, error) {
+	action := strings.TrimPrefix(data, s.prompt+":")
+	if s.Status == "pending" {
+		if action != "pair" {
+			return false, nil
+		}
+		s.Status = "paired"
+		s.prompt = ""
+		s.nextSend = time.Time{}
+		return true, nil
+	}
+	if s.Status != "paired" {
+		return false, nil
+	}
+	entry := Entry{Source: "telegram", ClientID: s.prompt, Revision: 1}
+	switch {
+	case !s.rated && len(action) == 1 && action[0] >= '1' && action[0] <= '5':
+		entry.Observation = Observation{
+			Kind: "check_in", ObservedAt: time.Now().In(b.zone).Format("2006-01-02T15:04:05.000000Z07:00"),
+			Timezone: b.zone.String(), Scores: map[string]int{"energy": int(action[0] - '0')},
+		}
+		if !entry.validate() {
+			return false, ErrConflict
+		}
+		s.rated = true
+	case s.rated && action == "undo":
+		entry.Revision = 2
+		entry.Withdrawn = true
+		s.prompt = ""
+	default:
+		return false, nil
+	}
+	if err := saveLocked(ctx, tx, b.owner, entry); err != nil {
+		return false, err
+	}
+	return true, nil
+}

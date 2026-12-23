@@ -252,3 +252,59 @@ it('withdraws with a new revision even when collection is off', async () => {
 		})
 	);
 });
+
+it('pairs, requests a safe menu and disconnects without sending journal text', async () => {
+	let status = 'disconnected';
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
+		if (path === '/api/journal/telegram') return { status };
+		return [];
+	});
+	render(Journal, { account: 7 });
+	await screen.findByText('Send pairing button');
+	await fireEvent.input(screen.getByLabelText('Describe one event in Polish'), {
+		target: { value: 'discard-me' }
+	});
+	vi.mocked(api.post).mockResolvedValueOnce({ status: 'pending' });
+	await fireEvent.click(button('Send pairing button'));
+	await screen.findByText(/Tap Połącz/);
+	expect(screen.queryByText('Send energy menu')).toBeNull();
+	status = 'paired';
+	await fireEvent.click(button('Refresh connection and entries'));
+	await screen.findByText('Send energy menu');
+	vi.mocked(api.post).mockResolvedValueOnce({ status: 'paired' });
+	await fireEvent.click(button('Send energy menu'));
+	await screen.findByText(/Cofnij ocenę/);
+	vi.mocked(api.post).mockResolvedValueOnce({ status: 'disconnected' });
+	await fireEvent.click(button('Disconnect Telegram'));
+	await screen.findByText('Send pairing button');
+	expect(vi.mocked(api.post).mock.calls).toEqual(
+		['pair', 'menu', 'disconnect'].map((action) => [
+			'/api/journal/telegram',
+			{ account_id: 7, action }
+		])
+	);
+});
+
+it('limits Telegram entries to withdrawal in Doctorine', async () => {
+	setup(false, [
+		{
+			source: 'telegram',
+			client_id: 'sample',
+			revision: 1,
+			kind: 'check_in',
+			scores: { energy: 4 },
+			observed_at: '2026-01-01T10:00:00Z'
+		}
+	]);
+	await screen.findByText('Withdraw');
+	expect(screen.queryByText('Correct')).toBeNull();
+	expect(screen.queryByText('Send pairing button')).toBeNull();
+	vi.spyOn(window, 'confirm').mockReturnValue(true);
+	await fireEvent.click(button('Withdraw'));
+	await screen.findByText('Entry withdrawn.');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { source: 'telegram', client_id: 'sample', revision: 2, withdrawn: true }
+	});
+});
