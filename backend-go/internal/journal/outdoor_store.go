@@ -101,30 +101,14 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 			return ErrConflict
 		}
 		if r.Action == "withdraw" {
-			if s.Summary == nil {
-				return ErrConflict
-			}
-			_, err := tx.Exec(dbctx, `UPDATE outdoor_days SET withdrawn=true,payload=NULL,fetched_at=NULL,revision=revision+1,
- area_code=NULL,retired=false,no_coverage=false
- WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day)
-			if err != nil {
-				return err
-			}
-			return disconnectOutdoor(dbctx, tx, r.Account, r.Purpose)
+			return withdrawOutdoor(dbctx, tx, r, s)
 		}
 		a, err := o.authorize(dbctx, tx, r, auto, s.Area)
 		if err != nil {
 			return err
 		}
 		if r.Action == "start" {
-			_, yesterday := a.dates(o.now())
-			if _, _, ok := bounds(yesterday, a.zone); !ok {
-				return errBoundary
-			}
-			_, err := tx.Exec(dbctx, `INSERT INTO outdoor_settings(owner_id,purpose,area_id,revision) VALUES($1,$2,$3,1)
- ON CONFLICT(owner_id,purpose) DO UPDATE SET area_id=EXCLUDED.area_id,revision=outdoor_settings.revision+1`,
-				r.Account, r.Purpose, a.id)
-			return err
+			return o.startDaily(dbctx, tx, r, a)
 		}
 		if auto && (s.Summary != nil || s.Withdrawn) {
 			return nil
@@ -172,6 +156,30 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		return err
 	}
 	return failure
+}
+
+func withdrawOutdoor(ctx context.Context, tx pgx.Tx, r outdoorRequest, s outdoorState) error {
+	if s.Summary == nil {
+		return ErrConflict
+	}
+	_, err := tx.Exec(ctx, `UPDATE outdoor_days SET withdrawn=true,payload=NULL,fetched_at=NULL,revision=revision+1,
+ area_code=NULL,retired=false,no_coverage=false
+ WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day)
+	if err != nil {
+		return err
+	}
+	return disconnectOutdoor(ctx, tx, r.Account, r.Purpose)
+}
+
+func (o Outdoors) startDaily(ctx context.Context, tx pgx.Tx, r outdoorRequest, a *area) error {
+	_, yesterday := a.dates(o.now())
+	if _, _, ok := bounds(yesterday, a.zone); !ok {
+		return errBoundary
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO outdoor_settings(owner_id,purpose,area_id,revision) VALUES($1,$2,$3,1)
+ ON CONFLICT(owner_id,purpose) DO UPDATE SET area_id=EXCLUDED.area_id,revision=outdoor_settings.revision+1`,
+		r.Account, r.Purpose, a.id)
+	return err
 }
 
 func (o Outdoors) authorize(ctx context.Context, tx pgx.Tx, r outdoorRequest, auto bool, current string) (*area, error) {
