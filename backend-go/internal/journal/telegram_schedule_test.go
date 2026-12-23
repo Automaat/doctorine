@@ -237,6 +237,9 @@ func TestTelegramLegacyWindow(t *testing.T) {
 				previous = mode
 			}
 			rev, settings := read(previous, next != 1)
+			if settings == nil {
+				t.Fatal("missing schedule in paired Telegram response")
+			}
 			settings["daytime"] = next
 			payload, err := json.Marshal(settings)
 			if err != nil {
