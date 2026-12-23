@@ -27,22 +27,51 @@ func save(ctx context.Context, pool *pgxpool.Pool, owner int, e Entry) error {
 
 func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry) error {
 	if !e.Withdrawn {
-		if err := RequireConsent(ctx, tx, owner, e.Source, "journal"); err != nil {
+		source := e.Source
+		if source == "device" {
+			source = "doctorine"
+		}
+		if err := RequireConsent(ctx, tx, owner, source, "journal"); err != nil {
 			return err
 		}
 		if _, sensitive := e.Scores["libido"]; sensitive {
-			if err := RequireConsent(ctx, tx, owner, e.Source, "sensitive"); err != nil {
+			if err := RequireConsent(ctx, tx, owner, source, "sensitive"); err != nil {
 				return err
 			}
 		}
 	}
+	return appendEntry(ctx, tx, owner, 0, e)
+}
+
+// A session edit (device zero) takes priority permanently. Only the actor
+// that wrote the latest revision can claim an identical retry of it.
+func canRevise(device, writer int, ownerEdit bool, revision, latest int32) bool {
+	if device == 0 {
+		return ownerEdit || revision > latest
+	}
+	return !ownerEdit && device == writer
+}
+
+func appendEntry(ctx context.Context, tx pgx.Tx, owner, device int, e Entry) error {
 	var latest Entry
-	err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3
- ORDER BY revision DESC LIMIT 1`, owner, e.Source, e.ClientID).Scan(&latest)
+	var writer int
+	var ownerEdit bool
+	err := tx.QueryRow(ctx, `SELECT payload,coalesce(sync_client_id,0),owner_edit FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3
+ ORDER BY revision DESC LIMIT 1`, owner, e.Source, e.ClientID).Scan(&latest, &writer, &ownerEdit)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	byOwner := device == 0 && e.Source == "device"
+	if latest.Revision > 0 && e.Source == "device" {
+		if !canRevise(device, writer, ownerEdit, e.Revision, latest.Revision) {
+			return ErrConflict
+		}
+		device = writer
+	}
 	if e.Revision <= latest.Revision {
+		if e.Source == "device" && e.Revision < latest.Revision {
+			return ErrConflict
+		}
 		var old Entry
 		err := tx.QueryRow(ctx, `SELECT payload FROM journal_entries WHERE owner_id=$1 AND source=$2 AND client_id=$3 AND revision=$4`,
 			owner, e.Source, e.ClientID, e.Revision).Scan(&old)
@@ -61,9 +90,9 @@ func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry) error {
 	if e.Withdrawn {
 		when = latest.Observation
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
- VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8)`,
-		owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e)
+	_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload,sync_client_id,owner_edit)
+ VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8,nullif($9::integer,0),$10)`,
+		owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e, device, byOwner)
 	return err
 }
 

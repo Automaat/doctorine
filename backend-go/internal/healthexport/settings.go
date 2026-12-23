@@ -99,7 +99,7 @@ func (h handler) manage(w http.ResponseWriter, r *http.Request) {
 		if raw == nil {
 			return
 		}
-		if !validJSON(raw) || decode(raw, &s.selection) != nil || !s.valid() {
+		if !httputil.ValidUploadJSON(raw) || decode(raw, &s.selection) != nil || !s.valid() {
 			httputil.WriteDetailError(w, http.StatusBadRequest, "Select supported metrics and an IANA timezone")
 			return
 		}

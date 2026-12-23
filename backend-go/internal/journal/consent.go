@@ -30,6 +30,13 @@ var catalog = []Scope{
 	{"home-assistant", "light"},
 	{"open_meteo", "weather"},
 	{"open_meteo", "air"},
+	{"device", "calendar"},
+	{"device", "work"},
+	{"device", "reading"},
+	{"device", "photography"},
+	{"device", "music"},
+	{"device", "nutrition"},
+	{"device", "movies"},
 }
 
 type Consent struct {
@@ -41,16 +48,21 @@ type Consent struct {
 // RequireConsent holds the grant against concurrent revocation until tx ends.
 // Call before writing, with the authenticated owner and a server-selected scope.
 func RequireConsent(ctx context.Context, tx pgx.Tx, owner int, source, purpose string) error {
-	if !slices.Contains(catalog, Scope{source, purpose}) {
-		return ErrDenied
-	}
-	var granted bool
-	err := tx.QueryRow(ctx, `SELECT granted FROM source_consents
- WHERE owner_id=$1 AND source=$2 AND purpose=$3 FOR SHARE`, owner, source, purpose).Scan(&granted)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !granted) {
-		return ErrDenied
-	}
+	_, err := consentRevision(ctx, tx, owner, Scope{source, purpose})
 	return err
+}
+
+func consentRevision(ctx context.Context, tx pgx.Tx, owner int, scope Scope) (int32, error) {
+	if !slices.Contains(catalog, scope) {
+		return 0, ErrDenied
+	}
+	var revision int32
+	err := tx.QueryRow(ctx, `SELECT revision FROM source_consents
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3 AND granted FOR SHARE`, owner, scope.Source, scope.Purpose).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrDenied
+	}
+	return revision, err
 }
 
 func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, error) {

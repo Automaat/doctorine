@@ -166,6 +166,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"documents":                 "SELECT id,title,document_type,issued_at,original_filename,content_type,size_bytes,sha256_hex,notes,illness_id,examination_id,created_at FROM documents WHERE owner_id=$1",
 		"test_order_history":        "SELECT h.* FROM test_order_history h JOIN test_orders o ON o.id=h.order_id WHERE o.owner_id=$1",
 		"access_grants":             "SELECT id,name,scope,expires_at,last_used_at,revoked_at,created_at FROM personal_access_tokens WHERE user_id=$1",
+		"sync_clients":              "SELECT id,scopes,created_at,expires_at,last_sync,revoked_at,cursor FROM sync_clients WHERE owner_id=$1",
 		"health_export_connections": "SELECT expires_at,metrics,timezone,last_sync FROM health_export_connections WHERE owner_id=$1",
 		"withings_connections":      "SELECT profile,last_update,incomplete,denied FROM withings_connections WHERE owner_id=$1",
 		"garmin_personal":           "SELECT profile,enabled,backfill,next_sync,revision FROM garmin_personal WHERE owner_id=$1",
@@ -178,7 +179,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"measurement_sources", "measurement_samples", "measurement_health", "blood_pressure_entries",
 		"home_assistant", "home_assistant_rooms", "garmin_context",
 		"home_context_points",
-		"journal_entries", "source_consents",
+		"journal_entries", "source_consents", "sync_aggregates",
 		"outdoor_days",
 	} {
 		sets[table] = "SELECT * FROM " + table + " WHERE owner_id=$1"

@@ -119,6 +119,7 @@ func TestExplicitLegacyOwner(t *testing.T) {
 		t.Fatal("Telegram upgrade changed existing sources or opted them in", err)
 	}
 	checkHomeContextMigration(t, conn, m)
+	checkDeviceMigration(t, conn, m)
 	if err := m.MigrateTo(ctx, 24); err != nil {
 		t.Fatal(err)
 	}
@@ -176,5 +177,30 @@ func checkHomeContextMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator
  AND EXISTS (SELECT FROM home_assistant WHERE owner_id=10 AND connected)`).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatal("context downgrade changed existing sources", err)
+	}
+}
+
+func checkDeviceMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) {
+	t.Helper()
+	ctx := t.Context()
+	if err := m.MigrateTo(ctx, 27); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MigrateTo(ctx, 28); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err := conn.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM sync_clients)
+ AND NOT EXISTS(SELECT FROM sync_aggregates) AND NOT EXISTS(SELECT FROM source_consents)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("device upgrade created a grant or observations", err)
+	}
+	if err := m.MigrateTo(ctx, 27); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT to_regclass('sync_clients') IS NULL AND to_regclass('sync_aggregates') IS NULL
+ AND NOT EXISTS(SELECT FROM outdoor_days) AND NOT EXISTS(SELECT FROM journal_entries)`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("device downgrade changed journal or outdoor tables", err)
 	}
 }
