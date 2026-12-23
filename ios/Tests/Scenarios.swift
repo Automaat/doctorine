@@ -146,15 +146,44 @@ private enum Scenarios {
       if status == 401 || status == 403 {
         try check(journal.denied)
         try rejects(try journal.save(Entry(kind: .nap, date: now)))
-        try rejects(try journal.isolateConflict(confirmedCursor: 0))
+        try rejects(try journal.resolve(.setAside, confirmedCursor: 0))
+        try rejects(try journal.resolve(.retry, confirmedCursor: 1))
       } else {
-        try rejects(try journal.isolateConflict(confirmedCursor: 9))
-        try journal.isolateConflict(confirmedCursor: 0)
+        try rejects(try journal.resolve(.setAside, confirmedCursor: 9))
+        try rejects(try journal.resolve(.retry, confirmedCursor: 9))
+        try journal.resolve(.setAside, confirmedCursor: 0)
         try check(journal.conflicts == [event.id] && journal.pending == [next])
         try check(try journal.prepare(now: now) != nil)
         try rejects(
           try journal.save(Entry(kind: .meal, date: now, replacing: journal.history[event.id])))
       }
+    }
+    // A committed before an owner edit invalidated its lost receipt.
+    for staleCursor in [false, true] {
+      var queue = try Journal(pairing: pairing())
+      let a = try Entry(kind: .nap, date: now)
+      let b = try Entry(kind: .meal, date: now)
+      try queue.save(a)
+      try queue.save(b)
+      let original = try queue.prepare(now: now)
+      try queue.receive(status: 0, body: Data(), now: now)
+      try check(try queue.prepare(now: now.addingTimeInterval(10)) == original)
+      try queue.receive(status: 409, body: Data(), now: now)
+      try queue.resolve(.setAside, confirmedCursor: staleCursor ? 0 : 1)
+      if staleCursor {
+        _ = try queue.prepare(now: now)
+        try queue.receive(status: 409, body: Data(), now: now)
+        try queue.resolve(.retry, confirmedCursor: 1)
+      }
+      try check(queue.conflicts == [a.id] && queue.pending == [b])
+      guard let body = try queue.prepare(now: now) else { throw Failure(line: #line) }
+      let batch = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+      let record = (batch?["entries"] as? [[String: Any]])?.first
+      try check(batch?["cursor"] as? Int == 1 && record?["client_id"] as? String == b.id)
+      try check(record?["revision"] as? Int == 1)
+      try queue.receive(status: 200, body: Data(#"{"cursor":2}"#.utf8), now: now)
+      try check(queue.pending.isEmpty && queue.cursor == 2)
+      try queue.save(Entry(kind: .meal, date: now, replacing: b))
     }
   }
 
@@ -176,6 +205,15 @@ private enum Scenarios {
     try check(before.day == "2025-12-31" && after.day == "2026-01-01")
     let updated = try Entry(kind: .meal, date: midnight, zone: .gmt, replacing: after)
     try check(updated.observedAt == after.observedAt)
+    let corrected = try Entry(
+      kind: .meal, date: midnight.addingTimeInterval(300), zone: .gmt, replacing: after)
+    try check(corrected.observedAt == "2026-01-01T00:05:00+01:00")
+    let earlier = try Entry(kind: .nap, date: now, zone: TimeZone(secondsFromGMT: 7200)!)
+    let later = try Entry(kind: .meal, date: now.addingTimeInterval(1200), zone: zone)
+    let tied = try Entry(kind: .hobby, date: now, zone: .gmt)
+    var history = try Journal(pairing: pairing())
+    for item in [earlier, later, tied] { try history.save(item) }
+    try check(history.newestFirst.map(\.id) == [later.id] + [earlier.id, tied.id].sorted())
   }
 
   @MainActor
@@ -206,9 +244,30 @@ private enum Scenarios {
     try check(session.screen == .locked)
     session.becomeActive()
     try check(session.screen == .locked)
+    guard let credentials = keys.saved else { throw Failure(line: #line) }
+    var pending = try vault.load(credentials)
+    let original = try pending.prepare(now: now)
+    let ahead = Date().addingTimeInterval(30 * 86400)
+    try pending.receive(status: 500, body: Data(), now: ahead)
+    try check(pending.retryDelay(now: ahead) == 2 && pending.retryDelay(now: Date()) == nil)
+    try vault.persist(pending, using: credentials)
     await session.unlock()
     await session.upload?.value
-    try check(sent != nil && session.journal?.cursor == 1)
+    try check(sent?.httpBody == original && session.journal?.cursor == 1)
+    session.lock()
+    weak var prompting: Session?
+    let resumed = Session(
+      vault: vault, keychain: keys,
+      authenticate: { _ in
+        prompting?.resignActive()
+        return true
+      }, send: { _ in (403, Data()) })
+    prompting = resumed
+    await resumed.unlock()
+    resumed.becomeActive()
+    try check(resumed.screen == .journal && resumed.journal?.history[entry.id] == entry)
+    resumed.lock()
+    await session.unlock()
     session.erase()
     try check(!vault.exists && keys.saved == nil && session.journal == nil)
     await session.unlock()

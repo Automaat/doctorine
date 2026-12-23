@@ -59,6 +59,9 @@ struct Entry: Codable, Identifiable, Equatable {
   let scores: [String: Int]?
   let source: String
   var day: String { String(observedAt.prefix(10)) }
+  var offset: String { observedAt.hasSuffix("Z") ? "UTC" : "GMT" + observedAt.suffix(6) }
+  var recordedZone: TimeZone { TimeZone(identifier: offset) ?? .gmt }
+  var instant: Date? { ISO8601DateFormatter().date(from: observedAt) }
 
   var summary: String {
     guard let (key, value) = scores?.first, let rating = Rating(rawValue: key) else {
@@ -84,9 +87,9 @@ struct Entry: Codable, Identifiable, Equatable {
     revision = (previous?.revision ?? 0) + 1
     self.kind = kind
     let formatter = ISO8601DateFormatter()
-    formatter.timeZone = zone
-    // Preserve the original calendar day when editing a score after travel.
-    if let previous, formatter.date(from: previous.observedAt) == date {
+    // The device API stores a numeric offset, without a time zone identifier.
+    formatter.timeZone = previous?.recordedZone ?? zone
+    if let previous, previous.instant == date {
       observedAt = previous.observedAt
     } else {
       observedAt = formatter.string(from: date)
@@ -114,6 +117,8 @@ private struct Upload: Encodable {
 struct Receipt: Decodable { let cursor: Int64 }
 
 struct Journal: Codable {
+  enum Resolution { case retry, setAside }
+
   let pairing: Pairing
   private(set) var history: [String: Entry] = [:]
   private(set) var pending: [Entry] = []
@@ -127,6 +132,15 @@ struct Journal: Codable {
 
   init(pairing: Pairing) { self.pairing = pairing }
 
+  var newestFirst: [Entry] {
+    history.values.map { (entry: $0, instant: $0.instant ?? .distantPast) }
+      .sorted { lhs, rhs in
+        if lhs.instant == rhs.instant { return lhs.entry.id < rhs.entry.id }
+        return lhs.instant > rhs.instant
+      }
+      .map { $0.entry }
+  }
+
   mutating func save(_ entry: Entry) throws {
     guard !denied, !conflicts.contains(entry.id),
       history[entry.id]?.revision ?? 0 == entry.revision - 1
@@ -135,9 +149,15 @@ struct Journal: Codable {
     pending.append(entry)
   }
 
+  func retryDelay(now: Date) -> TimeInterval? {
+    // A wall-clock correction can leave a persisted deadline beyond its original delay.
+    guard let remaining = retryAt?.timeIntervalSince(now), remaining > 0, remaining <= delay
+    else { return nil }
+    return remaining
+  }
+
   mutating func prepare(now: Date) throws -> Data? {
-    guard !paused, !denied, let entry = pending.first,
-      retryAt.map({ now >= $0 }) ?? true
+    guard !paused, !denied, let entry = pending.first, retryDelay(now: now) == nil
     else { return nil }
     if let inFlight { return inFlight }
     let upload = Upload(account: pairing.account, cursor: cursor, entries: [entry])
@@ -165,14 +185,16 @@ struct Journal: Codable {
   }
 
   // Only the owner can reconcile a rejected replay with the server cursor.
-  mutating func isolateConflict(confirmedCursor: Int64) throws {
+  mutating func resolve(_ action: Resolution, confirmedCursor: Int64) throws {
     guard paused, let id = pending.first?.id,
       confirmedCursor == cursor || confirmedCursor == cursor + 1
     else { throw JournalError.conflict }
-    conflicts.insert(id)
-    pending.removeAll { $0.id == id }
+    if action == .setAside {
+      conflicts.insert(id)
+      pending.removeAll { $0.id == id }
+    }
+    if action == .setAside || cursor != confirmedCursor { inFlight = nil }
     cursor = confirmedCursor
-    inFlight = nil
     paused = false
     retryAt = nil
     delay = 1

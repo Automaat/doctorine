@@ -128,8 +128,8 @@ final class Session: ObservableObject {
     sync()
   }
 
-  func resolve(cursor: Int64) throws {
-    try update { try $0.isolateConflict(confirmedCursor: cursor) }
+  func resolve(_ action: Journal.Resolution, cursor: Int64) throws {
+    try update { try $0.resolve(action, confirmedCursor: cursor) }
     sync()
   }
 
@@ -154,14 +154,15 @@ final class Session: ObservableObject {
         while !Task.isCancelled, let state = journal, !state.denied, !state.paused,
           !state.pending.isEmpty
         {
-          if let retry = state.retryAt, retry > Date() {
+          let now = Date()
+          if let delay = state.retryDelay(now: now) {
             syncing = false
-            try await Task.sleep(for: .seconds(min(300, retry.timeIntervalSinceNow)))
+            try await Task.sleep(for: .seconds(delay))
             continue
           }
           syncing = true
           var body: Data?
-          try update { body = try $0.prepare(now: Date()) }
+          try update { body = try $0.prepare(now: now) }
           guard let body, let credentials else { return }
           let (status, response) = await send(Transport.request(for: credentials, body: body))
           // An old request can finish after a lock, erase or fresh pairing.

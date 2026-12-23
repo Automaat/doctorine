@@ -89,6 +89,17 @@ private struct JournalView: View {
   @State private var editing: Entry?
   @State private var confirmed = ""
 
+  private func resolve(_ action: Journal.Resolution) {
+    do {
+      guard let cursor = Int64(confirmed) else { throw JournalError.conflict }
+      try session.resolve(action, cursor: cursor)
+      confirmed = ""
+      editing = nil
+    } catch {
+      session.warning = "Check the cursor and protected storage."
+    }
+  }
+
   var body: some View {
     if let journal = session.journal {
       Form {
@@ -100,19 +111,11 @@ private struct JournalView: View {
             )
           } else if journal.paused, let item = journal.pending.first {
             Text(
-              "Upload rejected. Review \(item.id) in Doctorine, then enter the cursor shown in Device sync. This keeps all edits for that entry local."
+              "Upload rejected. Refresh Device sync and enter the current cursor. Review \(item.id) in Doctorine before setting it aside. That keeps all edits for this entry local."
             )
             TextField("Verified cursor", text: $confirmed)
-            Button("Set aside and resume other uploads") {
-              do {
-                guard let cursor = Int64(confirmed) else { throw JournalError.conflict }
-                try session.resolve(cursor: cursor)
-                confirmed = ""
-                editing = nil
-              } catch {
-                session.warning = "Check the cursor and protected storage."
-              }
-            }
+            Button("Retry this entry") { resolve(.retry) }
+            Button("Set aside and resume other uploads") { resolve(.setAside) }
           } else if journal.pending.isEmpty {
             Label("No pending uploads", systemImage: "checkmark.circle")
           } else {
@@ -130,7 +133,7 @@ private struct JournalView: View {
           Text("Only entries from this installation. Other devices and Telegram are excluded.")
             .font(.footnote).foregroundStyle(.secondary)
           if journal.history.isEmpty { Text("No entries yet.").foregroundStyle(.secondary) }
-          ForEach(journal.history.values.sorted { $0.observedAt > $1.observedAt }) { item in
+          ForEach(journal.newestFirst) { item in
             VStack(alignment: .leading, spacing: 5) {
               Text(item.summary).font(.headline)
               Text(item.observedAt.replacingOccurrences(of: "T", with: " ")).font(
@@ -173,7 +176,12 @@ private struct Editor: View {
         }.pickerStyle(.segmented)
       }
       if editing == nil { Toggle("Choose time", isOn: $customTime) }
-      if editing != nil || customTime { DatePicker("When", selection: $date) }
+      if let editing {
+        DatePicker("When (\(editing.offset))", selection: $date)
+          .environment(\.timeZone, editing.recordedZone)
+      } else if customTime {
+        DatePicker("When", selection: $date)
+      }
       Button(editing == nil ? "Save entry" : "Save changes") {
         do {
           let entry = try Entry(
@@ -193,7 +201,7 @@ private struct Editor: View {
     .onAppear {
       guard let editing else { return }
       kind = editing.kind
-      date = ISO8601DateFormatter().date(from: editing.observedAt) ?? Date()
+      date = editing.instant ?? Date()
       if let (key, value) = editing.scores?.first, let field = Rating(rawValue: key) {
         rating = field
         score = value

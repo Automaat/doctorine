@@ -51,9 +51,11 @@ relying on them. Never attach private screenshots or records to a test report.
    pairing again.
 4. Choose a rating and score, or a timestamped event such as a nap. Save
    with the current time or select an observation time. **Edit** replaces
-   the complete local observation at the next revision. The original offset
-   is retained for an unchanged time. No free text, sensitive rating or
-   inferred values are sent.
+   the complete local observation at the next revision. The picker shows
+   and retains the recorded UTC offset even after travel. When correcting
+   across a daylight saving change, check the offset before saving. Use the
+   web editor if the offset itself must change. History sorts by instant.
+   No free text, sensitive rating or inferred values are sent.
 
 ## Offline use and conflicts
 
@@ -74,10 +76,12 @@ relying on them. Never attach private screenshots or records to a test report.
   and starts with an empty queue, a new encryption key and cursor zero,
   even for the same account. Old receipts cannot acknowledge new entries.
 - For a rejected or conflicting entry, check its identity in Doctorine and
-  the client cursor in **Settings → Device sync**. Confirm only the displayed
+  **Refresh** the client cursor in **Settings → Device sync**. Confirm only the displayed
   server cursor if it matches the local cursor or is one ahead after a lost
-  receipt. **Set aside** keeps all edits for that entry local and resumes
-  unrelated entries. Resolve the saved version through the owner session.
+  receipt. Choose **Retry this entry** if the cursor was stale. The event ID
+  and revision stay the same. If an owner edit superseded the entry, choose
+  **Set aside** to keep its edits local and resume unrelated entries.
+  Resolve the saved version through the owner session.
   Never guess a cursor. For larger differences, stop and reconcile manually.
 - After expiry, revocation or a denied purpose, a 401 or 403 quarantines
   this installation for local review. New entries, edits and retries stop.
