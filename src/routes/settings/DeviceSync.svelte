@@ -6,7 +6,7 @@
 
 	let { account }: { account: number } = $props();
 	let clients = $state<Client[]>([]);
-	let scopes = $state<Record<string, number>>({});
+	let scopes = $state<Record<string, number> | null>(null);
 	let selected = $state<string[]>([]);
 	let created = $state<(Client & { token: string }) | null>(null);
 	let busy = $state(true);
@@ -21,7 +21,7 @@
 		busy = true;
 		error = '';
 		selected = [];
-		scopes = {};
+		scopes = null;
 		try {
 			clients = await api.get<Client[]>('/api/sync/clients');
 			now = Date.now();
@@ -34,11 +34,13 @@
 	}
 
 	async function pair() {
+		const approved = scopes;
+		if (!approved || busy || !selected.length || created) return;
 		busy = true;
 		try {
 			created = await api.post('/api/sync/clients', {
 				account_id: account,
-				scopes: Object.fromEntries(selected.map((key) => [key, scopes[key]]))
+				scopes: Object.fromEntries(selected.map((key) => [key, approved[key]]))
 			});
 			await refresh();
 		} catch {
@@ -74,15 +76,25 @@
 		<Link href="/journal#consent">Choose allowed purposes in consent settings</Link>
 		<fieldset disabled={busy || !!created} class="space-y-2">
 			<legend class="text-sm font-semibold">Allow this client to upload</legend>
-			{#each Object.keys(scopes) as key}
-				<label class="flex items-center gap-2 text-sm"
-					><input type="checkbox" value={key} bind:group={selected} />{purposes[key]}</label
-				>
-			{:else}{#if !busy}<p class="text-sm">No purposes enabled.</p>{/if}{/each}
+			{#if scopes === null}
+				<p class="text-sm" role="status">
+					{busy ? 'Checking consent…' : 'Consent status unavailable.'}
+				</p>
+			{:else}
+				{#each Object.keys(scopes) as key}
+					<label class="flex items-center gap-2 text-sm"
+						><input type="checkbox" value={key} bind:group={selected} />{purposes[key]}</label
+					>
+				{:else}
+					<p class="text-sm">No purposes enabled.</p>
+				{/each}
+			{/if}
 		</fieldset>
 		<div class="flex flex-wrap gap-2">
-			<Button tone="signal" disabled={busy || !selected.length || !!created} onclick={pair}
-				>Approve client</Button
+			<Button
+				tone="signal"
+				disabled={busy || !scopes || !selected.length || !!created}
+				onclick={pair}>Approve client</Button
 			>
 			<Button disabled={busy} onclick={refresh}>Refresh</Button>
 		</div>
@@ -113,8 +125,8 @@
 				<ul>
 					{#each Object.entries(client.scopes) as [key, revision]}
 						<li>
-							{purposes[key]}{scopes[key] !== revision
-								? ' · consent changed or unavailable, pair again'
+							{purposes[key]}{scopes && scopes[key] !== revision
+								? ' · consent changed, pair again'
 								: ''}
 						</li>
 					{/each}
