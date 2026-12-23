@@ -21,7 +21,13 @@ func save(ctx context.Context, pool *pgxpool.Pool, owner int, e Entry) error {
 		if err := lockOwner(ctx, tx, owner); err != nil {
 			return err
 		}
-		return saveLocked(ctx, tx, owner, e)
+		if err := saveLocked(ctx, tx, owner, e); err != nil {
+			return err
+		}
+		if e.Source == "telegram" && e.Withdrawn {
+			return retireEnergyUndo(ctx, tx, owner, e.ClientID)
+		}
+		return nil
 	})
 }
 

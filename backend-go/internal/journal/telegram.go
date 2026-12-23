@@ -269,7 +269,9 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 	var id int64
 	steps = append(steps, func(ctx context.Context) error {
 		var err error
-		id, err = b.send(ctx, plan, nonce)
+		visible := plan
+		visible.snoozed = plan.snoozed || !s.schedule.canSnooze(b.now().In(b.zone))
+		id, err = b.send(ctx, visible, nonce)
 		return err
 	})
 
@@ -309,8 +311,17 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 		return delivery
 	}
 	err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
-		if !current.bound || current.Status != s.Status || current.revision != s.revision {
+		if !current.bound || current.Status != s.Status {
 			return ErrConflict
+		}
+		if current.revision != s.revision {
+			if id == 0 || current.Status != "paired" {
+				return ErrConflict
+			}
+			// Commit cleanup of the delivered but superseded menu before reporting the conflict.
+			current.progress.enqueue(telegramEdit{MessageID: id, Result: "expired"})
+			delivery = ErrConflict
+			return b.persist(ctx, tx, current)
 		}
 		if delivery != nil {
 			current.failure(delivery, b.now())

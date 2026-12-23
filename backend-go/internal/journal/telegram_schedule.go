@@ -126,6 +126,7 @@ type shortcut struct {
 }
 
 type progress struct {
+	Edits     []telegramEdit    `json:"edits,omitempty"`
 	Sent      map[string]string `json:"sent,omitempty"`
 	SingleDay string            `json:"single_day,omitempty"`
 	Kind      string            `json:"kind,omitempty"`
@@ -148,7 +149,7 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 			return ErrConflict
 		}
 		if hide || p.Paused {
-			s.progress.Shortcut = shortcut{}
+			s.retireShortcut()
 		}
 		if !hide {
 			// Older editors echo unknown fields when switching to Off or Two.
@@ -166,7 +167,7 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 		s.revision++
 		s.progress.OpenUntil = time.Time{}
 		if s.progress.Kind != "" && s.progress.Kind != "menu" && (!hide || s.progress.Kind == "quick" || s.progress.Kind == "events") {
-			s.prompt = ""
+			s.retirePrompt()
 		}
 		result = s
 		return b.persist(ctx, tx, s)
@@ -295,6 +296,10 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 }
 
 func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64, now time.Time) {
+	s.retirePrompt()
+	if plan.kind == "quick" {
+		s.retireShortcut()
+	}
 	if plan.kind == "pair" {
 		s.Status = "pending"
 	}

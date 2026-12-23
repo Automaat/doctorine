@@ -145,16 +145,17 @@ func TestTelegramCustomDelivery(t *testing.T) {
 	}
 	save(2, "15:44", "15:45")
 	now = now.Add(164 * time.Minute)
-	if err := replica.poll(ctx, pool); err != nil || other.calls != 0 {
+	if err := replica.poll(ctx, pool); err != nil || other.calls != 1 || other.sends != 0 {
 		t.Fatal("edit duplicated daytime prompt", err)
 	}
+	other.checkEdit(3, "Wygasło", [][]button{})
 	now = now.Add(24 * time.Hour)
 	f.fail = "sendMessage"
 	if _, ok := errors.AsType[*rateLimitError](b.poll(ctx, pool)); !ok {
 		t.Fatal("expected failed delivery")
 	}
 	now = now.Add(34 * time.Second)
-	if err := replica.poll(ctx, pool); err != nil || other.calls != 0 {
+	if err := replica.poll(ctx, pool); err != nil || other.calls != 1 {
 		t.Fatal("retried uncertain delivery", err)
 	}
 }

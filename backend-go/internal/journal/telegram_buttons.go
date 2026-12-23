@@ -39,7 +39,7 @@ func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
 	case "pair":
 		return "Połączyć z Doctorine?", [][]button{{{"Połącz", prefix + "pair"}}}
 	case "menu":
-		return "Energia · 1 (mało) – 5 (dużo)", [][]button{scoreRow(prefix, ""), {{"Cofnij ocenę", prefix + "undo"}}}
+		return "Energia · 1 (mało) – 5 (dużo)", [][]button{scoreRow(prefix, "")}
 	case "quick", "events":
 		rows := [][]button{}
 		for i, event := range quickEvents {
@@ -55,6 +55,10 @@ func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
 		}
 		return text + detailsHint, rows
 	}
+	return interviewKeyboard(kind, prefix, 0, !plan.snoozed, "")
+}
+
+func interviewKeyboard(kind, prefix string, answered int, later bool, result string) (string, [][]button) {
 	questions := interviews[kind]
 	if len(questions) == 0 {
 		return "", nil
@@ -64,18 +68,30 @@ func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
 		text += " Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
 	}
 	var legend strings.Builder
-	var rows [][]button
+	rows := [][]button{}
 	for i, q := range questions {
 		letter := "ABCD"[i : i+1]
 		legend.WriteString("\n" + letter + " · " + q.label)
-		rows = append(rows, scoreRow(prefix+letter, letter+" "))
+		if answered&(1<<i) != 0 {
+			legend.WriteString(" ✅")
+		} else if result == "" {
+			rows = append(rows, scoreRow(prefix+letter, letter+" "))
+		}
+	}
+	if result != "" {
+		return result + legend.String(), rows
 	}
 	controls := []button{{"Pomiń", prefix + "skip"}}
-	if !plan.snoozed {
+	if later && answered == 0 {
 		controls = append(controls, button{"Za 15 min", prefix + "later"})
 	}
 	rows = append(rows, controls)
 	return text + legend.String() + detailsHint, rows
+}
+
+func (p schedule) canSnooze(now time.Time) bool {
+	at := now.Add(15 * time.Minute)
+	return at.Day() == now.Day() && !p.quiet(at)
 }
 
 func (s *telegramState) openRequest(data string) bool {
@@ -113,14 +129,10 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 			s.prompt = ""
 			return true, nil
 		case "later":
-			if s.progress.Snoozed || s.progress.Answered != 0 {
+			if s.progress.Snoozed || s.progress.Answered != 0 || !s.schedule.canSnooze(now) || observed.Day() != now.Day() {
 				return false, nil
 			}
-			at := now.Add(15 * time.Minute)
-			if at.Day() != observed.Day() || s.schedule.quiet(at) {
-				return false, nil
-			}
-			s.progress.ResumeAt = at
+			s.progress.ResumeAt = now.Add(15 * time.Minute)
 			s.prompt = ""
 			return true, nil
 		}
