@@ -18,12 +18,14 @@ func opaque(kind, value string) string {
 }
 
 type batch struct {
-	cfg      config
-	from, to time.Time
-	samples  []measurements.Sample
-	states   map[string]string
-	existing map[string]measurements.Sample
-	skipped  int
+	cfg            config
+	from, to       time.Time
+	samples        []measurements.Sample
+	contexts       []measurements.GarminContext
+	contextChanges int
+	states         map[string]string
+	existing       map[string]measurements.Sample
+	skipped        int
 }
 
 func newBatch(cfg config, now time.Time, days int, previous []measurements.Reading) *batch {
@@ -179,6 +181,7 @@ func (c *client) collectEndpoints(ctx context.Context, b *batch, endpoints []end
 			b.states[metric] = "missing"
 		}
 		start := len(b.samples)
+		contextStart := len(b.contexts)
 		err := e.fetch(ctx, b)
 		if err == nil {
 			continue
@@ -195,6 +198,7 @@ func (c *client) collectEndpoints(ctx context.Context, b *batch, endpoints []end
 			return err
 		}
 		b.samples = b.samples[:start]
+		b.contexts = b.contexts[:contextStart]
 		for _, metric := range e.metrics {
 			b.states[metric] = state
 		}
@@ -262,8 +266,12 @@ func (b *batch) summary() map[string]any {
 			counts[sample.Metric]++
 		}
 	}
-	return map[string]any{
+	summary := map[string]any{
 		"days":    int(b.to.Sub(b.from).Round(24*time.Hour)/(24*time.Hour)) + 1,
 		"metrics": b.states, "counts": counts, "skipped": b.skipped,
 	}
+	if b.cfg.contextEnabled && (b.states["sleep"] != "" || b.states["session"] != "") {
+		summary["contexts"] = len(b.contexts)
+	}
+	return summary
 }

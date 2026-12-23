@@ -134,5 +134,8 @@ func (r night) addSleep(b *batch, start, end time.Time) {
 	// With no usable measurements, require explicit confirmation before hiding prior readings.
 	if len(b.samples) > before || (r.Confirmed.value != nil && *r.Confirmed.value) {
 		b.reconcileSleep(group, start, end, b.samples[before:])
+		if b.cfg.contextEnabled {
+			b.addContext(group, "sleep", "", start, end, r.StartLocal, r.EndLocal)
+		}
 	}
 }

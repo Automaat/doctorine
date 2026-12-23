@@ -98,6 +98,26 @@ func TestExplicitLegacyOwner(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal("journal upgrade changed accounts or opted them in", err)
 	}
+	exec(`INSERT INTO measurement_sources(owner_id,source_id,profile,priority)
+ VALUES(10,'garmin-personal','synthetic',10)`)
+	if err := m.MigrateTo(ctx, 24); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT (SELECT count(*)=2 FROM users)
+ AND NOT EXISTS (SELECT FROM source_consents) AND NOT EXISTS (SELECT FROM garmin_context)
+ AND EXISTS (SELECT FROM measurement_sources WHERE owner_id=10 AND profile='synthetic')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("Garmin upgrade changed existing sources or opted them in", err)
+	}
+	if err := m.MigrateTo(ctx, 23); err != nil {
+		t.Fatal(err)
+	}
+	err = conn.QueryRow(ctx, `SELECT to_regclass('garmin_context') IS NULL
+ AND NOT EXISTS (SELECT FROM source_consents)
+ AND EXISTS (SELECT FROM measurement_sources WHERE owner_id=10 AND profile='synthetic')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("Garmin downgrade lost sources or journal schema", err)
+	}
 	if err := m.MigrateTo(ctx, 22); err != nil {
 		t.Fatal(err)
 	}

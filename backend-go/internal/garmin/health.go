@@ -89,6 +89,8 @@ type night struct {
 	ID           int64              `json:"id"`
 	Start        json.RawMessage    `json:"sleepStartTimestampGMT"`
 	End          json.RawMessage    `json:"sleepEndTimestampGMT"`
+	StartLocal   json.RawMessage    `json:"sleepStartTimestampLocal"`
+	EndLocal     json.RawMessage    `json:"sleepEndTimestampLocal"`
 	Seconds      *int32             `json:"sleepTimeSeconds"`
 	Confirmed    watchField[bool]   `json:"sleepWindowConfirmed"`
 	Confirmation watchField[string] `json:"sleepWindowConfirmationType"`

@@ -155,7 +155,7 @@ func database(t *testing.T, c *client) *pgxpool.Pool {
 
 func due(t *testing.T, pool *pgxpool.Pool, c *client) {
 	t.Helper()
-	if _, err := pool.Exec(t.Context(), "UPDATE garmin_personal SET next_sync=now() WHERE owner_id=$1", c.cfg.owner); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE garmin_personal SET next_sync=$2 WHERE owner_id=$1", c.cfg.owner, time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 }

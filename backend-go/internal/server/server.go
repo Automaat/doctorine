@@ -187,6 +187,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 		r.Get("/api/measurements", measurementStore.Read)
 		r.Get("/api/measurements/daily", measurementStore.ReadDaily)
 		r.Get("/api/measurements/health", measurementStore.ReadHealth)
+		r.Get("/api/measurements/garmin-context", measurementStore.ReadGarminContext)
 		r.Get("/api/blood-pressure", measurementStore.ReadPressure)
 		r.Post("/api/blood-pressure", measurementStore.WritePressure)
 		r.Patch("/api/blood-pressure/{id}", measurementStore.WritePressure)

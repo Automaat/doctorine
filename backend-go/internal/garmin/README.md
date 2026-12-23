@@ -108,6 +108,54 @@ api garmin history --scope watch --from 2023-02-01 --to 2023-12-31 --apply
 If interrupted without a restart line, repeat the original window. Replaying
 unchanged samples adds no revisions. Do not disconnect or delete for repair.
 
+## Optional sleep and activity clocks
+
+Apply migration 024 after journal migration 023. In Doctorine, the owner
+must grant **Garmin · Sleep and activity clocks** under **Journal → Consent
+settings** (`garmin-personal/context`). No journal entry grant is needed. Set
+`DOCTORINE_GARMIN_CONTEXT_ENABLED=true` only on the personal worker and
+restart it. Omission or `false` keeps metric-only imports. The worker uses
+the configured `sleep` and `activities` scopes, profile checks and schedule.
+No new scope, endpoint request or reconnect is needed. Preview reports
+`contexts` as a count without printing times or activity details. Standalone
+preview has no database and only counts candidate windows. Scheduled sync
+and history check the owner's consent after fetching, within the transaction.
+Missing or revoked consent skips context and leaves metric imports running.
+Use
+`history --scope watch` with the usual inclusive dates for older records.
+History reports `context_changes` separately and includes it in `changes`.
+An unchanged replay reports zero changes.
+
+The worker pairs each sleep start and end timestamp in GMT with the
+corresponding local timestamp. For activities it compares `startTimeLocal`
+with `beginTimestamp` or `startTimeGMT`, and `endTimeLocal` with `endTimeGMT`.
+A conflicting pair of absolute starts leaves the start offset unknown.
+Without an absolute activity end, the original session calculation still
+uses duration. A local end alone cannot establish a device offset.
+
+Local clock inputs can be epoch milliseconds representing wall time,
+date and time separated by a space or `T`, or RFC 3339 with an explicit
+offset that resolves to the same instant. Each offset must be a whole
+number of minutes between −720 and +840. The two offsets can differ,
+including across a clock change. Missing local fields use the profile
+offset at each instant. Malformed or inconsistent fields remain unknown.
+An offset does not identify a destination, time zone or travel event.
+No coordinates, routes, activity names or raw payloads are saved.
+
+The [context read](../measurements/README.md#garmin-context) shows the
+latest collected version for each group. A missing row in a later fetch
+leaves its stored version alone. Corrections replace that group's context
+under the same revision lock used for metrics. Context-only changes leave
+metric revisions, profile days and source priority alone.
+
+To stop collection, revoke the grant or set the flag to `false` and restart
+the worker. Existing context remains readable and is included in account
+exports as `garmin_context.jsonl`. Disconnect retains history. Garmin
+delete removes the profile's context **and metrics**. Account erasure
+removes the owner's data. For a database rollback, first restore the
+previous API and worker versions. Downgrading migration 024 drops all
+stored Garmin context and leaves measurement tables intact.
+
 ## Data semantics
 
 - The worker verifies the display name and time zone every run and checks

@@ -71,7 +71,11 @@ func seedAccounts(t *testing.T, pool *pgxpool.Pool, dir string) {
  INSERT INTO supplements(owner_id,name,value_text,frequency) SELECT id,username,'1','daily' FROM users;
  INSERT INTO treatment_events(user_id,name,kind,instructions,document_id) SELECT id,username,'start','test',id FROM users;
  INSERT INTO telegram_preferences(user_id,chat_id) SELECT id,id FROM users;
- INSERT INTO measurement_sources(owner_id,source_id,profile,priority) SELECT id,'synthetic',username,1 FROM users;
+ INSERT INTO measurement_sources(owner_id,source_id,profile,priority) SELECT id,'garmin-personal',username,10 FROM users;
+ INSERT INTO garmin_context(owner_id,source_id,profile,group_id,revision,day,kind,started_at,ended_at,
+     start_offset_minutes,start_provenance,end_provenance)
+ SELECT id,'garmin-personal',username,'group',1,'2026-01-02','sleep','2026-01-01T22:00Z','2026-01-02T06:00Z',
+     345,'device','unknown' FROM users;
  INSERT INTO health_export_connections(owner_id,token_hash,expires_at,metrics,timezone)
  SELECT id,'private-'||username,now(),ARRAY['steps'],'UTC' FROM users;`)
 	if err != nil {
@@ -98,6 +102,7 @@ func checkArchive(t *testing.T, data []byte, owner, other string) {
 		t.Fatal(err)
 	}
 	found := false
+	foundContext := false
 	for _, f := range z.File {
 		r, err := f.Open()
 		if err != nil {
@@ -114,6 +119,12 @@ func checkArchive(t *testing.T, data []byte, owner, other string) {
 		if strings.HasPrefix(f.Name, "files/") && string(b) == owner {
 			found = true
 		}
+		if f.Name == "garmin_context.jsonl" && strings.Contains(string(b), owner) && strings.Contains(string(b), "345") {
+			foundContext = true
+		}
+	}
+	if !foundContext {
+		t.Fatal("missing Garmin context")
 	}
 	if !found {
 		t.Fatal("missing original")
@@ -141,6 +152,14 @@ func TestAccountBoundaries(t *testing.T) {
 		if strings.Contains(call("alice", "GET", path, "", 200), "bravo") || strings.Contains(call("bravo", "GET", path, "", 200), "alice") {
 			t.Fatal(path)
 		}
+	}
+	const contextPath = "measurements/garmin-context?from=2026-01-02&to=2026-02-01&owner_id=2"
+	call("", "GET", contextPath, "", 401)
+	call("alice", "GET", "measurements/garmin-context?from=2026-01-02&to=2026-02-02", "", 400)
+	if got := call("alice", "GET", contextPath, "", 200); !strings.Contains(got, `"profile":"alice"`) ||
+		strings.Contains(got, "bravo") || !strings.Contains(got, `"start_offset_minutes":345`) ||
+		!strings.Contains(got, `"end_offset_minutes":null`) {
+		t.Fatal(got)
 	}
 	call("alice", "GET", "documents/2/download", "", 404)
 	call("alice", "DELETE", "documents/2", "", 404)
@@ -188,7 +207,7 @@ func TestAccountBoundaries(t *testing.T) {
 	if err := auth.NewStore(pool).UpsertAdmin(t.Context(), "alice", "test"); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"users", "sessions", "personal_access_tokens", "treatment_events", "telegram_preferences", "test_order_history", "measurement_sources", "health_export_connections", "examination_results"} {
+	for _, table := range []string{"users", "sessions", "personal_access_tokens", "treatment_events", "telegram_preferences", "test_order_history", "measurement_sources", "garmin_context", "health_export_connections", "examination_results"} {
 		var n int
 		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 1 {
 			t.Fatal(table, n, err)
