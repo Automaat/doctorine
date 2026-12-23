@@ -75,6 +75,8 @@ func (s *telegramState) retireShortcut() {
 		if e.MessageID == id {
 			// Preserve the pending confirmation but invalidate any in-flight keyboard.
 			e.Kind = "events"
+			e.Attempts = 0
+			e.Retry = time.Time{}
 			s.progress.enqueue(e)
 			return
 		}

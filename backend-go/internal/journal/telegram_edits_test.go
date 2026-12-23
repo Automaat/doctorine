@@ -251,3 +251,106 @@ func TestTelegramRevokeDuringEdit(t *testing.T) {
 		t.Fatal("late edit restored state or lost committed entry", err)
 	}
 }
+
+func TestTelegramSettingsDuringSend(t *testing.T) {
+	for _, kind := range []string{"menu", "quick", "scheduled"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := t.Context()
+			b, f, pool, p := pairedInterview(t)
+			var revision int64
+			if kind == "scheduled" {
+				if _, err := b.configure(ctx, pool, 0, p, false); err != nil {
+					t.Fatal(err)
+				}
+				revision++
+			}
+			f.onCall = func(method string) {
+				if method == "sendMessage" {
+					if _, err := b.configure(ctx, pool, revision, schedule{}, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err := b.action(ctx, pool, kind); !errors.Is(err, ErrConflict) {
+				t.Fatal("expected changed settings", err)
+			}
+			f.onCall = nil
+			f.queue = append(f.queue, f.callback(2, f.buttons[0][0].Data))
+			f.poll(b, pool)
+			f.checkEdit(2, "Wygasło", [][]button{})
+			s, err := b.state(ctx, pool)
+			if err != nil || s.revision != revision+1 || s.prompt != "" || s.progress.Shortcut.Nonce != "" || f.sends != 2 || f.acks != 1 {
+				t.Fatal("superseded prompt became active", err)
+			}
+		})
+	}
+}
+
+func TestTelegramRetireShortcutEdits(t *testing.T) {
+	for _, when := range []string{"settled", "in flight", "retrying"} {
+		t.Run(when, func(t *testing.T) {
+			ctx := t.Context()
+			b, f, pool, _ := pairedInterview(t)
+			now := time.Now()
+			f.now = func() time.Time { return now }
+			b.now = f.now
+			s, err := b.action(ctx, pool, "quick")
+			if err != nil {
+				t.Fatal(err)
+			}
+			hide := func() {
+				if _, err := b.configure(ctx, pool, s.revision, schedule{}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.queue = append(f.queue, f.callback(2, s.prompt+":nap"))
+			switch when {
+			case "settled":
+				f.poll(b, pool)
+				f.checkEdit(2, "✅ Zapisano", [][]button{{{"Otwórz menu", s.prompt + ":open"}}})
+				now = now.Add(11 * time.Second)
+				if _, err = b.action(ctx, pool, "quick"); err != nil {
+					t.Fatal(err)
+				}
+				f.poll(b, pool)
+				f.checkEdit(2, "", [][]button{})
+				return
+			case "in flight":
+				f.onCall = func(method string) {
+					if method == "editMessageText" {
+						f.onCall = nil
+						hide()
+					}
+				}
+				f.poll(b, pool)
+				f.checkEdit(2, "✅ Zapisano", [][]button{{{"Otwórz menu", s.prompt + ":open"}}})
+			case "retrying":
+				f.fail = "editMessageText-timeout"
+				f.poll(b, pool)
+				now = now.Add(6 * time.Second)
+				f.poll(b, pool)
+				hide()
+				f.poll(b, pool)
+				now = now.Add(6 * time.Second)
+				f.fail = ""
+			}
+			f.poll(b, pool)
+			f.checkEdit(2, "✅ Zapisano", [][]button{})
+		})
+	}
+}
+
+func TestTelegramHideInvalidSnooze(t *testing.T) {
+	b, f, pool, p := pairedInterview(t)
+	now := time.Date(2027, 1, 1, 21, 50, 0, 0, b.zone)
+	f.now = func() time.Time { return now }
+	b.now = f.now
+	p.Evening = "21:50"
+	if _, err := b.configure(t.Context(), pool, 0, p, false); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(b, pool)
+	if len(f.buttons) != 5 || len(f.buttons[4]) != 1 || f.buttons[4][0].Text != "Pomiń" {
+		t.Fatal("offered snooze into quiet hours")
+	}
+}

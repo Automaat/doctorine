@@ -311,8 +311,17 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 		return delivery
 	}
 	err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
-		if !current.bound || current.Status != s.Status || current.revision != s.revision {
+		if !current.bound || current.Status != s.Status {
 			return ErrConflict
+		}
+		if current.revision != s.revision {
+			if id == 0 || current.Status != "paired" {
+				return ErrConflict
+			}
+			// Commit cleanup of the delivered but superseded menu before reporting the conflict.
+			current.progress.enqueue(telegramEdit{MessageID: id, Result: "expired"})
+			delivery = ErrConflict
+			return b.persist(ctx, tx, current)
 		}
 		if delivery != nil {
 			current.failure(delivery, b.now())
