@@ -242,11 +242,17 @@ out-of-range fields leave gaps. An available endpoint with no valid value
 reports `missing`, while an unsupported endpoint reports `unsupported` in
 scheduled sync. Corrections reuse the sample ID. Missing fields on an
 unchanged workout retain earlier readings. A corrected interval or time
-zone retracts omitted workout fields during extended import. A missing
-workout leaves history intact.
+zone retracts omitted workout fields during extended import. Even with
+unchanged timestamps, a duration correction retracts incompatible moving
+or elapsed times. Measurement history hides incompatible times even when
+extended collection is off. A missing workout leaves history intact.
 
 To roll back, revoke the grant or remove the flag and restart the worker.
-History remains readable and exports include `measurement_samples.jsonl`,
+The next due sync removes inactive extended metrics from the current sync
+report. Ordinary metrics and their status continue updating. Re-enable the
+flag and grant to resume on the normal schedule. Use watch history for
+older gaps. History and preview leave sync status unchanged.
+Past readings remain readable and exports include `measurement_samples.jsonl`,
 `measurement_health.jsonl` and `source_consents.jsonl`. No schema downgrade
 is needed. Disconnect retains history. Garmin delete removes all readings
 for this connection. Account erasure removes the owner's data and consent.

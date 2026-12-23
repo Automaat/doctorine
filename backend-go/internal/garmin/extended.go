@@ -45,6 +45,28 @@ func (b *batch) addExtended() {
 	b.extended = nil
 }
 
+// Only scheduled sync owns the current health report. Preview and history leave it intact.
+func (b *batch) syncExtended(ctx context.Context, tx pgx.Tx) error {
+	if err := b.applyExtended(ctx, tx); err != nil {
+		return err
+	}
+	var inactive []string
+	for _, metrics := range [][]string{extendedDailyMetrics, extendedActivityMetrics} {
+		for _, metric := range metrics {
+			if _, reported := b.states[metric]; !reported {
+				inactive = append(inactive, metric)
+			}
+		}
+	}
+	if len(inactive) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM measurement_health
+		WHERE owner_id=$1 AND source_id=$2 AND profile=$3 AND metric=ANY($4::text[])`,
+		b.cfg.owner, b.cfg.source.SourceID, b.cfg.source.Profile, inactive)
+	return err
+}
+
 func (b *batch) extendedCoverage(state string, metrics []string) {
 	if state == "" {
 		return
@@ -100,11 +122,16 @@ type extendedActivity struct {
 func (a extendedActivity) queue(b *batch, group string, start, end time.Time, seconds float64) {
 	b.extended = append(b.extended, func() {
 		before := len(b.samples)
+		// Garmin can correct duration without changing either window endpoint.
 		if v := a.Moving.value; v != nil && *v >= 0 && *v <= seconds {
 			b.add(group, "training_moving", "moving_duration", "min", *v/60, start, &end)
+		} else if old, ok := b.existing[group+"-training_moving"]; ok && old.Value > seconds/60 {
+			b.retract(group, "training_moving")
 		}
 		if v := a.Elapsed.value; v != nil && *v >= seconds && *v <= 31*86400 {
 			b.add(group, "training_elapsed", "elapsed_duration", "min", *v/60, start, &end)
+		} else if old, ok := b.existing[group+"-training_elapsed"]; ok && old.Value < seconds/60 {
+			b.retract(group, "training_elapsed")
 		}
 		if v := a.Aerobic.value; v != nil && *v >= 0 && *v <= 5 {
 			b.add(group, "training_aerobic_effect", "garmin_training_effect", "score", *v, start, &end)

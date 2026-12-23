@@ -122,7 +122,7 @@ func (c *client) sync(ctx context.Context, pool *pgxpool.Pool, connect bool) (ou
 		}
 		result.next = state.next
 		if len(b.states) > 0 {
-			if err := b.applyExtended(ctx, tx); err != nil {
+			if err := b.syncExtended(ctx, tx); err != nil {
 				return err
 			}
 			if err := store.Import(ctx, c.cfg.owner, c.cfg.source, b.changes(state.revision), b.reports(time.Now())); err != nil {

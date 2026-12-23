@@ -271,3 +271,109 @@ func TestExtendedConsentDuringSync(t *testing.T) {
 		t.Fatal(health, err)
 	}
 }
+
+func TestExtendedDurationCorrection(t *testing.T) {
+	ctx := t.Context()
+	var corrected atomic.Bool
+	c, pool := enabledHistory(t, func(w http.ResponseWriter, _ *http.Request) {
+		if !corrected.Load() {
+			fmt.Fprint(w, `[
+				{"activityId":1,"ownerId":77,"startTimeGMT":"2024-01-03 12:00:00","endTimeGMT":"2024-01-03 12:35:00",
+				 "duration":1800,"movingDuration":1750,"elapsedDuration":2100,"aerobicTrainingEffect":3},
+				{"activityId":2,"ownerId":77,"startTimeGMT":"2024-01-03 13:00:00","endTimeGMT":"2024-01-03 13:35:00",
+				 "duration":1200,"movingDuration":1100,"elapsedDuration":1300,"anaerobicTrainingEffect":0}]`)
+			return
+		}
+		fmt.Fprint(w, `[
+			{"activityId":1,"ownerId":77,"startTimeGMT":"2024-01-03 12:00:00","endTimeGMT":"2024-01-03 12:35:00","duration":1200},
+			{"activityId":2,"ownerId":77,"startTimeGMT":"2024-01-03 13:00:00","endTimeGMT":"2024-01-03 13:35:00","duration":1800,"elapsedDuration":1300}]`)
+	})
+	c.cfg.scopes = map[string]bool{"activities": true}
+	c.cfg.extendedEnabled = true
+	setExtended(t, pool, c.cfg.owner, true)
+	const flags = "--scope watch --from 2024-01-03 --to 2024-01-03"
+	runHistory(t, c, pool, flags+" --apply", nil)
+	corrected.Store(true)
+	for _, step := range []struct {
+		args, changes string
+	}{{flags, `"changes":4`}, {flags + " --apply", `"changes":4`}, {flags + " --apply", `"changes":0`}} {
+		if out := runHistory(t, c, pool, step.args, nil); !strings.Contains(out, step.changes) {
+			t.Fatal(out)
+		}
+	}
+	day := time.Date(2024, 1, 3, 0, 0, 0, 0, time.UTC)
+	rows, err := measurements.NewStore(pool).Daily(ctx, c.cfg.owner, day, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := recordID("activity", 1), recordID("activity", 2)
+	want := map[string]float64{
+		first + "-session": 20, first + "-training_elapsed": 35, first + "-training_aerobic_effect": 3,
+		second + "-session": 30, second + "-training_moving": 1100.0 / 60, second + "-training_anaerobic_effect": 0,
+	}
+	got := map[string]float64{}
+	for _, row := range rows {
+		got[row.SampleID] = row.Value
+	}
+	if !maps.Equal(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestExtendedHealthAfterOptOut(t *testing.T) {
+	ctx := t.Context()
+	var denied atomic.Bool
+	c := fakeClient(t, authenticated(t, func(w http.ResponseWriter, r *http.Request) {
+		if denied.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		fmt.Fprintf(w, `{"calendarDate":%q,"userProfileId":77,"totalSteps":1,"maxStressLevel":30}`, r.URL.Query().Get("calendarDate"))
+	}))
+	c.cfg.scopes = map[string]bool{"daily": true}
+	pool := database(t, c)
+	store := measurements.NewStore(pool)
+	for i, step := range []struct {
+		flag, grant, denied bool
+		want                string
+	}{
+		{true, false, false, ""},
+		{true, true, false, "ok"},
+		{true, false, false, ""},
+		{true, true, false, "ok"},
+		{false, true, false, ""},
+		{true, true, false, "ok"},
+		{true, true, true, "denied"},
+	} {
+		if i > 0 {
+			due(t, pool, c)
+			setExtended(t, pool, c.cfg.owner, step.grant)
+			if _, err := pool.Exec(ctx, `UPDATE measurement_health SET last_success=now()-interval '2 days' WHERE owner_id=$1 AND metric='stress_max'`, c.cfg.owner); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.cfg.extendedEnabled = step.flag
+		denied.Store(step.denied)
+		res, err := c.sync(ctx, pool, i == 0)
+		if err != nil || res.failure != nil {
+			t.Fatal(res, err)
+		}
+		rows, err := store.Health(ctx, c.cfg.owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, row := range rows {
+			got[row.Metric] = row.State
+			if row.Metric == "stress_max" && row.State == "denied" && (row.LagSeconds == nil || *row.LagSeconds < 86400) {
+				t.Fatal(row)
+			}
+		}
+		if got["stress_max"] != step.want || (!step.denied && got["steps"] != "ok") {
+			t.Fatalf("step %d: %v", i, got)
+		}
+		if i >= 1 {
+			checkHistoryRows(t, pool, 37, i+1)
+		}
+	}
+}

@@ -134,6 +134,8 @@ function relatedParts(
 			part.day === parent.day &&
 			part.observed_at === parent.observed_at &&
 			part.ended_at === parent.ended_at &&
+			(part.metric !== 'training_moving' || part.value <= parent.value) &&
+			(part.metric !== 'training_elapsed' || part.value >= parent.value) &&
 			part.timezone === parent.timezone
 			? part
 			: null;

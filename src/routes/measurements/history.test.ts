@@ -161,5 +161,16 @@ it('keeps effort and missing durations scoped to each workout window', () => {
 	const entries = history([day], selected, rows)[0].entries;
 	expect(entries[0].parts).toEqual([moving, null, null, null]);
 	expect(entries[1].parts).toEqual([null, null, effect, null]);
+	const shorter = { ...first, value: 20 };
+	const staleMoving = { ...moving, value: 29 };
+	const staleElapsed = {
+		...moving,
+		metric: 'training_elapsed',
+		definition: 'elapsed_duration',
+		value: 19
+	};
+	expect(
+		history([day], selected, [shorter, staleMoving, staleElapsed])[0].entries[0].parts
+	).toEqual([null, null, null, null]);
 	expect(history([day], selected, [effect])[0].entries).toEqual([]);
 });
