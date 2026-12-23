@@ -26,6 +26,8 @@ struct Grant: Codable, Equatable {
 
 enum Stop: String, Codable {
   case denied = "Authorization ended. Revoke in Doctorine and wipe this Mac."
+  case proxy =
+    "HTTPS forwarding failed. Verify the proxy, original work grant and cursor in Doctorine before retrying."
   case conflict = "Conflict. Compare the cursor and this day in Doctorine."
   case rejected = "Request rejected. Review settings before wiping this Mac."
 }
@@ -48,7 +50,10 @@ struct Queue: Codable {
 
   mutating func prepare(for owner: Grant, now: Date) throws -> Data? {
     guard grant == owner else { throw ClientError.mismatch }
-    guard stop == nil, now >= retryAfter else { return nil }
+    // A clock correction can put a saved deadline beyond any possible backoff.
+    guard stop == nil, now >= retryAfter || retryAfter.timeIntervalSince(now) > 900 else {
+      return nil
+    }
     if let pending { return pending }
     guard
       let day = days.values.filter({ $0.dirty && !conflicts.contains($0.day) })
@@ -62,7 +67,9 @@ struct Queue: Codable {
     return pending
   }
 
-  mutating func receive(_ request: Data, status: Int, receipt: Int?, now: Date) throws {
+  mutating func receive(
+    _ request: Data, status: Int, receipt: Int?, requiresHTTPS: Bool = false, now: Date
+  ) throws {
     guard request == pending, stop == nil else { throw ClientError.mismatch }
     switch status {
     case 200 where receipt == cursor + 1:
@@ -78,21 +85,34 @@ struct Queue: Codable {
       pending = nil
       retryAfter = .distantPast
       delay = 15
+    case 403 where requiresHTTPS: stop = .proxy
     case 401, 403: stop = .denied
     case 409: stop = .conflict
-    case 0, 200, 408, 429, 500...599:
+    case 0, 200, 300...399, 404, 408, 429, 500...599:
       retryAfter = now.addingTimeInterval(Double(delay))
       delay = min(delay * 2, 900)
     default: stop = .rejected
     }
   }
 
-  mutating func quarantine(confirmedCursor: Int) throws {
-    guard stop == .conflict, confirmedCursor == cursor,
-      let day = pendingDay
+  func acceptsCursor(_ confirmed: Int?) -> Bool {
+    confirmed == cursor || confirmed == cursor + 1
+  }
+
+  mutating func resolve(confirmedCursor: Int) throws {
+    guard acceptsCursor(confirmedCursor), let day = pendingDay
     else { throw ClientError.mismatch }
-    conflicts.insert(day)
-    pending = nil
+    switch stop {
+    case .conflict:
+      // An owner correction can invalidate a committed batch whose receipt was lost.
+      conflicts.insert(day)
+      pending = nil
+      cursor = confirmedCursor
+    case .proxy:
+      // Even if the server is one ahead, only replay can acknowledge the pending bytes.
+      break
+    default: throw ClientError.mismatch
+    }
     stop = nil
   }
 }

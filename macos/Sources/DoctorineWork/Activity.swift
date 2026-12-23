@@ -25,8 +25,8 @@ struct Sample {
     at time: Date, process: Int32, bundle: String?, idle: Double,
     selected: Set<Category>
   ) -> Sample? {
-    guard let bundle, process > 0, idle.isFinite, idle >= 0 else { return nil }
-    let category = idle < 300 ? selected.first { $0.apps.contains(bundle) } : nil
+    guard process > 0, idle.isFinite, idle >= 0 else { return nil }
+    let category = idle < 300 ? selected.first { $0.apps.contains(bundle ?? "") } : nil
     return Sample(time: time, process: process, category: category)
   }
 }

@@ -21,6 +21,7 @@ final class Agent: NSObject, ObservableObject {
   private var loop: Task<Void, Never>?
   private var upload: Task<Void, Never>?
   private var nextSync = Date.distantPast
+  private var centers: [NotificationCenter] = []
 
   func pair(account: String, client: String, revision: String, origin: String, token: String) {
     guard let storage, !storage.exists, queue == nil else {
@@ -71,16 +72,19 @@ final class Agent: NSObject, ObservableObject {
     } catch { storageFailure() }
   }
 
-  func quarantine(cursor: String) {
+  func resolve(cursor: String) {
     guard var state = queue, let confirmed = Int(cursor), !running else { return }
     do {
-      try state.quarantine(confirmedCursor: confirmed)
+      try state.resolve(confirmedCursor: confirmed)
       try persist(state, using: keychain.read())
-      status = "Conflicting day set aside. Other days can now sync."
+      status =
+        state.pending == nil
+        ? "Conflicting day set aside. Other days can now sync."
+        : "Ready to retry the saved request when you start sync."
     } catch { status = "Check the cursor and Keychain. Nothing was resumed." }
   }
 
-  func start() {
+  func start(workspace: NotificationCenter? = nil, distributed: NotificationCenter? = nil) {
     guard let queue, !selected.isEmpty, !running, queue.stop == nil else { return }
     guard (try? keychain.read().grant) == queue.grant else {
       storageFailure()
@@ -88,14 +92,16 @@ final class Agent: NSObject, ObservableObject {
     }
     running = true
     status = "Collecting selected categories. Uploads enabled."
-    let center = NSWorkspace.shared.notificationCenter
+    let center = workspace ?? NSWorkspace.shared.notificationCenter
+    let locks = distributed ?? DistributedNotificationCenter.default()
+    centers = [center, locks]
     for name in [
       NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
       NSWorkspace.sessionDidResignActiveNotification,
     ] {
       center.addObserver(self, selector: #selector(suspend), name: name, object: nil)
     }
-    DistributedNotificationCenter.default().addObserver(
+    locks.addObserver(
       self, selector: #selector(suspend), name: .init("com.apple.screenIsLocked"), object: nil)
     loop = Task {
       while !Task.isCancelled {
@@ -111,10 +117,8 @@ final class Agent: NSObject, ObservableObject {
   }
 
   func pause() {
-    if running {
-      NSWorkspace.shared.notificationCenter.removeObserver(self)
-      DistributedNotificationCenter.default().removeObserver(self)
-    }
+    for center in centers { center.removeObserver(self) }
+    centers = []
     running = false
     loop?.cancel()
     loop = nil
@@ -158,27 +162,30 @@ final class Agent: NSObject, ObservableObject {
       calendar.timeZone = .current
       sampler.observe(sample, selected: selected, calendar: calendar, days: &state.days)
       let body =
-        upload == nil && now >= nextSync
+        upload == nil && (now >= nextSync || nextSync.timeIntervalSince(now) > 300)
         ? try state.prepare(for: pairing.grant, now: now) : nil
       if state.days != queue?.days || body != nil { try persist(state, using: pairing) }
       if let body {
         upload = Task {
           guard !Task.isCancelled else { return }
-          let (status, receipt) = await Upload.send(
+          let result = await Upload.sendWithDetails(
             body, origin: pairing.grant.origin, token: pairing.token)
           guard !Task.isCancelled else { return }
-          finish(body, status: status, receipt: receipt)
+          finish(
+            body, status: result.status, receipt: result.receipt,
+            requiresHTTPS: result.requiresHTTPS)
         }
       }
     } catch { storageFailure() }
   }
 
-  private func finish(_ body: Data, status code: Int, receipt: Int?) {
+  private func finish(_ body: Data, status code: Int, receipt: Int?, requiresHTTPS: Bool) {
     upload = nil
     guard running, var state = queue else { return }
     do {
       let now = Date()
-      try state.receive(body, status: code, receipt: receipt, now: now)
+      try state.receive(
+        body, status: code, receipt: receipt, requiresHTTPS: requiresHTTPS, now: now)
       try persist(state, using: keychain.read())
       if let stop = state.stop {
         pause()

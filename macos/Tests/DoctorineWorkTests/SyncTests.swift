@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -97,27 +98,79 @@ func terminalRefusal(_ code: Int) throws {
   #expect(restored.pending == request)
   #expect(restored.cursor == 0)
   #expect(try restored.prepare(for: pairing.grant, now: .distantFuture) == nil)
-  #expect(throws: ClientError.self) { try restored.quarantine(confirmedCursor: 1) }
+  #expect(throws: ClientError.self) { try restored.resolve(confirmedCursor: 2) }
   if code == 409 {
-    try restored.quarantine(confirmedCursor: 0)
+    try restored.resolve(confirmedCursor: 0)
     #expect(restored.conflicts == ["1970-01-01"])
     #expect(try restored.prepare(for: pairing.grant, now: now) != nil)
     #expect(restored.pendingDay == "1970-01-02")
   } else {
-    #expect(throws: ClientError.self) { try restored.quarantine(confirmedCursor: 0) }
+    #expect(throws: ClientError.self) { try restored.resolve(confirmedCursor: 0) }
+    #expect(throws: ClientError.self) { try restored.resolve(confirmedCursor: 1) }
   }
+}
+
+@Test func conflictAfterLostReceipt() throws {
+  let pairing = try device()
+  var q = queue(pairing)
+  let request = try #require(try q.prepare(for: pairing.grant, now: now))
+  try q.receive(request, status: 0, receipt: nil, now: now)
+  let later = now.addingTimeInterval(15)
+  #expect(try q.prepare(for: pairing.grant, now: later) == request)
+  try q.receive(request, status: 409, receipt: nil, now: later)
+  #expect(q.cursor == 0)
+  try q.resolve(confirmedCursor: 1)
+  var restored = try pairing.open(pairing.seal(q))
+  #expect(restored.conflicts == ["1970-01-01"])
+  #expect(restored.days["1970-01-01"]?.dirty == true)
+  let next = try #require(try restored.prepare(for: pairing.grant, now: later))
+  let batch = try JSONDecoder().decode(Batch.self, from: next)
+  #expect(batch.cursor == 1)
+  #expect(batch.aggregates.first?.day == "1970-01-02")
+  #expect(batch.aggregates.first?.revision == 1)
+  try restored.receive(next, status: 200, receipt: 2, now: later)
+  #expect(try restored.prepare(for: pairing.grant, now: later) == nil)
+}
+
+@Test func proxyRequiresExplicitReviewBeforeReplay() throws {
+  let pairing = try device()
+  var q = queue(pairing)
+  let request = try #require(try q.prepare(for: pairing.grant, now: now))
+  let proxy = Data("Device sync requires HTTPS".utf8)
+  #expect(Upload.requiresHTTPS(status: 403, data: proxy))
+  #expect(!Upload.requiresHTTPS(status: 401, data: proxy))
+  #expect(!Upload.requiresHTTPS(status: 403, data: Data(#"{"detail":"Consent required"}"#.utf8)))
+  try q.receive(request, status: 403, receipt: nil, requiresHTTPS: true, now: now)
+  var restored = try pairing.open(pairing.seal(q))
+  #expect(try restored.prepare(for: pairing.grant, now: .distantFuture) == nil)
+  #expect(throws: ClientError.self) { try restored.resolve(confirmedCursor: 2) }
+  try restored.resolve(confirmedCursor: 1)
+  #expect(restored.cursor == 0)
+  #expect(try restored.prepare(for: pairing.grant, now: now) == request)
+  try restored.receive(request, status: 403, receipt: nil, now: now)
+  #expect(throws: ClientError.self) { try restored.resolve(confirmedCursor: 0) }
+}
+
+@Test func correctedClockDoesNotStrandPendingBytes() throws {
+  let pairing = try device()
+  var q = queue(pairing)
+  let request = try #require(try q.prepare(for: pairing.grant, now: now))
+  try q.receive(request, status: 404, receipt: nil, now: now.addingTimeInterval(86400))
+  var restored = try pairing.open(pairing.seal(q))
+  #expect(try restored.prepare(for: pairing.grant, now: now) == request)
 }
 
 @Test func lostReceiptAndBackoff() throws {
   let pairing = try device()
   var q = queue(pairing)
   let request = try #require(try q.prepare(for: pairing.grant, now: now))
-  for code in [500, 503, 429, 200] {
+  for code in [301, 302, 307, 404, 500, 503, 429, 200] {
     let attempt = q.retryAfter == .distantPast ? now : q.retryAfter
     let delay = q.delay
     try q.receive(request, status: code, receipt: 42, now: attempt)
     #expect(q.cursor == 0)
     #expect(q.retryAfter.timeIntervalSince(attempt) == Double(delay))
+    #expect(try q.prepare(for: pairing.grant, now: attempt) == nil)
     #expect(try q.prepare(for: pairing.grant, now: q.retryAfter) == request)
   }
 }
@@ -177,6 +230,33 @@ private final class FakeKeychain: PairingStore {
   #expect(!storage.exists)
   #expect(keychain.saved == nil)
   #expect(agent.queue == nil)
+}
+
+@Test @MainActor func pauseNotificationsStopBeforeAnySample() throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let keychain = FakeKeychain()
+  let agent = Agent(storage: try Storage(directory: directory), keychain: keychain)
+  agent.pair(
+    account: "1", client: "3", revision: "2", origin: "https://example.invalid",
+    token: try device().token)
+  agent.selected = [.coding]
+  let workspace = NotificationCenter()
+  let locks = NotificationCenter()
+  for (center, name) in [
+    (workspace, NSWorkspace.willSleepNotification),
+    (workspace, NSWorkspace.screensDidSleepNotification),
+    (workspace, NSWorkspace.sessionDidResignActiveNotification),
+    (locks, Notification.Name("com.apple.screenIsLocked")),
+  ] {
+    // Post synchronously on the main actor before the loop can ever run.
+    agent.start(workspace: workspace, distributed: locks)
+    defer { agent.pause() }
+    #expect(agent.running)
+    center.post(name: name, object: nil)
+    #expect(!agent.running)
+    #expect(agent.queue?.days.isEmpty == true)
+  }
 }
 
 @Test func uploadRequestAndReceipt() throws {

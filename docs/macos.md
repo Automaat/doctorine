@@ -26,6 +26,8 @@ swift test --package-path macos -Xswiftc -plugin-path -Xswiftc "$(xcode-select -
 ## Opt in
 
 1. Run `swift run --package-path macos DoctorineWork` to open the controls.
+   The SwiftPM executable requests regular macOS window focus so the form
+   can accept keyboard input. Opening it leaves collection and sync off.
 2. In Doctorine, enable **Device · Work and hobby totals** in **Journal →
    Consent settings**. In **Settings → Device sync**, approve a fresh client
    with only that purpose. Keep one writer for the same account and day.
@@ -71,8 +73,11 @@ beside each toggle or in [Activity.swift](../macos/Sources/DoctorineWork/Activit
   categories. Gaps, withdrawn days and days below the threshold end the count.
   A partial day below the threshold cannot establish a zero-day streak.
 - Coverage is always partial. Brief switches can be missed. Gaps over 12
-  seconds are skipped. A backwards clock or a different day-start offset
-  can leave gaps. A missing signal pauses the client. Lock, display sleep,
+  seconds are skipped, including delays from background scheduling. The
+  frequency of these gaps under App Nap has not been measured. A backwards
+  clock or a different day-start offset can leave gaps. An app with no bundle
+  identifier counts as unmapped. A missing foreground process or unavailable
+  idle signal pauses the client. Lock, display sleep,
   system sleep and user-switch notifications pause collection until an
   explicit restart. No observations means no new total. A missing field
   differs from an observed zero.
@@ -92,17 +97,24 @@ time. The Mac retains totals until wiped. Keep the queue with its pairing.
 
 - The client sends one changed day per request, oldest first. It uploads
   roughly every five minutes during collection and drains older queued days
-  first. A timeout, server error or missing receipt keeps the same request
-  for retry after 15 seconds, doubling to at most 15 minutes. A valid receipt
-  advances the cursor without discarding changes made during upload.
+  first. A timeout, redirect, 404, server error or missing receipt keeps the
+  same request for retry after 15 seconds, doubling to at most 15 minutes.
+  Redirects are never followed. A valid receipt advances the cursor without
+  discarding changes made during upload.
 - Keychain denial or a pairing mismatch pauses the app. A 400, 401 or 403
   stops retries. Grants expire after 30 days. Check the owner session for
   uploads that committed before a disconnect. An offline client cannot learn
   about revocation until it contacts the server. Pause locally as well.
+- If Doctorine reports its specific HTTPS forwarding error, repair the proxy
+  and verify that the original client and work consent revision are still
+  active. Check the client cursor in Settings, enter it and explicitly allow
+  retry. Starting sync replays the original request unchanged. A consent
+  denial or expired key cannot be resumed this way.
 - On 409, compare the affected day and cursor in Doctorine with the pending
-  request. If the server cursor matches the local cursor, enter the verified
-  value to set the day aside and resume other days. That day stays excluded
-  until wipe. For a different cursor or owner correction, follow
+  request. Enter the verified cursor to set the day aside and resume other
+  days. The server cursor must match the local cursor or be exactly one ahead
+  if a receipt was lost before an owner correction. The affected day stays
+  excluded until wipe. For any other discrepancy, follow
   [owner recovery](device-sync.md#owner-recovery-after-expiry-or-revocation).
   Never transfer queued data to a new pairing or account.
 

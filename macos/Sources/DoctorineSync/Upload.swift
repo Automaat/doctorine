@@ -41,7 +41,20 @@ package enum Upload {
   package static func send(_ body: Data, origin: URL, token: String) async -> (
     status: Int, receipt: Int?
   ) {
-    guard let request = request(body, origin: origin, token: token) else { return (400, nil) }
+    let result = await sendWithDetails(body, origin: origin, token: token)
+    return (result.status, result.receipt)
+  }
+
+  static func requiresHTTPS(status: Int, data: Data) -> Bool {
+    status == 403 && data == Data("Device sync requires HTTPS".utf8)
+  }
+
+  package static func sendWithDetails(_ body: Data, origin: URL, token: String) async -> (
+    status: Int, receipt: Int?, requiresHTTPS: Bool
+  ) {
+    guard let request = request(body, origin: origin, token: token) else {
+      return (400, nil, false)
+    }
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieStorage = nil
     config.urlCredentialStorage = nil
@@ -52,7 +65,9 @@ package enum Upload {
     do {
       let (data, response) = try await session.data(for: request)
       let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-      return (status, receipt(status: status, data: data))
-    } catch { return (0, nil) }
+      return (
+        status, receipt(status: status, data: data), requiresHTTPS(status: status, data: data)
+      )
+    } catch { return (0, nil, false) }
   }
 }

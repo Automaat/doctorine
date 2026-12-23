@@ -2,6 +2,11 @@ import SwiftUI
 
 @main
 struct DoctorineWork: App {
+  init() {
+    // SwiftPM launches an unbundled executable. Its window must accept keyboard focus.
+    NSApplication.shared.setActivationPolicy(.regular)
+  }
+
   var body: some Scene {
     Window("Doctorine · Work and hobbies", id: "work") {
       ControlPanel().frame(minWidth: 520, minHeight: 600)
@@ -45,11 +50,16 @@ struct ControlPanel: View {
           )
           if let day = state.pendingDay { Text("Pending receipt for \(day)") }
           if let stop = state.stop { Text(stop.rawValue).bold() }
-          if state.stop == .conflict {
+          if state.stop == .conflict || state.stop == .proxy {
             TextField("Confirmed server cursor", text: $form.cursor)
-            Button("Set aside this day and keep the confirmed cursor") {
-              agent.quarantine(cursor: form.cursor)
-            }.disabled(Int(form.cursor) != state.cursor)
+            Button(
+              state.stop == .proxy
+                ? "I verified the proxy fix and original grant · Allow retry"
+                : "Set aside this day and use the confirmed cursor"
+            ) {
+              agent.resolve(cursor: form.cursor)
+              form.cursor = ""
+            }.disabled(!state.acceptsCursor(Int(form.cursor)))
           }
         }
         Section("Collect while running") {

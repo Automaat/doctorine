@@ -61,7 +61,7 @@ private struct Stream {
 
 @Test func refusalSleepLockAndGaps() {
   var s = Stream()
-  s.tick(0, nil)
+  s.tick(0, process: 0)
   s.tick(5, idle: .nan)
   #expect(s.days.isEmpty)
   s.tick(10)
@@ -69,13 +69,26 @@ private struct Stream {
   s.sampler.interrupt()
   s.tick(20)
   s.tick(25)
-  s.tick(30, nil)
+  s.tick(30, process: 0)
   s.tick(35)
   s.tick(3600)
   s.tick(3605)
   #expect(s.first["active_seconds"] == 15)
   #expect(s.first["longest_seconds"] == 5)
   #expect(s.first["breaks"] == 1)
+}
+
+@Test func unbundledForegroundIsUnmapped() throws {
+  let sample = try #require(
+    Sample.foreground(
+      at: .distantPast, process: 1, bundle: nil, idle: 0, selected: [.coding]))
+  #expect(sample.category == nil)
+  var s = Stream()
+  s.tick(0, nil)
+  s.tick(5)
+  s.tick(10)
+  #expect(s.first["active_seconds"] == 5)
+  #expect(s.first["start_second"] == 5)
 }
 
 @Test func midnightAndEvening() {
