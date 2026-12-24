@@ -49,7 +49,7 @@
 			{/snippet}
 		</EmptyState>
 	{:else}
-		<div class="mb-6 flex flex-wrap items-end gap-3">
+		<div class="flex flex-wrap items-end gap-3">
 			<div class="min-w-0 flex-1 basis-64">
 				<SearchField
 					label={tr('Szukaj wskaźnika', 'Find a marker')}

@@ -19,6 +19,13 @@
 	--radius-md: var(--sui-radius-surface);
 }
 
+/* Tailwind's reset drops the margin the browser centres a dialog with. */
+@layer base {
+	dialog {
+		margin: auto;
+	}
+}
+
 body {
 	background: var(--sui-canvas);
 	color: var(--sui-text-primary);

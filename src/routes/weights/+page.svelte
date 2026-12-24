@@ -1,156 +1,240 @@
 <script lang="ts">
-	import { Button, Field, FormError, IconButton, PageHeader, Textarea } from '@smykla-skalski/sui';
+	import {
+		Button,
+		ConfirmDialog,
+		EmptyState,
+		Field,
+		IconButton,
+		Section,
+		SegmentedControl,
+		Textarea,
+		toast
+	} from '@smykla-skalski/sui';
 	import { invalidateAll } from '$app/navigation';
-	import { formatDate } from '$lib/format';
-	import { Plus } from 'lucide-svelte';
+	import { page } from '$app/state';
+	import { api } from '$lib/apiClient';
+	import { formatDate, formatDelta, formatNumber, relativeDay } from '$lib/format';
+	import { tr } from '$lib/i18n';
+	import type { WeightEntry } from '$lib/types';
+	import FormModal from '$lib/ui/FormModal.svelte';
+	import Page from '$lib/ui/Page.svelte';
+	import TrendChart from '$lib/ui/TrendChart.svelte';
 	import type { PageData } from './$types';
+	import { weightSeries, within } from './series';
+
+	const step = 20;
 
 	let { data }: { data: PageData } = $props();
-	let error = $state('');
-	let saving = $state(false);
-	let deletingId = $state<number | null>(null);
+	let adding = $state(page.url.searchParams.has('add'));
+	let removing = $state<WeightEntry | null>(null);
+	let asking = $state(false);
+	let period = $state<string | null>('12');
+	let shown = $state(step);
 
-	const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
-	const today = new Date().toISOString().slice(0, 10);
+	const entries = $derived(
+		[...data.weights].sort((left, right) => right.measured_on.localeCompare(left.measured_on))
+	);
+	const all = $derived(weightSeries(data.weights, data.readings));
+	const visible = $derived(within(all, data.today, period === 'all' ? null : Number(period)));
+	const latest = $derived(all.at(-1));
+	const earliest = $derived(visible[0]);
 
-	function value(form: FormData, key: string): string {
-		return String(form.get(key) ?? '').trim();
+	const kilograms = (value: number) => `${formatNumber(value, { maximumFractionDigits: 1 })} kg`;
+
+	async function add(form: FormData) {
+		const weight = Number(String(form.get('weight_kg')).replace(',', '.'));
+		if (!Number.isFinite(weight) || weight <= 0 || weight >= 1000)
+			throw new Error(tr('Podaj masę w kilogramach, np. 78,5', 'Enter kilograms, such as 78.5'));
+		await api.post('/api/weights', {
+			measured_on: form.get('measured_on'),
+			weight_kg: weight,
+			notes: String(form.get('notes') ?? '').trim() || null
+		});
+		await invalidateAll();
+		toast({ title: tr('Pomiar zapisany', 'Measurement saved') });
 	}
 
-	function optionalValue(form: FormData, key: string): string | null {
-		const raw = value(form, key);
-		return raw === '' ? null : raw;
-	}
-
-	async function createWeight(event: SubmitEvent) {
-		event.preventDefault();
-		error = '';
-		saving = true;
-		const formEl = event.currentTarget as HTMLFormElement;
-		const form = new FormData(formEl);
-		const payload = {
-			measured_on: value(form, 'measured_on'),
-			weight_kg: Number(value(form, 'weight_kg')),
-			notes: optionalValue(form, 'notes')
-		};
-		try {
-			const response = await fetch('/api/weights', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(payload)
-			});
-			if (!response.ok) {
-				const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-				error = body?.detail ?? 'Save failed';
-				return;
-			}
-			formEl.reset();
-			await invalidateAll();
-		} catch {
-			error = 'Save failed';
-		} finally {
-			saving = false;
-		}
-	}
-
-	async function deleteWeight(id: number) {
-		error = '';
-		deletingId = id;
-		try {
-			const response = await fetch(`/api/weights/${id}`, { method: 'DELETE' });
-			if (!response.ok && response.status !== 204) {
-				const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-				error = body?.detail ?? 'Delete failed';
-				return;
-			}
-			await invalidateAll();
-		} catch {
-			error = 'Delete failed';
-		} finally {
-			deletingId = null;
-		}
+	async function remove() {
+		if (!removing) return;
+		await api.del(`/api/weights/${removing.id}`);
+		await invalidateAll();
+		toast({ title: tr('Pomiar usunięty', 'Measurement deleted') });
 	}
 </script>
 
-<section class="space-y-6">
-	<PageHeader title="Weight" description="Log your weight and track the trend over time." />
-
-	<form
-		class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-3"
-		onsubmit={createWeight}
+{#snippet open()}
+	<Button tone="signal" onclick={() => (adding = true)}
+		>{tr('Dodaj pomiar', 'Add measurement')}</Button
 	>
-		<label class="field-label">
-			<span class="text-sm font-semibold">Date</span>
-			<input
-				name="measured_on"
-				type="date"
-				class="native-field"
-				value={today}
-				max={today}
-				required
+{/snippet}
+
+<Page title={tr('Masa ciała', 'Weight')} actions={open}>
+	{#if latest}
+		<div class="summary">
+			<div>
+				<p class="text-sm text-secondary">
+					{tr('Ostatni pomiar', 'Latest')} · {relativeDay(latest.date, data.today)}
+				</p>
+				<p class="figure">{kilograms(latest.value)}</p>
+				{#if earliest && earliest !== latest}
+					<p class="text-sm text-secondary">
+						{formatDelta(latest.value - earliest.value, { maximumFractionDigits: 1 })} kg {tr(
+							'od',
+							'since'
+						)}
+						{formatDate(earliest.date)}
+					</p>
+				{/if}
+			</div>
+			<SegmentedControl
+				label={tr('Okres', 'Period')}
+				hideLabel
+				bind:value={period}
+				options={[
+					{ value: '3', label: tr('3 mies.', '3 mo') },
+					{ value: '12', label: tr('Rok', 'Year') },
+					{ value: 'all', label: tr('Wszystko', 'All') }
+				]}
 			/>
-		</label>
-		<Field
-			label="Weight (kg)"
-			name="weight_kg"
-			type="number"
-			min="1"
-			max="999"
-			step="0.1"
-			placeholder="78.5"
+		</div>
+		{#if visible.length}
+			<TrendChart
+				points={visible}
+				label={tr('Masa ciała w czasie', 'Weight over time')}
+				format={kilograms}
+			/>
+		{:else}
+			<p class="text-secondary">
+				{tr('Brak pomiarów w tym okresie', 'No measurements in this period')}
+			</p>
+		{/if}
+	{/if}
+
+	<Section
+		title={tr('Wpisane ręcznie', 'Added by hand')}
+		count={entries.length || undefined}
+		description={data.readings.length
+			? tr(
+					'Wykres łączy je z odczytami z wagi',
+					'The chart joins these with readings from your scale'
+				)
+			: undefined}
+	>
+		{#if entries.length}
+			<ul role="list" class="rows">
+				{#each entries.slice(0, shown) as entry (entry.id)}
+					<li>
+						<span>{formatDate(entry.measured_on)}</span>
+						<strong class="tabular-nums">{kilograms(entry.weight_kg)}</strong>
+						<span class="note text-sm text-secondary">{entry.notes ?? ''}</span>
+						<IconButton
+							icon="trash"
+							label={`${tr('Usuń pomiar z', 'Delete the measurement from')} ${formatDate(entry.measured_on)}`}
+							onclick={() => {
+								removing = entry;
+								asking = true;
+							}}
+						/>
+					</li>
+				{/each}
+			</ul>
+			{#if entries.length > shown}
+				<div class="mt-3">
+					<Button onclick={() => (shown += step)}>{tr('Pokaż więcej', 'Show more')}</Button>
+				</div>
+			{/if}
+		{:else}
+			<EmptyState
+				title={tr('Nie ma ręcznych pomiarów', 'No measurements by hand')}
+				description={tr(
+					'Dodaj masę ciała, aby zobaczyć zmiany w czasie',
+					'Add your weight to see how it changes'
+				)}
+				action={open}
+			/>
+		{/if}
+	</Section>
+</Page>
+
+<FormModal
+	bind:open={adding}
+	title={tr('Dodaj masę ciała', 'Add weight')}
+	submitLabel={tr('Zapisz pomiar', 'Save measurement')}
+	save={add}
+>
+	<Field
+		label={tr('Masa (kg)', 'Weight (kg)')}
+		name="weight_kg"
+		inputmode="decimal"
+		placeholder={latest ? formatNumber(latest.value, { maximumFractionDigits: 1 }) : '78,5'}
+		autocomplete="off"
+		required
+	/>
+	<label class="field-label"
+		><span>{tr('Data', 'Date')}</span>
+		<input
+			class="native-field"
+			type="date"
+			name="measured_on"
+			value={data.today}
+			max={data.today}
 			required
 		/>
-		<label class="field-label md:col-span-3">
-			<span class="text-sm font-semibold">Notes</span>
-			<Textarea name="notes" rows={2} />
-		</label>
-		<div class="flex items-center gap-3 md:col-span-3">
-			<Button type="submit" disabled={saving} tone="signal">
-				{#snippet icon()}<Plus size={18} />{/snippet}
-				<span>{saving ? 'Saving...' : 'Add measurement'}</span>
-			</Button>
-			{#if error}
-				<FormError message={error} />
-			{/if}
-		</div>
-	</form>
+	</label>
+	<label class="field-label"
+		><span>{tr('Notatka (opcjonalnie)', 'Note (optional)')}</span>
+		<Textarea name="notes" rows={2} />
+	</label>
+</FormModal>
 
-	<div class="table-cards overflow-hidden rounded-md border border-line bg-surface">
-		<table class="data-table">
-			<thead>
-				<tr>
-					<th>Date</th>
-					<th>Weight</th>
-					<th>Notes</th>
-					<th class="text-right">Actions</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#if data.weights.length === 0}
-					<tr>
-						<td colspan="4" class="text-sm text-secondary">No weight recorded.</td>
-					</tr>
-				{:else}
-					{#each data.weights as entry}
-						<tr id={`weight-${entry.id}`} class="scroll-mt-16">
-							<td data-label="Date">
-								<div class="font-semibold">{formatDate(entry.measured_on)}</div>
-							</td>
-							<td data-label="Weight">{numberFormat.format(entry.weight_kg)} kg</td>
-							<td data-label="Notes">{entry.notes ?? '-'}</td>
-							<td data-label="Actions" class="text-right">
-								<IconButton
-									icon="trash"
-									type="button"
-									label={`Delete ${formatDate(entry.measured_on)} weight`}
-									disabled={deletingId === entry.id}
-									onclick={() => deleteWeight(entry.id)}
-								/>
-							</td>
-						</tr>
-					{/each}
-				{/if}
-			</tbody>
-		</table>
-	</div>
-</section>
+<ConfirmDialog
+	bind:open={asking}
+	title={tr('Usunąć ten pomiar?', 'Delete this measurement?')}
+	consequence={removing
+		? `${formatDate(removing.measured_on)}, ${kilograms(removing.weight_kg)}. ${tr('Tego nie da się cofnąć', 'This cannot be undone')}`
+		: ''}
+	confirmLabel={tr('Usuń pomiar', 'Delete measurement')}
+	tone="stop"
+	onconfirm={remove}
+/>
+
+<style>
+	.summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		justify-content: space-between;
+		gap: var(--sui-space-4);
+		margin-block-end: var(--sui-space-4);
+	}
+	.figure {
+		font-size: 2.5rem;
+		font-weight: 700;
+		line-height: 3rem;
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.rows li {
+		display: grid;
+		grid-template-columns: 8rem 6rem minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0 var(--sui-space-4);
+		min-block-size: 2.75rem;
+	}
+	.rows li + li {
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+	}
+	@media (max-width: 47.9375rem) {
+		.rows li {
+			grid-template-columns: 1fr auto auto;
+			padding-block: var(--sui-space-1);
+		}
+		.note:empty {
+			display: none;
+		}
+		.note {
+			order: 1;
+			grid-column: 1 / -1;
+		}
+	}
+</style>

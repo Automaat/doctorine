@@ -55,3 +55,10 @@ than one page, the tabs between them.
 	/>
 	{@render children()}
 </div>
+
+<style>
+	/* SUI spaces sections from each other. This spaces one from other content above it. */
+	.page > :global(:not(.sui-section, .sui-page-header) + .sui-section) {
+		margin-block-start: var(--sui-rhythm-section-gap);
+	}
+</style>

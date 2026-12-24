@@ -69,7 +69,7 @@
 	{/snippet}
 
 	{#if data.logged === false}
-		<div class="mb-8">
+		<div>
 			<Callout title={tr('Jak się dziś czujesz?', 'How do you feel today?')}>
 				{tr(
 					'Oceń energię, senność i nastrój. To zajmie kilka sekund',

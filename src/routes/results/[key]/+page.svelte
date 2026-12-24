@@ -121,7 +121,6 @@
 		flex-wrap: wrap;
 		align-items: end;
 		gap: var(--sui-space-5) var(--sui-space-8);
-		margin-block-end: var(--sui-rhythm-section-gap);
 	}
 	.figure {
 		font-size: 2.5rem;
