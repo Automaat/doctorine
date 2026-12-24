@@ -196,9 +196,10 @@
 			>
 			<fieldset class="space-y-3 py-3" disabled={disabled || !!pending}>
 				<p class="text-sm">
-					Leave a time blank to turn that interview off. Rate rest, energy and mood before checking
-					device data. Daytime covers sleepiness, interest and focus. Evening covers getting
-					started, enjoyment, overload and the day overall.
+					You have 30 minutes from delivery to answer each interview. Leave a time blank to turn
+					that interview off. Rate rest, energy and mood before checking device data. Daytime covers
+					sleepiness, interest and focus. Evening covers getting started, enjoyment, overload and
+					the day overall.
 				</p>
 				<div class="flex flex-wrap gap-3">
 					<label class="field-label"
