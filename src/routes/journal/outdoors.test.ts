@@ -1,13 +1,20 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { toast } from '@smykla-skalski/sui';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import Journal from './Journal.svelte';
 import OutdoorContext from './OutdoorContext.svelte';
+import { stubDialogs } from '$lib/testDialogs';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
+vi.mock('@smykla-skalski/sui', async (original) => ({
+	...(await original<typeof import('@smykla-skalski/sui')>()),
+	toast: vi.fn()
+}));
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
@@ -49,26 +56,28 @@ const response = {
 		{ purpose: 'air', area: '', settings_revision: 0, day_revision: 0 }
 	]
 };
-it('describes the disclosure before either grant and leaves unused sources idle', async () => {
+it('leaves unused sources idle', async () => {
 	vi.mocked(api.get).mockImplementation(async (path) =>
 		path === '/api/consents' ? [air, { ...weather, granted: false, revision: 0 }] : []
 	);
 	render(Journal, { account: 7 });
-	await screen.findByText(/Open-Meteo receives/);
-	expect(screen.getAllByRole('button', { name: /Grant Open-Meteo/ })).toHaveLength(2);
+	await screen.findByText('The journal is off');
+	expect(screen.queryByText('Weather and air')).toBeNull();
 	expect(api.get).toHaveBeenCalledTimes(2);
 	expect(api.post).not.toHaveBeenCalled();
 });
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 it.each([
-	['start', 'Enable daily refresh for sample'],
+	['start', 'Refresh daily'],
 	['refresh', 'Refresh this day']
 ])('requires explicit selection for %s and scopes it to weather', async (action, label) => {
 	vi.mocked(api.get).mockResolvedValue(response);
 	vi.mocked(api.post).mockResolvedValue(response);
 	render(OutdoorContext, { day, account: 7, consents: [weather, air] });
-	await screen.findByText(/0 % · complete/);
-	screen.getByText(/hourly intervals cross local midnight/);
-	screen.getByText(/Unavailable.*0\/23/);
+	await screen.findByText('Clouds');
+	expect(fact('Clouds')).toBe('0 %');
+	expect(fact('Sunshine')).toMatch(/hours cross midnight/);
+	expect(fact('Pressure')).toBe('no data');
 	expect(screen.getAllByRole('combobox')).toHaveLength(1);
 	expect(screen.queryByRole('button', { name: label })).toBeNull();
 	await fireEvent.change(screen.getByRole('combobox'), { target: { value: 'choice' } });
@@ -102,20 +111,16 @@ it.each([
 		const view = render(OutdoorContext, props);
 		await fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'choice' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Refresh this day' }));
-		await screen.findByText('No new readings available.');
-		expect(screen.queryByText('Daily summary updated.')).toBeNull();
+		await waitFor(() =>
+			expect(toast).toHaveBeenCalledExactlyOnceWith({ title: 'No new readings available' })
+		);
 		view.unmount();
 		render(OutdoorContext, props);
-		await screen.findByText(/Showing the previous summary/);
-		screen.getByText('Daily refresh · ' + area);
-		screen.getByText(
-			day +
-				' · Recorded area sample' +
-				(retired ? ' (previous definition)' : '') +
-				' · Retrieved ' +
-				saved.fetched_at
-		);
-		screen.getByText(/0 % · complete/);
+		await screen.findByText(/these are the previous ones/);
+		expect(screen.getAllByText(`Data refresh, daily · ${area}`)).toHaveLength(1);
+		expect(fact('Area of this summary')).toBe('sample' + (retired ? ' (previous definition)' : ''));
+		expect(fact('Retrieved')).toMatch(/2 Mar 2026/);
+		expect(fact('Clouds')).toBe('0 %');
 	}
 );
 
@@ -125,6 +130,36 @@ it('distinguishes an initial empty response from an observation', async () => {
 		states: [{ ...response.states[0], summary: null, no_coverage: true }]
 	});
 	render(OutdoorContext, { day, account: 7, consents: [weather, air] });
-	await screen.findByText('Unavailable for this day.');
-	expect(screen.queryByText(/Retrieved/)).toBeNull();
+	await screen.findByText(/No readings for this day/);
+	expect(screen.queryByText('Retrieved')).toBeNull();
+});
+
+it('asks before removing a summary and marks a partly covered value', async () => {
+	const [saved] = response.states;
+	const reading = {
+		name: 'temperature_2m',
+		unit: '°C',
+		value: 2.44,
+		samples: 18,
+		quality: 'partial'
+	};
+	vi.mocked(api.get).mockResolvedValue({
+		...response,
+		states: [{ ...saved, summary: { day, hours: 23, readings: [reading] } }]
+	});
+	vi.mocked(api.post).mockResolvedValue({
+		...response,
+		states: [{ ...saved, summary: null, withdrawn: true }]
+	});
+	render(OutdoorContext, { day, account: 7, consents: [weather, air] });
+	await screen.findByText('Temperature');
+	expect(fact('Temperature')).toBe('2.4 °C (18/23 h)');
+	await fireEvent.click(screen.getByRole('button', { name: 'Remove this summary' }));
+	expect(api.post).not.toHaveBeenCalled();
+	await fireEvent.click(screen.getByRole('button', { name: 'Remove summary' }));
+	await screen.findByText('The summary for this day was removed');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith(
+		'/api/journal/outdoors',
+		expect.objectContaining({ action: 'withdraw', purpose: 'weather', day_revision: 4 })
+	);
 });

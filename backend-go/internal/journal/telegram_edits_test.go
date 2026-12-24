@@ -115,7 +115,7 @@ func TestTelegramConcurrentInterviewEdits(t *testing.T) {
 	if !late {
 		t.Fatal("missing concurrent edit")
 	}
-	const intro = "Oceń wybrane pozycje w ciągu 5 minut. 1 – bardzo nisko, 5 – bardzo wysoko. Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
+	const intro = "Oceń wybrane pozycje w ciągu 30 minut od wysłania ankiety. 1 – bardzo nisko, 5 – bardzo wysoko. Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
 	const legend = "\nA · Wypoczęcie ✅\nB · Energia\nC · Nastrój"
 	f.checkEdit(2, intro+legend+detailsHint, [][]button{bRow, c, {skip}})
 	f.poll(b, pool)

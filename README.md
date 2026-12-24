@@ -9,7 +9,8 @@ Private health status and medical document manager.
 - Frontend: SvelteKit 2 + Svelte 5 + TypeScript 6
 - Backend: Go + chi + pgx
 - Database: PostgreSQL 18
-- UI: [SUI](https://github.com/smykla-skalski/sui) + Tailwind CSS
+- UI: [SUI](https://github.com/smykla-skalski/sui) + Tailwind CSS, in Polish by default
+  and English by choice. See the [interface guide](docs/ui.md)
 - Deployment: Docker Compose
 
 Exact versions live in `package.json` and `backend-go/go.mod`.
@@ -53,22 +54,22 @@ account. It is disabled by default.
 - Supplements: free-text records, dated daily or alternating schedules, ingredients and confirmed results
 - Treatment history: personal start, change and stop events with versioned corrections
 - Documents: uploaded PDFs/scans/images, stored outside the web root
-- Overview: counts and recent documents
+- Today: recent measurements, results out of range and the follow-up plan
 
 Uploads are stored under `DOCTORINE_UPLOAD_DIR`; metadata lives in Postgres.
 
 ### Account data
 
-Open **Journal** to opt in to repeated check-ins, preview Polish entries and
-correct or withdraw events. See the [journal and consent API](docs/journal.md).
+Open **Journal** to check in, add entries and correct or withdraw them. Turn
+sources on or off in **Settings → Consents**. See the [journal and consent API](docs/journal.md).
 
-Open **Settings → Your account data** to download a private ZIP or confirm
+Open **Settings → Account and access** to download a private ZIP or confirm
 erasure. Read the [account upgrade and restore guide](docs/account-ownership.md)
 before upgrading a nonempty installation. External enrollment remains disabled.
 
 ### History questions
 
-Open **History** and choose a test or recent treatment events. Nothing is
+Open **Results → Ask** and choose a test or recent treatment events. Nothing is
 queried until you choose. This works without internet access when the local
 Doctorine server is available. It uses fixed queries and sends no records to
 a model. It cannot provide diagnoses, treatment, dosing or emergency decisions.
@@ -87,7 +88,7 @@ a model. It cannot provide diagnoses, treatment, dosing or emergency decisions.
 
 ### Supplement schedules
 
-Open **Supplements** to add a product or attach a schedule to an existing
+Open **Medicines** to add a product or attach a schedule to an existing
 free-text entry. Original values, frequencies and notes stay intact. The
 seven-day preview shows planned amounts based on the browser's local date.
 Day A repeats every other calendar day from the anchor, even across a pause
@@ -101,7 +102,7 @@ or a clock change. Resume keeps the anchor by default. Restart sets a new one.
   latest `revision` (0 for a free-text entry) and the new action and fields
   to `POST /api/supplements/{id}/revisions`. Start, change, resume and restart
   take a complete plan. Pause and stop take a null plan. Effective dates must
-  stay the same or advance for new events. **Correct latest** sends
+  stay the same or advance for new events. **Correct the latest entry** sends
   `correction: true` with the same action and a replacement snapshot. It can
   move the last event back as far as the preceding event's effective date.
   Superseded revisions stay in history and are excluded from previews.
@@ -125,21 +126,39 @@ The preview uses the signed-in account's schedules and corrected treatment
 history. Checks run in Doctorine without sending records to reference sites.
 These limited checks cannot establish safety or verify actual intake.
 
-- **Possible duplicates** match ingredient names ignoring case across
-  products on the selected day. A separate product ID counts separately,
-  even with the same label. Unknown amounts stay visible. Days off, zero
+- **Names** of calcium, iron, magnesium and zinc are recognized in Polish,
+  English and Latin, ignoring case and accents. Salts count as their mineral,
+  so `Magnez`, `cytrynian magnezu` and `Magnesium citrate` are one ingredient.
+  Calcium pantothenate, calcium folates and magnesium stearate do not count,
+  because they hold next to none of the mineral. A product name such as
+  `Żelazo` counts with an unknown amount when no listed ingredient covers
+  that mineral.
+  Supplement brand names are not recognized. The list of names is in
+  `backend-go/internal/supplements/names.go`.
+- **Possible duplicates** match these minerals, and the names of other
+  ingredients ignoring case, across products on the selected day. A separate
+  product ID counts separately, even with the same label. Two salts in one
+  product are not a duplicate. Unknown amounts stay visible. Days off, zero
   amounts, paused and stopped products do not trigger duplicate or timing
   alerts. See [NIH ODS, Safety and Risk, January 2023](https://ods.od.nih.gov/factsheets/WYNTK-Consumer/).
-- **Timing** covers oral levothyroxine tablets and the ingredient names
-  `calcium`, `calcium carbonate`, `iron` and `ferrous sulfate`. The US labels
+- **Timing** covers oral levothyroxine with calcium and iron. The US labels
   describe reduced absorption within four hours. See section 17 of
   [levothyroxine sodium tablets, v108, October 28, 2026](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=d79526e0-d327-4545-a50c-99678766d817&type=display)
-  and [Synthroid, v1537, February 29, 2024](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=1e11ad30-1041-4520-10b0-8f9d30d30fcc).
-  The names `Levothyroxine`, `Levothyroxine sodium`, `Levothyroxine sodium tablets`
-  and `Synthroid` share one timeline. The last effective start or change
-  applies until a stop. A missing date or multiple events on the latest
-  effective date leave the treatment uncertain. Only a single daily clock
-  time written as `HH:MM` or `Daily HH:MM` is recognized. Other instructions
+  and [Synthroid, v1537, February 29, 2024](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=1e11ad30-1041-4520-10b0-8f9d30d30fcc),
+  and section 7.1 of [Tirosint-SOL](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5d378add-f13d-40f2-99dc-0f2340ab44b7).
+  The Polish Euthyrox N label says to take it at least two hours before iron
+  and calcium salts (section 4.5). The check keeps the stricter four, either
+  way. Levothyroxine is recognized by its Polish, English and Latin names, by
+  `Synthroid` and by the products in the
+  [Polish register](https://rejestry.ezdrowie.gov.pl/rpl/search/public) in
+  December 2026: Althyxin, Eferox, Eltroxin, Euthyrox, Letrox, Levothyroxine
+  Accord, Medithyrox, Novothyral and Tirosint, with or without a strength.
+  All these names share one timeline. The last effective start or
+  change applies until a stop. A missing date, multiple events on the latest
+  effective date or a stop that names a different product leave the treatment
+  uncertain. `Euthyrox` and `Euthyrox N 50` are the same product. `Euthyrox N 50`
+  and `Euthyrox N 75` are not. Only a single daily clock time written as
+  `HH:MM`, `Daily HH:MM` or `Codziennie HH:MM` is recognized. Other instructions
   remain unknown. The comparison uses local clock minutes on the selected
   and adjacent dates, including midnight, without time zone or DST adjustment.
 - **US tolerable upper intake levels** apply here only when the viewer selects
@@ -149,7 +168,8 @@ These limited checks cannot establish safety or verify actual intake.
   covers supplements and medicines (350 mg/day), excluding food.
   [Zinc](https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/) covers
   food and supplements together (40 mg/day). Only known elemental masses
-  named `magnesium` or `zinc` count. Food and medication amounts are unknown.
+  of magnesium or zinc count. An ingredient that names several minerals leaves
+  their totals incomplete. Food and medication amounts are unknown.
   The [habitual intake limit](https://www.ncbi.nlm.nih.gov/books/NBK109818/)
   is compared with the repeating cycle average. A single day above the same
   number is shown separately. A known subtotal above the reference establishes
@@ -157,7 +177,8 @@ These limited checks cannot establish safety or verify actual intake.
   because food or medicine amounts are missing.
 
 Each preview date includes per-ingredient `cycle_average` in the original
-unit, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
+unit and recognized `minerals`, per-product `minerals` found only in the
+product name, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
 `levothyroxine` times with local date offsets −1, 0 and 1. A known subtotal
 can remain available when the full total is unknown. Unparsed treatment
 instructions are never included in the preview.
@@ -178,7 +199,7 @@ review after a change or restart if you still need one.
   IANA `zone`, `due_on`, `requirements`, a stable `request_key` and optional
   `digest` (defaults to false). The interval option calculates a calendar
   date. The saved zone defines the local day for the schedule and cycle.
-- The follow-up plan shows due reviews and new candidates under **Now**.
+- The follow-up plan on **Today** lists due reviews and new candidates first.
   Confirm one or more matching examinations saved since scheduling and
   dated within the cycle. Every required group needs a confirmed result.
   Removing an examination invalidates its match. Results never change doses
@@ -191,7 +212,7 @@ review after a change or restart if you still need one.
 
 ### Treatment history
 
-Open **Treatment history** from the dashboard or Supplements. Each signed-in
+Open **Medicines → Treatment history**. Each signed-in
 user sees their own events. Record instructions as written. The timeline
 does not calculate doses or change supplement records.
 
@@ -212,7 +233,7 @@ does not calculate doses or change supplement records.
 
 ### Visit summary
 
-Open **Visit summary**, choose inclusive dates and load the records. Select
+Open **Doctor visit**, choose a period and load the records. Select
 sections or individual rows, enter up to three questions and preview the Polish
 A4 page. Print from the PDF viewer or download the same file. If it does not
 fit, shorten the period, edit questions or deselect rows. The browser creates
@@ -229,21 +250,21 @@ rechecks access and records before creating the preview.
 - Treatment events use the latest revision and a known effective date within
   the period. Open follow-ups include all due dates, including unscheduled ones.
 - Pressure is optional and limited to 31 days. The report uses the same
-  complete pairs and day coverage as **Pressure**.
+  complete pairs and day coverage as **Measurements → Blood pressure**.
 
 ## Habit experiments
 
-Open **Habits** to compare a usual routine (A) with a preset habit (B).
+Open **Habits** to compare a usual routine (A in the API) with a preset habit (B).
 The four-week schedule starts on the local date in the device’s
 time zone. The order, primary 1–10 rating and minimum improvement are
-fixed at creation. Use the morning option to rate yesterday’s routine
+fixed at creation. Use the morning option under **More settings** to rate yesterday’s routine
 before looking at wearable data. The diary does not load sleep scores.
 
 When you open a new plan, `GET /api/experiments/presets` returns the signed-in
 session’s selectable routines in `available` with a brief reason for each.
 The `excluded` list explains hidden routines without offering them as choices.
 It omits alcohol-related explanations. Set preferences in
-**Settings → Health profile**. An unspecified goal leaves activities open.
+**Settings → General**. An unspecified goal leaves activities open.
 Choosing no goals hides goal-specific activities. Seated-only movement
 takes precedence over walking goals. Equipment routines require a listed
 device. Food exclusions apply alongside the selected diet. The alcohol-free
@@ -271,7 +292,7 @@ The optional secondary rating is mood for morning energy, otherwise energy.
 
 ## Laboratory PDF review
 
-Open **Documents**, upload a PDF and choose **Review results**. Compare each page
+Open **Results → Documents**, add a PDF and choose **Read results**. Compare each page
 with the proposed Polish lab rows. Use **Run local OCR** for scans. If the
 preview fails, download the original and add rows manually on the matching page.
 Check the date, history key, qualifier, unit and reference range before selecting
@@ -447,7 +468,7 @@ Private project
 
 ## Follow-up scheduling contract
 
-Use the authenticated test orders API for the dashboard, reminders, weekly
+Use the authenticated test orders API for Today, reminders, weekly
 reviews and visit reports. Templates stay local until the user enables one.
 Dates use UTC except for supplement reviews, which use the saved schedule
 zone. Read the server's `today` value instead

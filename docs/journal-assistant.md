@@ -1,21 +1,21 @@
 # Journal assistant
 
-Sign in and open **Asystent dziennika** at `/journal/assistant`. The assistant
-starts off. **Włącz asystenta na ten widok** allows a single visit to use the
+Sign in and open **Assistant** at `/journal/assistant`. The assistant
+starts off. **Turn on the assistant** allows a single visit to use the
 non-private part of [Journal comparisons](journal-comparisons.md). The
 Doctorine journal grant is also required. Nothing here enables a connector,
 changes a reminder or starts a conversation elsewhere.
 
 ## One optional question
 
-- **Pokaż jedno pytanie** clears the previous report, checks today's routine
+- **Show the question** clears the previous report, checks today's routine
   coverage and reads the 90-day history again with current permissions.
   Withdrawing a source removes its contribution from the display and question
   selection. An existing routine check-in ends the interview, even when some answers are missing.
-  A spontaneous observation stays separate. **Wszystko** in the comparison
+  A spontaneous observation stays separate. **All comparisons** in the comparison
   report never adds questions.
 - The assistant offers at most one question per account, local day and tab.
-  **Pomiń dzisiaj** leaves the answer missing. Sleepiness, drive and pleasure
+  **Skip today** leaves the answer missing. Sleepiness, drive and pleasure
   are separate. Optional activity details belong in the journal. No attempt,
   no opportunity and a skipped rating never produce a pleasure score.
 - Choose a 1–5 rating, select **Sprawdź odpowiedź**, then **Edytuj** or
@@ -26,14 +26,14 @@ changes a reminder or starts a conversation elsewhere.
   earlier answer, including a withdrawn one, never overwrites that entry.
   Open the journal to check history, edit, withdraw or add an entry. Journal export and
   account erasure apply to them.
-- **Wstrzymaj plan** also pauses the comparison plan for this account in
-  this tab. **Wznów plan** resumes the plan. Enabling the assistant is
+- **Pause the plan** also pauses the comparison plan for this account in
+  this tab. **Resume the plan** resumes the plan. Enabling the assistant is
   still a separate choice. Tab storage retains only the shared pause flag
   and the last day a question was shown, never an answer or report.
-- **Wycofaj zgodę i wyczyść**, leaving the view or hiding the tab cancels
+- **Turn off and clear**, leaving the view or hiding the tab cancels
   pending reads and clears the analysis and draft. A submission already
   accepted by the server stays in the journal. Check the journal after an
-  interrupted save. To withdraw journal access, open **Dziennik i zgody**.
+  interrupted save. To withdraw journal access, open **Settings → Consents**.
 
 ## How to read the evidence
 

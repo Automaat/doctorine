@@ -1,4 +1,5 @@
 import { api } from '$lib/apiClient';
+import { tr } from './i18n';
 
 export interface Night {
 	day: string;
@@ -39,9 +40,12 @@ export function weekStart(to: string) {
 	return day.toISOString().slice(0, 10);
 }
 
-export const historyState = {
-	ok: 'Recent history in all rooms at last sync',
-	missing: 'Some rooms had missing or stale history at last sync',
-	denied: 'Access denied',
-	failed: 'Unable to read history'
-};
+/** Says what the last check of a room or a sensor found. */
+export function historyState(state: 'ok' | 'missing' | 'denied' | 'failed'): string {
+	return {
+		ok: tr('Odczyty są aktualne', 'Readings are up to date'),
+		missing: tr('Brakuje części odczytów', 'Some readings are missing'),
+		denied: tr('Home Assistant odmówił dostępu', 'Home Assistant denied access'),
+		failed: tr('Nie udało się pobrać odczytów', 'Readings could not load')
+	}[state];
+}

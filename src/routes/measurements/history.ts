@@ -1,61 +1,82 @@
 import { parseDate, type CalendarDate } from '@internationalized/date';
-import type { Reading } from '../weekly/review';
+import { formatNumber } from '$lib/format';
+import { localeTag, tr } from '$lib/i18n';
+import { unitName } from '$lib/metrics';
+import { mean, type Reading } from '../weekly/review';
 
 export type Sample = Reading & { group_id?: string; activity_category?: string };
 
+/** A measurement as its metric, definition and unit. All three must match, so sources stay comparable. */
+export type Measurement = readonly [metric: string, definition: string, unit: string];
+
 export const training = [
-	['training_moving', 'moving_duration', 'min', 'Moving time'],
-	['training_elapsed', 'elapsed_duration', 'min', 'Elapsed time'],
-	['training_aerobic_effect', 'garmin_training_effect', 'score', 'Aerobic training effect'],
-	['training_anaerobic_effect', 'garmin_training_effect', 'score', 'Anaerobic training effect']
+	['training_moving', 'moving_duration', 'min'],
+	['training_elapsed', 'elapsed_duration', 'min'],
+	['training_aerobic_effect', 'garmin_training_effect', 'score'],
+	['training_anaerobic_effect', 'garmin_training_effect', 'score']
 ] as const;
 export const sessionMetrics = ['session', ...training.map(([metric]) => metric)].join(',');
 
 export const composition = [
-	['body_fat', 'mass_fraction', 'percent', 'Body fat'],
-	['body_water', 'mass_fraction', 'percent', 'Body water'],
-	['bmi', 'body_mass_index', 'kg/m2', 'BMI'],
-	['skeletal_muscle_mass', 'garmin_index', 'kg', 'Skeletal muscle'],
-	['bone_mass', 'garmin_index', 'kg', 'Bone mass'],
-	['fat_mass', 'from_weight_and_body_fat', 'kg', 'Fat mass'],
-	['fat_free_mass', 'from_weight_and_body_fat', 'kg', 'Fat-free mass']
+	['body_fat', 'mass_fraction', 'percent'],
+	['body_water', 'mass_fraction', 'percent'],
+	['bmi', 'body_mass_index', 'kg/m2'],
+	['skeletal_muscle_mass', 'garmin_index', 'kg'],
+	['bone_mass', 'garmin_index', 'kg'],
+	['fat_mass', 'from_weight_and_body_fat', 'kg'],
+	['fat_free_mass', 'from_weight_and_body_fat', 'kg']
 ] as const;
 
 export const series = [
-	['weight', 'body_mass', 'kg', 'Weight and composition'],
-	['steps', 'daily_total', 'count', 'Steps'],
-	['distance', 'daily_total', 'm', 'Distance'],
-	['active_energy', 'daily_total', 'kcal', 'Active energy'],
-	['session', 'training_duration', 'min', 'Training sessions'],
-	['moderate_intensity', 'daily_total', 'min', 'Moderate intensity'],
-	['vigorous_intensity', 'daily_total', 'min', 'Vigorous intensity'],
-	['sedentary_time', 'daily_total', 'min', 'Sedentary time'],
-	['resting_heart_rate', 'daily_resting', 'bpm', 'Resting heart rate'],
-	['hrv', 'garmin_overnight_average', 'ms', 'HRV · Garmin overnight'],
-	['stress', 'garmin_daily_average', 'score', 'Average stress'],
-	['stress_max', 'garmin_daily_max', 'score', 'Maximum stress'],
-	['stress_time', 'daily_total', 'min', 'Time under stress'],
-	['stress_rest', 'daily_total', 'min', 'Rest time during stress monitoring'],
-	['body_battery', 'garmin_at_wake', 'score', 'Body Battery at wake'],
-	['body_battery_high', 'garmin_daily_max', 'score', 'Body Battery high'],
-	['body_battery_low', 'garmin_daily_min', 'score', 'Body Battery low'],
-	['body_battery_charged', 'daily_total', 'points', 'Body Battery charged'],
-	['body_battery_drained', 'daily_total', 'points', 'Body Battery drained'],
-	['sleep', 'total', 'min', 'Sleep duration'],
-	['sleep_score', 'garmin_overall', 'score', 'Sleep score'],
-	['sleep_awake', 'awake_duration', 'min', 'Time awake'],
-	['sleep_awakenings', 'awake_count', 'count', 'Awakenings'],
-	['sleep_heart_rate', 'average', 'bpm', 'Sleep heart rate'],
-	['sleep_respiration', 'average', 'brpm', 'Sleep respiration'],
-	['sleep_stress', 'garmin_average', 'score', 'Sleep stress']
+	['weight', 'body_mass', 'kg'],
+	['steps', 'daily_total', 'count'],
+	['distance', 'daily_total', 'm'],
+	['active_energy', 'daily_total', 'kcal'],
+	['session', 'training_duration', 'min'],
+	['moderate_intensity', 'daily_total', 'min'],
+	['vigorous_intensity', 'daily_total', 'min'],
+	['sedentary_time', 'daily_total', 'min'],
+	['resting_heart_rate', 'daily_resting', 'bpm'],
+	['hrv', 'garmin_overnight_average', 'ms'],
+	['stress', 'garmin_daily_average', 'score'],
+	['stress_max', 'garmin_daily_max', 'score'],
+	['stress_time', 'daily_total', 'min'],
+	['stress_rest', 'daily_total', 'min'],
+	['body_battery', 'garmin_at_wake', 'score'],
+	['body_battery_high', 'garmin_daily_max', 'score'],
+	['body_battery_low', 'garmin_daily_min', 'score'],
+	['body_battery_charged', 'daily_total', 'points'],
+	['body_battery_drained', 'daily_total', 'points'],
+	['sleep', 'total', 'min'],
+	['sleep_score', 'garmin_overall', 'score'],
+	['sleep_awake', 'awake_duration', 'min'],
+	['sleep_awakenings', 'awake_count', 'count'],
+	['sleep_heart_rate', 'average', 'bpm'],
+	['sleep_respiration', 'average', 'brpm'],
+	['sleep_stress', 'garmin_average', 'score']
 ] as const;
 
 export const scaleMetrics = ['weight', ...composition.map(([metric]) => metric)].join(',');
 
+/** Every measurement with a page of its own. */
+export const measurements: readonly Measurement[] = [...series, ...composition];
+
+/** Amounts per day, which a chart draws as bars from zero. The rest are levels. */
+export function isAmount([metric, definition, unit]: Measurement) {
+	return definition === 'daily_total' || unit === 'min' || metric === 'sleep_awakenings';
+}
+
+/** Amounts that keep growing until midnight, so today's value is not a full day yet. */
+export function isGrowing([metric, definition]: Measurement) {
+	return definition === 'daily_total' || metric === 'session';
+}
+
 export function monthError(month: string, current: string) {
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '0001-01')
-		return 'Enter a valid month in YYYY-MM format.';
-	return month > current ? 'Choose the current month or an earlier month.' : '';
+		return tr('Podaj miesiąc jako RRRR-MM', 'Enter a valid month in YYYY-MM format');
+	return month > current
+		? tr('Wybierz bieżący lub wcześniejszy miesiąc', 'Choose the current month or an earlier month')
+		: '';
 }
 
 export function monthRange(month: string | null, today: CalendarDate) {
@@ -75,7 +96,13 @@ export function monthRange(month: string | null, today: CalendarDate) {
 	};
 }
 
-function matches(row: Sample, [metric, definition, unit]: readonly string[]) {
+/** The last `length` days up to today, newest first. */
+export function recentDays(today: CalendarDate, length: number) {
+	const days = Array.from({ length }, (_, i) => today.subtract({ days: i }).toString());
+	return { days, from: days[length - 1], to: days[0] };
+}
+
+function matches(row: Sample, [metric, definition, unit]: Measurement) {
 	return (
 		!row.room_id && row.metric === metric && row.definition === definition && row.unit === unit
 	);
@@ -85,8 +112,12 @@ function groupKey(row: Sample) {
 	return JSON.stringify([row.source_id, row.profile, row.group_id]);
 }
 
-export function history(days: string[], selected: (typeof series)[number], rows: Sample[]) {
-	// Each response is scoped to one owner and already excludes superseded revisions.
+/**
+ * Sorts one response into days with their readings. A response belongs to one owner and already
+ * leaves out superseded revisions. Weigh-ins keep the server's order, latest first, after a weight
+ * typed by hand.
+ */
+export function history(days: string[], selected: Measurement, rows: Sample[]) {
 	const scale = selected[0] === 'weight';
 	const sessions = selected[0] === 'session';
 	const groups = new Map<string, Sample[]>();
@@ -105,7 +136,6 @@ export function history(days: string[], selected: (typeof series)[number], rows:
 		byDay.set(row.day, readings);
 	}
 	return days.map((day) => {
-		// List uses Daily's priority and latest-first order within a weight series.
 		const readings = byDay.get(day) ?? [];
 		return {
 			day,
@@ -142,22 +172,56 @@ function relatedParts(
 	});
 }
 
-export function valueText(row: Sample) {
-	const unit = row.unit === 'percent' ? '%' : row.unit === 'kg/m2' ? 'kg/m²' : row.unit;
-	return row.value.toLocaleString('en-GB', { maximumSignificantDigits: 8 }) + ' ' + unit;
+export type Day = ReturnType<typeof history>[number];
+
+function duration({ observed_at, ended_at }: Sample) {
+	return Date.parse(ended_at ?? '') - Date.parse(observed_at ?? '') || 0;
 }
 
+/**
+ * Picks the one value a day stands for, as Today and Weekly do: all training together, the first
+ * weigh-in, the longest sleep, and the mean of anything a device reports more than once.
+ */
+export function dayValue({ entries }: Day): number | null {
+	if (!entries.length) return null;
+	const rows = entries.map(({ row }) => row);
+	const [first] = rows;
+	if (first.metric === 'session') return rows.reduce((sum, { value }) => sum + value, 0);
+	if (first.metric === 'weight') return first.value;
+	if (first.metric === 'sleep')
+		return rows.reduce((best, row) => (duration(row) > duration(best) ? row : best)).value;
+	return mean(rows.map(({ value }) => value)).value;
+}
+
+/** The values of a period, newest first, with the mean of its full days. */
+export function summary(days: Day[], selected: Measurement, today: string) {
+	const points = days.map((day) => ({ day: day.day, value: dayValue(day) }));
+	const known = points.filter(
+		(point): point is { day: string; value: number } => point.value !== null
+	);
+	const full = isGrowing(selected) ? known.filter(({ day }) => day !== today) : known;
+	return { points, known, latest: known[0], average: mean(full.map(({ value }) => value)).value };
+}
+
+/** Prints the value as the source reported it, without rounding. */
+export function valueText(row: Sample) {
+	const value = formatNumber(row.value, { maximumSignificantDigits: 8 });
+	const unit = unitName(row.unit);
+	return unit ? `${value} ${unit}` : value;
+}
+
+/** Says when a reading was taken, in the time zone it was taken in. */
 export function stamp(row: Sample) {
-	if (!row.observed_at) return 'Date only';
-	if (!row.timezone) return 'Time zone unavailable';
+	if (!row.observed_at) return tr('Bez godziny', 'Date only');
+	if (!row.timezone) return tr('Brak strefy czasowej', 'Time zone unavailable');
 	if (
 		!row.ended_at &&
 		(row.definition === 'daily_total' ||
 			(row.source_id === 'garmin-personal' && row.metric !== 'weight'))
 	)
-		return 'Daily summary · ' + row.timezone;
+		return `${tr('Podsumowanie dnia', 'Daily summary')} · ${row.timezone}`;
 	try {
-		const format = new Intl.DateTimeFormat('en-GB', {
+		const format = new Intl.DateTimeFormat(localeTag(), {
 			timeZone: row.timezone,
 			day: 'numeric',
 			month: 'short',
@@ -169,6 +233,6 @@ export function stamp(row: Sample) {
 		const start = format.format(new Date(row.observed_at));
 		return row.ended_at ? start + ' – ' + format.format(new Date(row.ended_at)) : start;
 	} catch {
-		return 'Local time unavailable';
+		return tr('Nieznany czas lokalny', 'Local time unavailable');
 	}
 }

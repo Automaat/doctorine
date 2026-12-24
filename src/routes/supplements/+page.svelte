@@ -1,179 +1,249 @@
 <script lang="ts">
-	import { Button, FormError, Link, PageHeader, Section } from '@smykla-skalski/sui';
-	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { Plus } from 'lucide-svelte';
-	import { quantity, ingredientText, doseText, localDate, type Revision } from '$lib/supplements';
+	import {
+		ActionMenu,
+		Button,
+		Disclosure,
+		EmptyState,
+		Pill,
+		Section,
+		toast
+	} from '@smykla-skalski/sui';
+	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { formatDate } from '$lib/format';
+	import { count, tr } from '$lib/i18n';
+	import { currentOn, localDate, nextActions, planText, type Revision } from '$lib/supplements';
+	import { dueLabel, nowQueue, overdue } from '$lib/testOrders';
+	import type { Supplement } from '$lib/types';
+	import Page from '$lib/ui/Page.svelte';
 	import type { PageData } from './$types';
-	import ScheduleForm from './ScheduleForm.svelte';
-	import Preview from './Preview.svelte';
+	import History from './History.svelte';
 	import Review from './Review.svelte';
+	import ScheduleForm from './ScheduleForm.svelte';
+	import Today from './Today.svelte';
+
+	type Edit = { item?: Supplement; action: Revision['action']; correction?: boolean };
 
 	let { data }: { data: PageData } = $props();
-	let editing = $state<{ id: number; action: Revision['action']; correction?: boolean }>();
+	let edit = $state.raw<Edit | null>(page.url.searchParams.has('add') ? { action: 'start' } : null);
 	let today = $state('');
+	let target = $state('');
+
 	onMount(() => {
 		today = localDate();
+		target = location.hash;
 		const timer = setInterval(() => (today = localDate()), 30000);
 		return () => clearInterval(timer);
 	});
-	let error = $state('');
-	let results = $derived(new Map(data.evidence.map((e) => [e.id, e])));
 
-	async function close(saved: boolean) {
-		editing = undefined;
-		if (saved) {
-			error = '';
-			try {
-				await invalidateAll();
-			} catch {
-				error = 'Saved. Refresh to see the new schedule.';
-			}
+	const items = $derived(
+		data.supplements.map((item) => {
+			const latest = item.history.at(-1);
+			const current = currentOn(item.history, today || localDate());
+			const review = data.reviews.find(
+				(order) =>
+					order.supplement_id === item.id && order.supplement_revision === current?.revision
+			);
+			const ended = current && !current.plan ? current : undefined;
+			return { item, latest, current, review, ended };
+		})
+	);
+	const active = $derived(items.filter(({ ended }) => !ended));
+	const ended = $derived(items.filter(({ ended: entry }) => entry));
+
+	async function saved() {
+		const title = tr('Zapisano', 'Saved');
+		try {
+			await invalidateAll();
+			toast({ title });
+		} catch {
+			toast({
+				title,
+				description: tr('Odśwież stronę, aby zobaczyć zmianę', 'Refresh to see the new schedule')
+			});
 		}
 	}
-	function actions(latest?: Revision): Revision['action'][] {
-		if (!latest) return ['start'];
-		if (latest.action === 'pause') return ['resume', 'stop'];
-		if (latest.action === 'stop') return ['restart'];
-		return ['change', 'pause', 'stop'];
+
+	function verb(action: Revision['action']) {
+		const names: Record<Revision['action'], string> = {
+			start: tr('Ustaw plan', 'Add schedule'),
+			change: tr('Zmień plan', 'Change schedule'),
+			pause: tr('Zrób przerwę', 'Pause'),
+			resume: tr('Wznów', 'Resume'),
+			stop: tr('Odstaw', 'Stop'),
+			restart: tr('Zacznij ponownie', 'Restart')
+		};
+		return names[action];
+	}
+
+	function choices(item: Supplement, latest?: Revision) {
+		const steps = nextActions(latest).map((action) => ({
+			label: verb(action),
+			onselect: () => {
+				edit = { item, action };
+			}
+		}));
+		if (!latest) return steps;
+		return [
+			...steps,
+			{ separator: true as const },
+			{
+				label: tr('Popraw ostatni wpis', 'Correct the latest entry'),
+				onselect: () => {
+					edit = { item, action: latest.action, correction: true };
+				}
+			}
+		];
+	}
+
+	/** Says what the latest entry changes when it is still ahead. */
+	function ahead(latest: Revision | undefined, current: Revision | undefined) {
+		if (!latest || latest === current) return '';
+		const date = formatDate(latest.effective_on);
+		if (latest.plan) return tr(`Nowy plan od ${date}`, `New schedule from ${date}`);
+		return latest.action === 'pause'
+			? tr(`Przerwa od ${date}`, `Pause from ${date}`)
+			: tr(`Odstawienie ${date}`, `Stops on ${date}`);
 	}
 </script>
 
-<section class="space-y-6">
-	<PageHeader title="Supplements"
-		>{#snippet actions()}<Link href="/treatments">Treatment history</Link>
-			<Button
-				type="button"
-				disabled={!!editing}
-				onclick={() => (editing = { id: 0, action: 'start' })}
-				tone="signal">{#snippet icon()}<Plus size={18} />{/snippet} Add supplement</Button
-			>{/snippet}</PageHeader
+{#snippet add()}
+	<Button tone="signal" onclick={() => (edit = { action: 'start' })}
+		>{tr('Dodaj suplement', 'Add supplement')}</Button
 	>
-	{#if error}<FormError message={error} />{/if}
-	{#if editing?.id === 0}<ScheduleForm action="start" evidence={data.evidence} {close} />{/if}
-	{#if data.supplements.some((s) => s.history.length)}
-		{#key data.supplements}<Preview />{/key}
-	{/if}
-	<Section title="Products and history"
-		><div class="space-y-3">
-			{#each data.supplements as item (item.id)}
-				{const latest = $derived(item.history.at(-1))}
-				<article
-					id={`product-${item.id}`}
-					class="scroll-mt-16 space-y-3 rounded-md border border-line bg-surface p-4 wrap-anywhere"
-				>
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<div>
-							<h3 class="font-semibold">{item.name}</h3>
-							{#if item.frequency || item.value}<p class="text-sm text-secondary">
-									Free text · {item.value} · {item.frequency}
-								</p>{/if}
-							{#if item.notes}<p class="text-sm whitespace-pre-wrap">{item.notes}</p>{/if}
-						</div>
-						<div class="flex flex-wrap gap-2">
-							{#each actions(latest) as action}
-								<Button
-									type="button"
-									disabled={!!editing}
-									onclick={() => (editing = { id: item.id, action })}
-								>
-									{action === 'start' ? 'Add schedule' : action[0].toUpperCase() + action.slice(1)}
-								</Button>
-							{/each}
-							{#if latest}
-								<Button
-									type="button"
-									disabled={!!editing}
-									onclick={() =>
-										(editing = { id: item.id, action: latest.action, correction: true })}
-								>
-									Correct latest
-								</Button>
-							{/if}
-						</div>
-					</div>
-					{#if latest}
-						<p class="text-sm">
-							Latest revision · {latest.action} from {latest.effective_on}
-							{#if latest.plan}
-								· {[latest.plan.b ? 'Alternating A/B' : 'Daily', latest.plan.purpose]
-									.filter(Boolean)
-									.join(' · ')}
-							{/if}
-						</p>
-						{#if today}
-							{const current = $derived(
-								item.history.findLast(
-									(v, i) => !item.history[i + 1]?.correction && v.effective_on <= today
-								)
-							)}
-							{#if current?.plan}
-								{const review = $derived(
-									data.reviews.find(
-										(o) =>
-											o.supplement_id === item.id && o.supplement_revision === current?.revision
-									)
-								)}
-								{#key [item.id, current.revision, review?.id, review?.revision, today].join('-')}
-									<Review id={item.id} {today} {current} {review} evidence={data.evidence} />
-								{/key}
-							{/if}
-						{/if}
-						<details>
-							<summary class="cursor-pointer text-sm font-semibold"
-								>History ({item.history.length})</summary
-							>
-							<ol class="mt-2 space-y-3 text-sm">
-								{#each item.history.toReversed() as v}
-									<li class="space-y-1 border-t border-line pt-2">
-										<p>
-											<strong>{v.effective_on} · {v.action}</strong> · Revision {v.revision}
-											{#if v.correction}
-												· Corrects revision {v.revision - 1}{/if}
-											{#if item.history[v.revision]?.correction}
-												· Superseded{/if}
-											{#if today}
-												· Saved <time datetime={v.recorded_at}
-													>{localDate(new Date(v.recorded_at))}</time
-												>{/if}
-										</p>
-										{#if v.plan}
-											{const p = $derived(v.plan)}
-											{#if p.purpose}<p>{p.purpose}</p>{/if}
-											<p>
-												{p.b
-													? `A from ${p.anchor} · ${doseText(p.a)} / B · ${doseText(p.b)}`
-													: `Daily · ${doseText(p.a)}`}
-											</p>
-											<p>
-												Per serving · Product {[quantity(p.product), ingredientText(p.components)]
-													.filter(Boolean)
-													.join(' · ')}
-											</p>
-										{/if}
-										{#each v.result_ids as id}
-											{const result = $derived(results.get(id))}
-											{#if result}
-												<Link href={`/examinations/${result.examination_id}`} class="block"
-													>{result.exam_date} · {result.name} ({result.test_key})</Link
-												>
-											{/if}
-										{/each}
-									</li>
-								{/each}
-							</ol>
-						</details>
+{/snippet}
+
+{#snippet product({ item, latest, current, review, ended: end }: (typeof items)[number])}
+	{const next = $derived(ahead(latest, current))}
+	<li id={`product-${item.id}`} class="product">
+		<div class="head">
+			<div class="min-w-0">
+				<h3 class="font-semibold">{item.name}</h3>
+				<p class="text-secondary">
+					{#if end}
+						{end.action === 'pause'
+							? tr('Przerwa od', 'Paused since')
+							: tr('Odstawiony', 'Stopped')}
+						{formatDate(end.effective_on)}
+					{:else if current?.plan}
+						{planText(current.plan)}
+					{:else}
+						{[item.value, item.frequency].filter(Boolean).join(', ')}
 					{/if}
-					{#if editing?.id === item.id}<ScheduleForm
-							{item}
-							action={editing.action}
-							correction={editing.correction}
-							evidence={data.evidence}
-							{close}
-						/>{/if}
-				</article>
-			{:else}<p class="text-sm text-secondary">No supplements recorded.</p>
-			{/each}
-		</div></Section
-	>
-</section>
+				</p>
+				{#if next}<p class="text-sm text-secondary">{next}</p>{/if}
+				{#if item.notes}<p class="text-sm whitespace-pre-wrap text-secondary">{item.notes}</p>{/if}
+			</div>
+			{#if review?.status === 'requested' && nowQueue(review)}
+				<Pill tone={overdue(review) ? 'danger' : 'warning'}
+					>{tr('Ocena', 'Review')} · {dueLabel(review)}</Pill
+				>
+			{/if}
+			<div class="act">
+				<ActionMenu
+					icon="more"
+					align="end"
+					label={`${tr('Opcje', 'Options')} · ${item.name}`}
+					items={choices(item, latest)}
+				/>
+			</div>
+		</div>
+		{#if latest}
+			<Disclosure
+				summary={tr('Szczegóły i historia', 'Details and history')}
+				hint={count(item.history.length, ['wpis', 'wpisy', 'wpisów'], ['entry', 'entries'])}
+				open={target === `#product-${item.id}`}
+			>
+				<div class="details">
+					{#if item.value || item.frequency}
+						<p class="text-secondary">
+							{tr('Zapis przed planem', 'Noted before the schedule')} · {[
+								item.value,
+								item.frequency
+							]
+								.filter(Boolean)
+								.join(', ')}
+						</p>
+					{/if}
+					{#if today && current?.plan}
+						{#key [item.id, current.revision, review?.id, review?.revision, today].join('-')}
+							<Review id={item.id} {today} {current} {review} evidence={data.evidence} />
+						{/key}
+					{/if}
+					<section>
+						<h4 class="mb-2 font-semibold">{tr('Historia zmian', 'History')}</h4>
+						<History history={item.history} evidence={data.evidence} mounted={!!today} />
+					</section>
+				</div>
+			</Disclosure>
+		{/if}
+	</li>
+{/snippet}
+
+<Page title={tr('Suplementy', 'Supplements')} actions={add}>
+	{#if !items.length}
+		<EmptyState
+			title={tr('Nie ma jeszcze suplementów', 'No supplements yet')}
+			description={tr(
+				'Dodaj to, co przyjmujesz, a plan na dziś pojawi się na górze',
+				'Add what you take and today’s schedule shows at the top'
+			)}
+			action={add}
+		/>
+	{:else}
+		{#if today && data.supplements.some(({ history }) => history.length)}
+			{#key data.supplements}<Today {today} />{/key}
+		{/if}
+		{#if active.length}
+			<Section title={tr('Przyjmowane', 'Taking now')} count={active.length}>
+				<ul role="list">
+					{#each active as entry (entry.item.id)}{@render product(entry)}{/each}
+				</ul>
+			</Section>
+		{/if}
+		{#if ended.length}
+			<Section title={tr('Wstrzymane i odstawione', 'Paused and stopped')} count={ended.length}>
+				<ul role="list">
+					{#each ended as entry (entry.item.id)}{@render product(entry)}{/each}
+				</ul>
+			</Section>
+		{/if}
+	{/if}
+</Page>
+
+{#key edit}
+	{#if edit}
+		<ScheduleForm
+			item={edit.item}
+			action={edit.action}
+			correction={edit.correction}
+			evidence={data.evidence}
+			{saved}
+		/>
+	{/if}
+{/key}
+
+<style>
+	.product {
+		scroll-margin-block-start: 4rem;
+		padding-block: var(--sui-space-3);
+	}
+	.product + :global(.product) {
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+	}
+	.head {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		align-items: start;
+		gap: var(--sui-space-2) var(--sui-space-4);
+	}
+	.act {
+		grid-column: 3;
+	}
+	.details {
+		display: grid;
+		gap: var(--sui-space-5);
+		font-size: var(--sui-font-size-control);
+	}
+</style>

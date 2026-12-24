@@ -24,12 +24,14 @@ location stable for Keychain access.
    managed HTTPS gateway with a separate user-bound credential restricted to
    those two GETs. Keep headers and bodies out of logs. Leave the client off
    if per-user access is unavailable.
-2. In Journal, enable **Device · Jellyfin movie totals**. In Settings →
-   Device sync, approve a fresh client with **only** that purpose. Keep the
-   one-time key visible only while transferring it. In another tab, choose
-   **Check movie pairing** under Journal → Jellyfin movies. Match the client
-   number and check the account, approved movies consent revision and zero
-   cursor. Check for changed consent in Settings before proceeding.
+2. In **Settings → Consents**, enable **Jellyfin films**. In **Settings →
+   Connections → Phone and computer**, choose **Connect a device** and select
+   only **Jellyfin films**. Keep the one-time key visible only while transferring
+   it. In another tab, open **Journal → Jellyfin films → Jellyfin connection**
+   and choose **Check movie pairing**. Match the device number and check the
+   account, consent version and position (cursor) of zero. Check for changed
+   consent in Settings before proceeding. Enter numbers without grouping spaces
+   or commas at the prompts.
 3. Run `DoctorineMovies pair`. Enter the Doctorine origin, device key, account
    number, client number, movies consent revision, Jellyfin origin and user
    token at the hidden prompts. Never put secrets in command arguments or
@@ -89,6 +91,11 @@ observation. Preview and uploads include no titles, paths or playback IDs.
   Mac's time zone at launch and the offset at each day's start. Keep client
   and server clocks aligned. Each day is partial. An unobserved day has no
   record. There is no backfill for offline playback or missing reports.
+- Restarting observation in another time zone can assign a different
+  midnight offset to a date already saved. Observation then stops at the
+  first qualifying interval. The cursor message also covers this case.
+  Leave the saved day intact. Resume in the original zone or on a day without
+  a conflicting offset. Do not quarantine a day for a time zone change.
 
 For example, one movie observed for 20 seconds, then for 25 more seconds
 on another player after restarting the observer, gives **2 observed
@@ -104,12 +111,21 @@ upload after a lost response leaves both values unchanged.
 - On conflict (409), compare `preview`, the saved day in Journal and the
   client cursor in Settings. A lost receipt followed by an owner correction
   can invalidate a replay. Run `DoctorineMovies quarantine` and enter the
-  cursor shown for this client. The conflicting day and its later edits stay
-  local. Resolve owner corrections in Doctorine.
+  position shown for this client only if it is N or N+1 as described below.
+  The conflicting day and its later edits stay local. Resolve owner corrections in Doctorine.
 - The last acknowledged cursor N starts at zero. Selecting N or N+1 does
   not acknowledge any day. To correct a mistaken selection after a restart,
   run `DoctorineMovies review`, enter the verified cursor and leave the day
   blank. Only a matching receipt advances the acknowledged cursor.
+- If the displayed position is above N+1, stop syncing. This can happen
+  when two uploads commit, each loses its receipt and the owner edits each
+  day before replay. Both `quarantine` and `review` refuse N+2. Do not guess
+  a lower position or undo the owner's changes. Use `preview` to inspect
+  retained totals. This pairing cannot resume uploads at that position.
+  Keep the local data until you have reviewed everything you need. To start
+  over, disconnect the device, revoke the Jellyfin credential and only then
+  run `remove`. **This permanently deletes all local totals, including held,
+  queued and unconfirmed days.** A new pairing starts empty.
 - If an unrelated day received a 409 after a manual cursor selection,
   verify the cursor again and quarantine that second conflict. The client
   retains the rejected aggregate and whether the cursor was selected manually.

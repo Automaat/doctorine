@@ -14,7 +14,17 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/httputil"
 )
 
-const promptLifetime = 5 * time.Minute
+const (
+	promptLifetime    = 5 * time.Minute
+	interviewLifetime = 30 * time.Minute
+)
+
+func responseLifetime(kind string) time.Duration {
+	if len(interviews[kind]) > 0 {
+		return interviewLifetime
+	}
+	return promptLifetime
+}
 
 type telegramState struct {
 	Status            string `json:"status"`

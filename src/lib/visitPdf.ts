@@ -1,6 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PageSizes, PDFDocument, rgb } from 'pdf-lib';
 import fontUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url';
+import { tr } from './i18n';
 import { visitDate, type Section } from './visit';
 
 export class LayoutError extends Error {}
@@ -42,14 +43,20 @@ export async function visitPdf(
 	function checkSpace() {
 		if (y < 68)
 			throw new LayoutError(
-				'This selection exceeds one A4 page. Shorten the period, remove details or edit your questions.'
+				tr(
+					'Wybór nie mieści się na jednej stronie A4. Skróć okres albo odznacz część pozycji.',
+					'This selection exceeds one A4 page. Shorten the period or untick some entries.'
+				)
 			);
 	}
 	function writeRow(raw: string) {
 		const clean = raw.normalize('NFC').trim().replace(/\s+/gu, ' ');
 		if ([...clean].some((c) => !supported.has(c.codePointAt(0)!)))
 			throw new LayoutError(
-				'The PDF font cannot display a selected character. Edit the text or deselect that entry.'
+				tr(
+					'PDF nie umie pokazać jednego ze znaków. Zmień tekst pytania albo odznacz tę pozycję.',
+					'The PDF cannot show one selected character. Edit the text or untick that entry.'
+				)
 			);
 		let current = '';
 		for (const word of clean.split(' ')) {
@@ -60,7 +67,10 @@ export async function visitPdf(
 			}
 			if (font.widthOfTextAtSize(word, body) > right - left - 10)
 				throw new LayoutError(
-					'A word is wider than the page. Edit the text or deselect that entry.'
+					tr(
+						'Jedno słowo jest szersze niż strona. Skróć je albo odznacz tę pozycję.',
+						'A word is wider than the page. Edit the text or untick that entry.'
+					)
 				);
 			checkSpace();
 			text(current, left + 10, y, body);

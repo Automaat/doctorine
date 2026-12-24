@@ -1,6 +1,10 @@
 <script lang="ts">
-	import { Button, Link, Section } from '@smykla-skalski/sui';
+	import { Button, Disclosure, ErrorState, Link, Section } from '@smykla-skalski/sui';
 	import { lags, outcomes, type Comparison } from '$lib/comparisons';
+	import { formatDate, formatDelta, formatNumber, formatRange } from '$lib/format';
+	import { count, tr } from '$lib/i18n';
+	import { unitName } from '$lib/metrics';
+	import { serverText } from '$lib/serverText';
 	import { digestPeriods, readDigest } from './digest';
 
 	let { account, end, today }: { account: number; end: string; today: string } = $props();
@@ -15,7 +19,9 @@
 	let failed = $state(false);
 	let digest = $state.raw<Awaited<ReturnType<typeof readDigest>>>();
 	let request: AbortController | undefined;
-	const number = new Intl.NumberFormat('pl', { maximumFractionDigits: 2 });
+
+	const ready = $derived(digest?.rows.find(({ state }) => state === 'ready')?.items ?? []);
+	const sparse = $derived(digest?.rows.find(({ state }) => state === 'insufficient')?.items ?? []);
 
 	function close() {
 		request?.abort();
@@ -49,6 +55,40 @@
 			if (!signal.aborted) request = undefined;
 		}
 	}
+
+	function unit(q: Comparison) {
+		return q.unit === 'pkt' ? tr('pkt', 'pts') : unitName(q.unit);
+	}
+
+	function difference(q: Comparison) {
+		if (q.readiness !== 'ready' || q.difference == null || q.uncertainty == null) return '';
+		return `${tr('różnica', 'difference')} ${formatDelta(q.difference)} ${unit(q)} ± ${formatNumber(q.uncertainty)}`;
+	}
+
+	function evidence(q: Comparison) {
+		return [
+			difference(q),
+			`${tr('dni z wynikiem', 'days with an outcome')} ${q.observed_days} ${tr('z', 'of')} ${q.eligible_days}`,
+			`${tr('niezależne pary', 'independent pairs')} ${q.independent_pairs}`
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	function coverage(c: Record<string, number>) {
+		return [
+			`${tr('dni z rutynową oceną', 'days with a routine rating')} ${c.routine ?? 0}`,
+			`${tr('ze spontaniczną', 'spontaneous')} ${c.spontaneous ?? 0}`,
+			`${tr('nieznane', 'unknown')} ${c.unknown ?? 0}`
+		].join(' · ');
+	}
+
+	function context(offsets: string[], disturbed: number) {
+		return [
+			`${tr('zmiany czasu', 'clock changes')}: ${offsets.map((day) => formatDate(day)).join(', ') || tr('brak', 'none')}`,
+			`${tr('dni z podróżą, wolnym lub zakłóceniem', 'days with travel, leave or a disturbance')} ${disturbed}`
+		].join(' · ');
+	}
 </script>
 
 <svelte:document
@@ -58,127 +98,207 @@
 />
 <svelte:window onpagehide={close} />
 
-{#snippet coverage(c: Record<string, number>)}
-	Dni rutynowe {c.routine ?? 0} · Spontaniczne {c.spontaneous ?? 0} · Nieznane pochodzenie {c.unknown ??
-		0}
-{/snippet}
-
-{#snippet context(offsets: string[], count: number)}
-	Zmiany przesunięcia UTC — {offsets.join(', ') || 'brak obserwacji'} · Dni z podróżą, wolnym lub innymi
-	zakłóceniami {count}.
-{/snippet}
-
-{#snippet estimate(q: Comparison)}
-	{#if q.readiness === 'ready' && q.difference != null && q.uncertainty != null}
-		Różnica {number.format(q.difference)}
-		{q.unit} · Błąd standardowy {number.format(q.uncertainty)}
-		{q.unit} ·
-	{/if}
-	Pokrycie {q.observed_days}/{q.eligible_days} · Niezależne pary {q.independent_pairs}
-{/snippet}
-
-<Section title="Podsumowanie dziennika">
-	<div class="space-y-3">
+{#snippet question(q: Comparison, prior: Comparison | undefined)}
+	<div class="grid gap-2 text-sm">
 		<p>
-			Wszystko · Zobacz porównania bez prywatnych pytań. Ukrycie karty zamyka podsumowanie. Odczyt
-			nie zmienia zgód ani powiadomień.
-			<Link href="/settings">Ustawienia przypomnień</Link>
+			{serverText(q.contrast)} → {outcomes()[q.outcome] ?? q.outcome} · {lags()[q.lag]}
+			{#if q.exploratory}
+				· {tr('dodatkowe spojrzenie, główne okno', 'extra look, main window')}: {lags()[
+					q.primary_lag
+				]}{/if}
 		</p>
-		<div class="flex flex-wrap items-end gap-2">
-			<label class="field-label">
-				<span>Pełne tygodnie</span>
-				<select class="native-field min-h-11" bind:value={weeks}>
-					{#each [1, 4, 13, 26, 52] as size}
-						<option value={size}>{size}</option>
-					{/each}
-				</select>
-			</label>
-			{#if !enabled || failed}
-				<Button disabled={!valid} onclick={openDigest}>
-					{failed ? 'Spróbuj ponownie' : 'Pokaż podsumowanie'}
-				</Button>
-			{/if}
-			{#if enabled}<Button onclick={close}>Wyłącz podsumowanie</Button>{/if}
-		</div>
-		{#if valid}
-			<p>{periods.current.from} – {periods.current.to} · Pomijamy niepełny dzień.</p>
-		{:else}
-			<p>Wybierz krótszy okres lub późniejszą datę końcową.</p>
+		<p>{evidence(q)}</p>
+		{#if prior}
+			<p class="text-secondary">
+				{[
+					tr('Poprzednio', 'Before'),
+					prior.readiness === 'insufficient' ? tr('za mało danych', 'too little data') : '',
+					evidence(prior)
+				]
+					.filter(Boolean)
+					.join(' · ')}
+			</p>
 		{/if}
-		{#if enabled}
-			<div class="space-y-2 rounded-md bg-canvas p-3">
-				<h3 class="font-semibold">Plan na dziś</h3>
-				{#if paused}<p>Plan wstrzymany w tej karcie.</p>
-				{:else}
-					<p>
-						Raz dziennie o podobnej porze oceń energię, senność i nastrój. Każdą odpowiedź możesz
-						pominąć. Pozostałe obserwacje są opcjonalne.
-					</p>
-					<Link href="/journal">Otwórz dziennik</Link>
-				{/if}
-				<Button onclick={togglePlan}>{paused ? 'Wznów plan' : 'Wstrzymaj plan'}</Button>
-			</div>
-			{#if failed}
-				<p role="alert">Nie udało się odczytać podsumowania.</p>
-			{:else if digest}
-				{#if digest.coverage}
-					<p>{@render coverage(digest.coverage)}</p>
-					<p>Wybrany okres · {@render context(digest.offsets, digest.context)}</p>
-					{#if digest.previous}
-						<p>
-							Poprzednio · {periods.previous.from} – {periods.previous.to} · {@render coverage(
-								digest.previous.coverage
-							)}
-						</p>
-						<p>Poprzednio · {@render context(digest.previous.offsets, digest.previous.context)}</p>
-					{/if}
-					<p>
-						Próba {digest.coverage.attempted ?? 0} · Bez próby {digest.coverage.no_attempt ?? 0}
-						· Bez okazji {digest.coverage.no_opportunity ?? 0} · Brak odpowiedzi o próbie {digest
-							.coverage.attempt_missing ?? 0}. Brak wpisu nie jest oceną.
-					</p>
-					<Link href="/journal/timeline">Sprawdź kontekst</Link>
-					<p class="text-secondary">
-						Różnica oznacza wynik pierwszej grupy minus wynik drugiej. Pokrycie liczy okna z
-						wynikiem względem możliwych dni. Błąd standardowy opisuje niepewność oszacowania. Zmiany
-						rytmu dnia, wybiórcze wpisy i przypadek mogą tłumaczyć różnice. Porównania nie ustalają
-						przyczyny.
-					</p>
-				{/if}
-				{#each digest.rows as group}
-					{#if group.items.length}
-						<h3 class="font-semibold">{group.title} · {group.items.length}</h3>
-						{#each group.items as { q, prior } (q.id)}
-							<details class="border-t border-line pt-2">
-								<summary class="cursor-pointer">
-									{q.title} · {@render estimate(q)}
-								</summary>
-								<p>
-									{q.contrast} → {outcomes[q.outcome] ?? q.outcome} · {lags[q.lag]}
-									{#if q.exploratory}
-										· Eksploracyjne · Okno główne — {lags[q.primary_lag]}{/if}
-								</p>
-								{#if prior}
-									<p>
-										Poprzednio · {#if prior.readiness === 'insufficient'}za mało danych ·
-										{/if}{@render estimate(prior)}
-									</p>
-								{/if}
-								{#each new Set([...q.missing, q.next]) as reason}<p>{reason}</p>{/each}
-								<Link href={'/journal/comparisons?question=' + encodeURIComponent(q.id)}
-									>Porównanie · {q.title}</Link
-								>
-							</details>
-						{/each}
-					{/if}
+		{#each new Set([...q.missing, q.next]) as reason (reason)}<p>{serverText(reason)}</p>{/each}
+		<p>
+			<Link href={'/journal/comparisons?question=' + encodeURIComponent(q.id)}
+				>{tr('Zobacz porównanie', 'Open comparison')} · {serverText(q.title)}</Link
+			>
+		</p>
+	</div>
+{/snippet}
+
+<Section
+	title={tr('Podsumowanie dziennika', 'Journal summary')}
+	description={tr(
+		'Zestawia Twoje oceny ze snem, ruchem i podróżami, bez prywatnych pytań',
+		'Sets your ratings beside sleep, movement and travel, without private questions'
+	)}
+>
+	<div class="controls">
+		<label class="field-label">
+			<span>{tr('Okres', 'Period')}</span>
+			<select class="native-field" bind:value={weeks}>
+				{#each [1, 4, 13, 26, 52] as size (size)}
+					<option value={size}
+						>{count(size, ['tydzień', 'tygodnie', 'tygodni'], ['week', 'weeks'])}</option
+					>
 				{/each}
-				{#if digest.locked}
-					<p>Wymaga zgody · <Link href="/journal">Sprawdź zgody w dzienniku</Link></p>
-				{/if}
-				<Link href="/journal/comparisons">Wszystkie pytania i zgody na pojedynczy odczyt</Link>
-			{:else}
-				<p role="status">Odczytuję dane…</p>
-			{/if}
+			</select>
+		</label>
+		{#if enabled}
+			<Button onclick={close}>{tr('Ukryj podsumowanie', 'Hide summary')}</Button>
+		{:else}
+			<Button disabled={!valid} onclick={openDigest}
+				>{tr('Pokaż podsumowanie', 'Show summary')}</Button
+			>
 		{/if}
 	</div>
+	<p class="mt-2 text-sm text-secondary">
+		{#if valid}
+			{formatRange(periods.current.from, periods.current.to)}
+		{:else}
+			{tr(
+				'Wybierz krótszy okres lub późniejszy tydzień',
+				'Choose a shorter period or a later week'
+			)}
+		{/if}
+	</p>
+	{#if enabled}
+		<div class="mt-4 grid gap-4">
+			{#if failed}
+				<ErrorState
+					title={tr('Nie udało się wczytać podsumowania', 'The summary could not load')}
+					description={tr('Twoje dane są bezpieczne', 'Your data is safe')}
+					onretry={openDigest}
+				/>
+			{:else if digest}
+				{#if ready.length}
+					<div>
+						<h3 class="heading">
+							{tr('Gotowe porównania', 'Ready comparisons')} · {ready.length}
+						</h3>
+						{#each ready as { q, prior } (q.id)}
+							<Disclosure summary={serverText(q.title)} hint={difference(q)}>
+								{@render question(q, prior)}
+							</Disclosure>
+						{/each}
+					</div>
+				{:else if sparse.length}
+					<p>
+						{tr(
+							'Żadne porównanie nie ma jeszcze dość danych. Pomoże dłuższy okres lub regularne oceny',
+							'No comparison has enough data yet. A longer period or regular ratings will help'
+						)}
+					</p>
+				{/if}
+				{#if sparse.length}
+					<Disclosure
+						summary={tr('Za mało danych', 'Too little data')}
+						hint={count(
+							sparse.length,
+							['porównanie', 'porównania', 'porównań'],
+							['comparison', 'comparisons']
+						)}
+					>
+						{#each sparse as { q, prior } (q.id)}
+							<Disclosure summary={serverText(q.title)}>{@render question(q, prior)}</Disclosure>
+						{/each}
+					</Disclosure>
+				{/if}
+				{#if digest.coverage}
+					<Disclosure summary={tr('Skąd te liczby', 'Where these numbers come from')}>
+						<div class="grid gap-2 text-sm">
+							<p>{coverage(digest.coverage)}</p>
+							<p>{context(digest.offsets, digest.context)}</p>
+							{#if digest.previous}
+								<p>
+									{tr('Poprzednio', 'Before')}, {formatRange(
+										periods.previous.from,
+										periods.previous.to
+									)} · {coverage(digest.previous.coverage)}
+								</p>
+								<p>
+									{tr('Poprzednio', 'Before')} · {context(
+										digest.previous.offsets,
+										digest.previous.context
+									)}
+								</p>
+							{/if}
+							<p>
+								{tr('Dni z próbą', 'Days with an attempt')}
+								{digest.coverage.attempted ?? 0} · {tr('bez próby', 'without one')}
+								{digest.coverage.no_attempt ?? 0} · {tr('bez okazji', 'no opportunity')}
+								{digest.coverage.no_opportunity ?? 0} · {tr('bez odpowiedzi', 'no answer')}
+								{digest.coverage.attempt_missing ?? 0}.
+								{tr('Brak wpisu nie jest oceną.', 'A missing entry is not a rating.')}
+							</p>
+							<p class="text-secondary">
+								{tr(
+									'Różnica to wynik pierwszej grupy minus wynik drugiej, a po ± stoi błąd standardowy. Zmiany rytmu dnia, wybiórcze wpisy i przypadek też mogą ją tłumaczyć. Porównanie nie wskazuje przyczyny.',
+									'The difference is the first group minus the second, followed by its standard error. Changes in routine, selective entries and chance can explain it too. A comparison does not show a cause.'
+								)}
+							</p>
+							<p>
+								<Link href="/journal/timeline">{tr('Podróże i dni', 'Travel and days')}</Link>
+							</p>
+						</div>
+					</Disclosure>
+				{/if}
+				{#if digest.locked}
+					<p>
+						{tr('Część pytań wymaga zgody.', 'Some questions need your consent.')}
+						<Link href="/settings/privacy">{tr('Sprawdź zgody', 'Review consents')}</Link>
+					</p>
+				{/if}
+				<p>
+					<Link href="/journal/comparisons">{tr('Wszystkie porównania', 'All comparisons')}</Link>
+				</p>
+			{:else}
+				<p role="status">{tr('Wczytywanie…', 'Loading…')}</p>
+			{/if}
+			<div class="plan">
+				<p>
+					{#if paused}
+						{tr('Codzienna podpowiedź jest wstrzymana', 'The daily suggestion is paused')}
+					{:else}
+						{tr(
+							'Na dziś: oceń energię, senność i nastrój o podobnej porze. Każdą ocenę można pominąć.',
+							'For today: rate energy, sleepiness and mood at a similar time. You can skip any of them.'
+						)}
+						<Link href="/journal">{tr('Otwórz dziennik', 'Open journal')}</Link>
+					{/if}
+				</p>
+				<Button tone="ghost" onclick={togglePlan}
+					>{paused ? tr('Wznów', 'Resume') : tr('Wstrzymaj', 'Pause')}</Button
+				>
+			</div>
+		</div>
+	{/if}
 </Section>
+
+<style>
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--sui-space-3);
+	}
+	.heading {
+		font-size: var(--sui-font-size-meta);
+		font-weight: 600;
+	}
+	.plan {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--sui-space-2) var(--sui-space-4);
+		padding-block-start: var(--sui-space-3);
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+		font-size: var(--sui-font-size-meta);
+	}
+	.plan p {
+		flex: 1 1 16rem;
+	}
+</style>

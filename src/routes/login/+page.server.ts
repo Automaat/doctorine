@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
-import { fetchOIDCEnabled, oidcErrorMessage } from '$lib/oidc';
+import { fetchOIDCEnabled, oidcErrorCode } from '$lib/oidc';
 import type { Actions, PageServerLoad } from './$types';
 
 const cookieSecure = env.DOCTORINE_COOKIE_SECURE === 'true';
@@ -8,7 +8,7 @@ const cookieSecure = env.DOCTORINE_COOKIE_SECURE === 'true';
 export const load: PageServerLoad = async ({ fetch, url }) => {
 	return {
 		oidcEnabled: await fetchOIDCEnabled(fetch),
-		oidcError: oidcErrorMessage(url.searchParams.get('error'))
+		oidcError: oidcErrorCode(url.searchParams.get('error'))
 	};
 };
 
@@ -20,7 +20,7 @@ export const actions: Actions = {
 		const rememberMe = form.get('remember_me') === 'on';
 
 		if (!username || !password) {
-			return fail(400, { error: 'Username and password required', username });
+			return fail(400, { error: 'missing', username });
 		}
 
 		const response = await fetch('/api/auth/login', {
@@ -29,10 +29,10 @@ export const actions: Actions = {
 			body: JSON.stringify({ username, password, remember_me: rememberMe })
 		});
 		if (response.status === 401) {
-			return fail(401, { error: 'Invalid username or password', username });
+			return fail(401, { error: 'invalid', username });
 		}
 		if (!response.ok) {
-			return fail(response.status, { error: 'Login unavailable', username });
+			return fail(response.status, { error: 'unavailable', username });
 		}
 
 		const { token } = (await response.json()) as { token: string };

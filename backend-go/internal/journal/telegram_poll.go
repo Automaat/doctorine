@@ -206,7 +206,8 @@ func (b *Telegram) valid(c telegramCallback, s telegramState, now time.Time) boo
 		return (accessible || inaccessible) && m.ID == s.progress.Shortcut.MessageID && !s.schedule.Paused && !s.schedule.quiet(now.In(b.zone)) &&
 			!s.active(now) && !now.Before(s.nextSend) && !now.Before(s.progress.OpenUntil)
 	}
-	return accessible && s.active(now) && m.ID == s.messageID && now.Sub(time.Unix(*m.Date, 0)) < promptLifetime &&
+	return accessible && s.active(now) && m.ID == s.messageID &&
+		now.Sub(time.Unix(*m.Date, 0)) < responseLifetime(s.progress.Kind) &&
 		strings.HasPrefix(c.Data, s.prompt+":")
 }
 

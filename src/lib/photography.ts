@@ -1,3 +1,4 @@
+import { formatMinutes } from './format';
 import type { Entry } from '../routes/journal/journal';
 
 export interface PhotographyDay {
@@ -19,6 +20,10 @@ function offset(stamp: string) {
 	return stamp.endsWith('Z') ? '+00:00' : stamp.slice(-6);
 }
 
+/**
+ * Adds up timed photography entries on a day, counting overlaps once. An entry across midnight with
+ * two offsets is left out, because the offsets alone do not place the clock change.
+ */
 export function observedPhotography(day: string, entries: Entry[]) {
 	const intervals: [number, number][] = [];
 	for (const entry of entries) {
@@ -37,7 +42,6 @@ export function observedPhotography(day: string, entries: Entry[]) {
 		let from = Date.parse(start);
 		let to = Date.parse(end);
 		if (start.slice(0, 10) !== end.slice(0, 10)) {
-			// Different offsets alone do not locate the clock change relative to midnight.
 			if (offset(start) !== offset(end)) continue;
 			const midnight = Date.parse(day + 'T00:00:00' + offset(start));
 			from = Math.max(from, midnight);
@@ -56,7 +60,7 @@ export function observedPhotography(day: string, entries: Entry[]) {
 }
 
 export function photographyDuration(seconds?: number) {
-	if (seconds === undefined) return 'Unknown';
+	if (seconds === undefined) return null;
 	if (seconds < 60) return seconds + ' s';
-	return Math.floor(seconds / 60) + ' min' + (seconds % 60 ? ' ' + (seconds % 60) + ' s' : '');
+	return formatMinutes(seconds / 60);
 }

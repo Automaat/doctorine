@@ -1,6 +1,8 @@
+import { formatDate } from '$lib/format';
+import { tr } from '$lib/i18n';
+import { measureText, metricName } from '$lib/metrics';
 import type { Entry } from '../journal';
 
-export const labels = ['workday', 'weekend', 'leave', 'home', 'away', 'travel'];
 export interface Period extends Entry {
 	context: string;
 }
@@ -46,19 +48,65 @@ export interface Report {
 	days: Day[];
 }
 
+/** Counts the days of a week that hold at least one value of each kind. */
 export function coverage(days: Day[]) {
 	const metrics = (keys: string[]) =>
 		days.filter((d) => d.readings?.some((r) => keys.includes(r.metric))).length;
 	const scores = (key: 'mood' | 'energy' | 'recovery') =>
 		days.filter((d) => d.ratings?.some((r) => r[key] !== undefined)).length;
 	return [
-		['Sleep', metrics(['sleep'])],
-		['HRV', metrics(['hrv'])],
-		['Activity', metrics(['session', 'steps', 'activity'])],
-		['Mood', scores('mood')],
-		['Energy', scores('energy')],
-		['Recovery', scores('recovery')]
-	] as const;
+		{ label: tr('Sen', 'Sleep'), days: metrics(['sleep']) },
+		{ label: 'HRV', days: metrics(['hrv']) },
+		{ label: tr('Ruch', 'Activity'), days: metrics(['session', 'steps', 'activity']) },
+		{ label: tr('Nastrój', 'Mood'), days: scores('mood') },
+		{ label: tr('Energia', 'Energy'), days: scores('energy') },
+		{ label: tr('Regeneracja', 'Recovery'), days: scores('recovery') }
+	];
+}
+
+/** One day's own ratings and measurements, each named once with all its values in time order. */
+export function dayFacts(day: Day): { label: string; value: string }[] {
+	const facts = new Map<string, string[]>();
+	const add = (label: string, value: string) =>
+		facts.set(label, [...(facts.get(label) ?? []), value]);
+	for (const rating of (day.ratings ?? []).toSorted((a, b) =>
+		a.observed_at.localeCompare(b.observed_at)
+	)) {
+		if (rating.energy) add(tr('Energia', 'Energy'), `${rating.energy}/5`);
+		if (rating.mood) add(tr('Nastrój', 'Mood'), `${rating.mood}/5`);
+		if (rating.recovery) add(tr('Regeneracja', 'Recovery'), `${rating.recovery}/5`);
+	}
+	const order = ['sleep', 'hrv', 'session', 'steps'];
+	const rank = (metric: string) => (order.indexOf(metric) + order.length + 1) % (order.length + 1);
+	for (const reading of (day.readings ?? []).toSorted((a, b) => rank(a.metric) - rank(b.metric)))
+		add(readingName(reading), measureText(reading.value, reading.unit));
+	return [...facts].map(([label, values]) => ({ label, value: values.join(', ') }));
+}
+
+export function readingName(reading: Reading) {
+	return reading.metric === 'activity'
+		? tr('Aktywność', 'Activity')
+		: metricName(reading.metric, reading.definition);
+}
+
+/** What the labels or clocks of a day disagree about. */
+export function conflictName(conflict: string) {
+	const names: Record<string, string> = {
+		schedule: tr('typ dnia', 'type of day'),
+		presence: tr('miejsce pobytu', 'where you were')
+	};
+	return names[conflict] ?? tr('godziny z urządzeń', 'device clocks');
+}
+
+export function clockStatus(status: string) {
+	const names: Record<string, string> = {
+		absent: tr('brak informacji o strefie', 'no time zone evidence'),
+		stale: tr('strefa znana tylko z poprzedniego dnia', 'time zone known only from the day before'),
+		unknown: tr('strefa nieznana', 'time zone unknown'),
+		profile: tr('strefa z ustawień profilu', 'time zone from the profile'),
+		device: tr('strefa z urządzenia', 'time zone from the device')
+	};
+	return names[status] ?? names.unknown;
 }
 
 export function shiftDay(day: string, by: number) {
@@ -68,21 +116,16 @@ export function shiftDay(day: string, by: number) {
 	return d.getUTCFullYear() > 0 && d.getUTCFullYear() <= 9999 ? d.toISOString().slice(0, 10) : '';
 }
 
+/** Prints an instant on the clock it was recorded with, never on the reader's own. */
 export function clockText(at: string, offset: number | null, provenance: string) {
-	if (offset === null) return at + ' · unknown offset';
-	const local = new Date(Date.parse(at) + offset * 60000)
-		.toISOString()
-		.slice(0, 19)
-		.replace('T', ' ');
+	const origin: Record<string, string> = {
+		device: tr('z urządzenia', 'from the device'),
+		profile: tr('z profilu', 'from the profile')
+	};
+	if (offset === null)
+		return `${formatDate(at)}, ${at.slice(11, 16)} UTC, ${tr('strefa nieznana', 'time zone unknown')}`;
+	const local = new Date(Date.parse(at) + offset * 60000).toISOString();
 	const pad = (n: number) => String(n).padStart(2, '0');
-	return (
-		local +
-		' UTC' +
-		(offset < 0 ? '-' : '+') +
-		pad(Math.floor(Math.abs(offset) / 60)) +
-		':' +
-		pad(Math.abs(offset) % 60) +
-		' · ' +
-		provenance
-	);
+	const zone = `${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+	return `${formatDate(local)}, ${local.slice(11, 16)} UTC${zone}, ${origin[provenance] ?? tr('strefa nieznana', 'time zone unknown')}`;
 }

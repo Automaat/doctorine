@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 const scale = {
 	day: '2024-02-29',
@@ -45,6 +45,23 @@ const mass = {
 	value: 14.5
 };
 
+const picker = (page: Page) => page.getByRole('button', { name: /^Choose a month, now/ });
+const monthField = (page: Page) => page.getByLabel('Month', { exact: true });
+
+async function openPicker(page: Page) {
+	await picker(page).press('Enter');
+	await expect(picker(page)).toHaveAttribute('aria-expanded', 'true');
+	await expect(monthField(page)).toBeVisible();
+}
+
+async function asText(page: Page) {
+	await monthField(page).evaluate((input: HTMLInputElement) => (input.type = 'text'));
+}
+
+async function openDetails(page: Page) {
+	await page.locator('summary', { hasText: 'Sources and details' }).press('Enter');
+}
+
 test('browse scale and watch history by keyboard on a narrow screen', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 800 });
 	const requests: URL[] = [];
@@ -63,42 +80,99 @@ test('browse scale and watch history by keyboard on a narrow screen', async ({ p
 		}
 		return route.fulfill({ json: [manual, scale, fat, mass] });
 	});
-	await page.goto('/measurements?month=2024-02&owner=123');
+	await page.goto('/measurements?month=2024-02&metric=weight&owner=123');
 	const main = page.getByRole('main');
+	await expect(main.getByRole('heading', { level: 1, name: 'Weight' })).toBeVisible();
 	await expect(main).toContainText('1 of 29 days');
 	const articles = main.getByRole('article');
+	await expect(articles).toHaveCount(0);
+	await openDetails(page);
 	await expect(articles).toHaveCount(2);
-	await expect(articles.first()).toContainText('70 kg Daily weight');
+	await expect(articles.first()).toContainText('70 kg added by hand, daily weight');
 	await expect(articles.first()).toContainText('Date only');
-	await expect(articles.last()).toContainText('72.5 kg');
+	await expect(articles.last()).toContainText('72.5 kg Garmin, other weigh-in');
 	await expect(articles.last()).toContainText('00:15:00');
-	await expect(articles.last()).toContainText('garmin-personal / synthetic');
-	await expect(articles.last()).toContainText('20 % · reported');
-	await expect(articles.last()).toContainText('14.5 kg · Calculated');
-	await expect(articles.last()).toContainText('Missing');
+	await expect(articles.last()).toContainText(/Body fat\s*20 %/);
+	await expect(articles.last()).toContainText(/Fat mass\s*14.5 kg, calculated/);
+	await expect(articles.last()).toContainText(/Bone mass\s*missing/);
+	await expect(main).not.toContainText(/garmin-personal|synthetic/);
+	expect(requests).toHaveLength(1);
 	expect(requests[0].pathname).toBe('/api/measurements');
 	expect(requests[0].searchParams.has('owner')).toBe(false);
 	expect(requests[0].searchParams.get('to')).toBe('2024-02-29');
 	expect(requests[0].searchParams.get('metrics')).toContain('fat_free_mass');
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-	const select = page.getByRole('combobox', { name: 'Measurement' });
-	await select.focus();
-	await select.press('s');
-	await expect(select).toHaveValue('steps');
+
+	await page.getByRole('link', { name: 'All measurements' }).press('Enter');
+	await expect(main).toContainText('No measurements in the last 30 days');
+	await page.locator('summary', { hasText: 'Nothing in the last 30 days' }).press('Enter');
+	await main.getByRole('link', { name: 'Steps', exact: true }).press('Enter');
+	await expect(main.getByRole('heading', { level: 1, name: 'Steps' })).toBeVisible();
+	await openPicker(page);
 	await page.keyboard.press('Tab');
-	await expect(page.getByLabel('Month', { exact: true })).toBeFocused();
-	await page.getByRole('button', { name: 'Show history' }).press('Enter');
-	await expect(main).toContainText('0 count');
-	await expect(page.getByRole('button', { name: 'Show history' })).toBeFocused();
-	await expect(main).toContainText('No reading');
+	await expect(monthField(page)).toBeFocused();
+	await asText(page);
+	await monthField(page).fill('2024-02');
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
+	await expect(page).toHaveURL(/metric=steps&month=2024-02/);
+	await expect(main).toContainText('1 of 29 days');
+	await expect(main.getByRole('listitem').filter({ hasText: 'Thu 29 Feb' })).toContainText(/ 0$/);
+	await expect(picker(page)).toBeFocused();
+	await expect(monthField(page)).toBeHidden();
 	await expect(main).not.toContainText('72.5 kg');
 	await page.getByRole('link', { name: 'Previous month' }).press('Enter');
-	await expect(main).toContainText('No readings for this month');
+	await expect(main).toContainText('No readings this month');
 	await expect(main).toContainText('0 of 31 days');
 	await expect(page.getByRole('link', { name: 'Previous month' })).toBeFocused();
-	await expect(page.getByLabel('Month', { exact: true })).toHaveValue('2024-01');
+	await expect(monthField(page)).toHaveValue('2024-01');
 	expect(requests.at(-1)?.searchParams.get('metrics')).toBe('steps');
 	expect(requests.at(-1)?.searchParams.get('from')).toBe('2024-01-01');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('show every measurement as a tile from one request for 30 days', async ({ page }) => {
+	await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
+	await page.setViewportSize({ width: 320, height: 800 });
+	const requests: URL[] = [];
+	await page.route('**/api/**', (route) => {
+		requests.push(new URL(route.request().url()));
+		if (requests.length === 1)
+			return route.fulfill({ status: 500, json: { detail: 'synthetic detail' } });
+		const day = '2026-12-29';
+		return route.fulfill({
+			json: [
+				{ ...scale, day },
+				{ ...fat, day },
+				{ ...scale, day, metric: 'steps', definition: 'daily_total', unit: 'count', value: 0 }
+			]
+		});
+	});
+	await page.goto('/measurements?owner=123');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('alert')).toContainText('Measurements could not load');
+	await expect(main).not.toContainText(/synthetic detail|last 30 days/i);
+	await main.getByRole('button', { name: 'Try again' }).press('Enter');
+	const tile = main.getByRole('link', { name: /^Steps yesterday 0/ });
+	await expect(tile).toBeVisible();
+	await expect(main.getByRole('link', { name: /^Weight yesterday 72.5 kg/ })).toBeVisible();
+	await expect(main.getByRole('link', { name: /^Body fat yesterday 20 %/ })).toBeVisible();
+	await expect(main.getByRole('heading', { name: 'Heart' })).toHaveCount(0);
+	expect(requests).toHaveLength(2);
+	for (const url of requests) {
+		expect(url.pathname).toBe('/api/measurements/daily');
+		expect(url.searchParams.has('owner')).toBe(false);
+		expect(url.searchParams.get('from')).toBe('2026-12-01');
+		expect(url.searchParams.get('to')).toBe('2026-12-30');
+		expect(url.searchParams.get('metrics')?.split(',')).toEqual(
+			expect.arrayContaining(['weight', 'fat_free_mass', 'steps', 'sleep', 'hrv', 'session'])
+		);
+	}
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+	await tile.press('Enter');
+	await expect(page).toHaveURL(/\/measurements\?metric=steps$/);
+	await expect(main.getByRole('heading', { level: 1, name: 'Steps' })).toBeVisible();
+	expect(requests).toHaveLength(3);
+	expect(requests[2].searchParams.get('metrics')).toBe('steps');
 });
 
 test('retry a failed month and refresh a correction without changing filters', async ({ page }) => {
@@ -112,15 +186,19 @@ test('retry a failed month and refresh a correction without changing filters', a
 		});
 	});
 	await page.goto('/measurements?month=2024-02&metric=weight');
-	await expect(page.getByRole('alert')).toContainText('History unavailable');
-	const submit = page.getByRole('button', { name: 'Show history' });
-	await submit.press('Enter');
-	const article = page.getByRole('article');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('alert')).toContainText('History could not load');
+	await page.getByRole('button', { name: 'Try again' }).press('Enter');
+	await expect(main).toContainText('72.5 kg');
+	await expect(picker(page)).toBeFocused();
+	await openDetails(page);
+	const article = main.getByRole('article');
 	await expect(article).toContainText('72.5 kg');
-	await expect(submit).toBeFocused();
-	await page.keyboard.press('Enter');
+	await openPicker(page);
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
 	await expect(article).toContainText('71 kg');
-	await expect(article).not.toContainText('72.5 kg');
+	await expect(main).not.toContainText('72.5 kg');
+	await expect(picker(page)).toBeFocused();
 	expect(requests).toEqual([requests[0], requests[0], requests[0]]);
 });
 
@@ -133,43 +211,48 @@ test('keep the displayed month and accept a newly current text month after rollo
 		return route.fulfill({ json: [] });
 	});
 	await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
-	await page.goto('/measurements');
-	const month = page.getByLabel('Month', { exact: true });
+	await page.goto('/measurements?metric=weight');
+	const month = monthField(page);
 	await expect(month).toHaveValue('2026-12');
 	await page.clock.setFixedTime(new Date('2027-01-02T12:00:00Z'));
-	await page.getByRole('button', { name: 'Show history' }).press('Enter');
+	await openPicker(page);
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
 	await expect(page).toHaveURL(/month=2026-12/);
 	await expect(month).toHaveValue('2026-12');
-	await month.evaluate((input: HTMLInputElement) => (input.type = 'text'));
+	await expect(month).toBeHidden();
+	await openPicker(page);
+	await asText(page);
 	await month.fill('2027-01');
 	await month.press('Enter');
 	await expect(page).toHaveURL(/month=2027-01/);
 	expect(requests).toEqual(['2026-12-01', '2026-12-01', '2027-01-01']);
 });
 
-test('keep drafts edited while a retry is pending', async ({ page }) => {
+test('keep a month typed while a refresh is pending', async ({ page }) => {
 	await page.route('**/api/**', (route) => route.fulfill({ json: [] }));
 	await page.goto('/measurements?month=2024-02&metric=weight');
-	await expect(page.getByRole('main')).toContainText('No readings for this month');
-	const submit = page.getByRole('button', { name: 'Show history' });
-	const month = page.getByLabel('Month', { exact: true });
-	const metric = page.getByRole('combobox', { name: 'Measurement' });
+	const main = page.getByRole('main');
+	await expect(main).toContainText('No readings this month');
+	const month = monthField(page);
 	const pending = Promise.withResolvers<void>();
 	await page.route('**/api/measurements?*', async (route) => {
 		await pending.promise;
 		await route.fulfill({ json: [scale] });
 	});
-	const retry = page.waitForRequest('**/api/measurements?*');
-	await submit.press('Enter');
-	await retry;
+	await openPicker(page);
+	const refresh = page.waitForRequest('**/api/measurements?*');
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
+	await refresh;
+	await expect(month).toBeHidden();
+	await expect(picker(page)).toBeFocused();
+	await openPicker(page);
 	await month.fill('2023-05');
-	await metric.selectOption('steps');
 	pending.resolve();
-	await expect(page.getByRole('article')).toContainText('72.5 kg');
+	await expect(main).toContainText('72.5 kg');
+	await expect(month).toBeVisible();
 	await expect(month).toHaveValue('2023-05');
-	await expect(metric).toHaveValue('steps');
-	await submit.press('Enter');
-	await expect(page).toHaveURL(/metric=steps&month=2023-05/);
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
+	await expect(page).toHaveURL(/metric=weight&month=2023-05/);
 });
 
 test('keep validation feedback when a pending request adds filters to the URL', async ({
@@ -177,20 +260,22 @@ test('keep validation feedback when a pending request adds filters to the URL', 
 }) => {
 	await page.clock.setFixedTime(new Date('2024-02-29T10:00:00Z'));
 	await page.route('**/api/**', (route) => route.fulfill({ json: [] }));
-	await page.goto('/measurements');
+	await page.goto('/measurements?metric=weight');
 	const main = page.getByRole('main');
-	await expect(main).toContainText('No readings for this month');
+	await expect(main).toContainText('No readings this month');
 	const pending = Promise.withResolvers<Route>();
 	await page.route('**/api/measurements?*', (route) => pending.resolve(route), { times: 1 });
-	await page.getByRole('button', { name: 'Show history' }).press('Enter');
+	await openPicker(page);
+	await page.getByRole('button', { name: 'Show month' }).press('Enter');
 	const refresh = await pending.promise;
-	const month = page.getByLabel('Month', { exact: true });
-	await month.evaluate((input: HTMLInputElement) => (input.type = 'text'));
+	const month = monthField(page);
+	await asText(page);
 	await month.fill('2024-13');
 	await month.press('Enter');
 	await expect(main.getByRole('alert')).toContainText('YYYY-MM');
 	await refresh.fulfill({ json: [scale] });
 	await expect(main).toContainText('72.5 kg');
+	await expect(month).toBeVisible();
 	await expect(month).toHaveValue('2024-13');
 	await expect(month).toHaveAttribute('aria-invalid', 'true');
 	await expect(main.getByRole('alert')).toContainText('YYYY-MM');
@@ -206,14 +291,17 @@ test('validate text months and retain keyboard focus across month changes', asyn
 		return route.fulfill({ json: [] });
 	});
 	await page.goto('/measurements?month=2024-02&metric=steps');
-	const month = page.getByLabel('Month', { exact: true });
+	const main = page.getByRole('main');
+	const month = monthField(page);
+	await openPicker(page);
 	await expect(month).toHaveAccessibleDescription('(YYYY-MM)');
-	await month.evaluate((input: HTMLInputElement) => (input.type = 'text'));
+	await asText(page);
 	async function rejectMonth(value: string, message: string) {
 		await month.fill(value);
 		await month.press('Enter');
-		await expect(page.getByRole('alert')).toContainText(message);
+		await expect(main.getByRole('alert')).toContainText(message);
 		await expect(month).toBeFocused();
+		await expect(month).toHaveAccessibleDescription(new RegExp(message));
 		await expect(month).toHaveValue(value);
 	}
 	await rejectMonth('2024-2', 'YYYY-MM');
@@ -222,18 +310,25 @@ test('validate text months and retain keyboard focus across month changes', asyn
 	expect(requests).toHaveLength(1);
 	await month.fill('2024-03');
 	await month.press('Enter');
-	await expect(page.getByRole('main')).toContainText('0 of 31 days');
-	await expect(page.getByRole('alert')).toHaveCount(0);
-	await expect(month).toBeFocused();
-	await page.keyboard.press('Tab');
-	await expect(page.getByRole('button', { name: 'Show history' })).toBeFocused();
-	await page.keyboard.press('Tab');
+	await expect(main).toContainText('0 of 31 days');
+	await expect(main.getByRole('alert')).toHaveCount(0);
+	await expect(picker(page)).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	const previous = page.getByRole('link', { name: 'Previous month' });
+	await expect(previous).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(month).toHaveValue('2024-02');
+	await expect(previous).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(month).toHaveValue('2024-01');
+	await openPicker(page);
 	await page.getByRole('link', { name: 'This month' }).press('Enter');
-	await expect(month).toBeFocused();
+	await expect(page.getByRole('button', { name: 'Next month' })).toBeDisabled();
+	await expect(picker(page)).toBeFocused();
+	await previous.press('Enter');
+	await page.getByRole('link', { name: 'Next month' }).press('Enter');
+	await expect(page.getByRole('button', { name: 'Next month' })).toBeDisabled();
+	await expect(picker(page)).toBeFocused();
 });
 
 for (const [metric, unit] of [
@@ -252,6 +347,7 @@ for (const [metric, unit] of [
 		};
 		await page.route('**/api/**', (route) => route.fulfill({ json: [phone] }));
 		await page.goto('/measurements?month=2024-02&metric=' + metric);
+		await openDetails(page);
 		const article = page.getByRole('article');
 		await expect(article).toContainText('Daily summary · Europe/Warsaw');
 		await expect(article).not.toContainText('00:15:00');
@@ -263,6 +359,6 @@ test('failed reads do not report an empty month or expose the response', async (
 		route.fulfill({ status: 403, json: { detail: 'synthetic detail' } })
 	);
 	await page.goto('/measurements?month=2020-03&metric=sleep');
-	await expect(page.getByRole('main')).toContainText('History unavailable');
+	await expect(page.getByRole('main')).toContainText('History could not load');
 	await expect(page.getByRole('main')).not.toContainText(/synthetic detail|0 of 31 days/);
 });

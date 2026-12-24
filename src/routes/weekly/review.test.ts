@@ -1,6 +1,14 @@
 import { fromAbsolute, parseDate, toCalendarDate } from '@internationalized/date';
 import { describe, expect, it } from 'vitest';
-import { aligned, identity, localStamp, reviewDays, reviewSeries, type Reading } from './review';
+import {
+	aligned,
+	identity,
+	localStamp,
+	nearbyWeeks,
+	reviewDays,
+	reviewSeries,
+	type Reading
+} from './review';
 
 const today = '2026-03-29';
 const clock = { today, instant: Date.parse('2026-03-29T10:00:00Z') };
@@ -32,11 +40,20 @@ describe('review windows', () => {
 		expect(reviewDays('2027-01-01', parseDate(today))).toEqual(days);
 		expect(days[0]).toBe('2026-03-16');
 	});
+	it('steps week by week and stops at today and at the first supported date', () => {
+		expect(nearbyWeeks(today, today)).toEqual({ previous: '/weekly?end=2026-03-22', next: null });
+		expect(nearbyWeeks('2026-03-22', today).next).toBe('/weekly');
+		expect(nearbyWeeks('2026-03-25', today).next).toBe('/weekly');
+		expect(nearbyWeeks('2026-03-10', today).next).toBe('/weekly?end=2026-03-17');
+		expect(nearbyWeeks('0001-01-20', today).previous).toBeNull();
+		expect(nearbyWeeks('0001-01-21', today).previous).toBe('/weekly?end=0001-01-14');
+	});
 	it('distinguishes repeated local times and keeps date-only rows untimed', () => {
 		const first = localStamp({ ...weight, observed_at: '2026-10-25T00:30:00Z' });
 		const second = localStamp({ ...weight, observed_at: '2026-10-25T01:30:00Z' });
 		expect(first).not.toBe(second);
-		expect(localStamp({ ...weight, observed_at: null })).toBe('Date only');
+		expect(localStamp({ ...weight, observed_at: null })).toBe('no time');
+		expect(localStamp({ ...weight, timezone: 'Unknown/Zone' }, false)).toMatch(/^\d\d:\d\d$/);
 	});
 	it('pairs matching complete weekdays only and never fills gaps with zeros', () => {
 		const steps = { ...weight, metric: 'steps', definition: 'daily_total', unit: 'count' };

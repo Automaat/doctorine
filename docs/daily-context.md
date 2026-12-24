@@ -1,18 +1,18 @@
 # Travel and daily context
 
-Open **Journal → Travel and daily context**. Select the first day of a week
+Open **Journal → Travel and days**. Select the first day of a week
 to review, or navigate by seven local dates. The timeline only reads saved
 data. It never requests device location or contacts a provider.
 
 ## Record a period
 
-1. Under **Journal → Consent settings**, grant Doctorine journal access to
+1. Under **Settings → Consents**, turn on **Journal entries** to
    write manual periods. [Garmin clock evidence](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
    has a separate, optional grant and worker setting. Both start off.
 2. Choose **Add period** and pick workday, weekend, leave, home, away or
    travel. Enter each local date, time and UTC offset. Enter separate periods
    for overlaps. A missing last date means a single day except for travel.
-3. For travel, select **Review trip** and confirm the dates. Omit the return
+3. For travel, tick **I confirm this trip** after checking the dates. Omit the return
    for an open trip. Use **Correct** when you return or need to fix a label
    or offset. **Week after return** opens the next seven dates.
 4. **Withdraw** removes a period and its recovery markers from current views.

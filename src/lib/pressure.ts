@@ -5,6 +5,9 @@ import {
 	parseDateTime,
 	toCalendarDateTime
 } from '@internationalized/date';
+import { formatDateTime, formatNumber, missing } from './format';
+import { tr } from './i18n';
+import { sourceName } from './metrics';
 
 interface PressureSource {
 	source_id: string;
@@ -24,7 +27,7 @@ export interface PressureReading extends PressureSource {
 	included: boolean;
 }
 
-interface PressureSummary {
+export interface PressureSummary {
 	count: number;
 	days: number;
 	period_days: number;
@@ -38,6 +41,7 @@ export interface PressureHistory {
 	summary: PressureSummary;
 }
 
+/** Gives the wall clock where the reading was taken, or now, as `YYYY-MM-DDTHH:MM:SS`. */
 export function localTime(reading?: PressureReading) {
 	if (reading && /^[+-]\d\d:\d\d$/.test(reading.timezone)) {
 		const zone = reading.timezone;
@@ -52,10 +56,13 @@ export function localTime(reading?: PressureReading) {
 	return toCalendarDateTime(time).toString().slice(0, 19);
 }
 
+/**
+ * Turns the form into the API's body. A correction that leaves the time alone keeps the exact
+ * instant, which matters in the hour a clock change repeats.
+ */
 export function pressureInput(form: FormData, editing?: PressureReading) {
 	const timezone = editing?.timezone ?? getLocalTimeZone();
 	const time = parseDateTime(String(form.get('time')));
-	// Keep the exact instant across corrections in a repeated hour.
 	const observed_at =
 		editing && time.toString() === localTime(editing)
 			? editing.observed_at
@@ -71,11 +78,19 @@ export function pressureInput(form: FormData, editing?: PressureReading) {
 	};
 }
 
-export function sourceName(row: PressureSource) {
-	if (row.source_id === 'fhir-monitor') return 'FHIR monitor / ' + row.profile;
-	return row.source_id === 'manual' ? 'Manual' : row.source_id + ' / ' + row.profile;
+/** Prints when a reading was taken, on the clock of the place it was taken in. */
+export function readingTime(reading: PressureReading) {
+	return formatDateTime(`${localTime(reading)}Z`, 'UTC');
 }
 
-export function mean(row: PressureSummary) {
-	return row.count ? `${row.mean_systolic} / ${row.mean_diastolic} mmHg` : '—';
+export function pairText(systolic: number | null, diastolic: number | null) {
+	return systolic === null || diastolic === null
+		? missing
+		: `${formatNumber(systolic)}/${formatNumber(diastolic)}`;
+}
+
+export function pressureSource({ source_id }: Pick<PressureSource, 'source_id'>) {
+	return source_id === 'fhir-monitor'
+		? tr('ciśnieniomierz', 'blood pressure monitor')
+		: sourceName(source_id);
 }

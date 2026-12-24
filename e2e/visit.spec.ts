@@ -84,6 +84,7 @@ test('previews and downloads the same local A4 page and invalidates it on edits'
 		});
 	});
 	expect((await page.goto('/visit'))?.status()).toBe(200);
+	await page.getByText('How this PDF is made').click();
 	const license = await page
 		.getByRole('link', { name: 'DejaVu font license' })
 		.getAttribute('href');
@@ -91,6 +92,7 @@ test('previews and downloads the same local A4 page and invalidates it on edits'
 	const notice = await page.request.get(license!);
 	expect(notice.status()).toBe(200);
 	expect(await notice.text()).toContain('Bitstream Vera Fonts Copyright');
+	await page.getByRole('radio', { name: 'Custom' }).check({ force: true });
 	await page.getByLabel('From', { exact: true }).fill('2026-03-01');
 	await page.getByLabel('To', { exact: true }).fill('2026-03-31');
 	await page.getByLabel(/Include blood pressure/).check();
@@ -110,12 +112,14 @@ test('previews and downloads the same local A4 page and invalidates it on edits'
 	const pdf = await PDFDocument.load(await readFile(await file.path()));
 	expect(pdf.getPageCount()).toBe(1);
 	expect(pdf.getPage(0).getSize()).toEqual({ width: PageSizes.A4[0], height: PageSizes.A4[1] });
-	await page.getByLabel(/31.03.2026 · Żelazo/).uncheck();
+	const changes = page.getByText('Changes in results');
+	await expect(changes).toBeVisible();
+	await page.getByLabel(/Żelazo 15.5/).uncheck();
 	await expect(download).toHaveCount(0);
-	await expect(page.getByText(/Zmiany w wybranych/)).toHaveCount(0);
+	await expect(changes).toHaveCount(0);
 	await page.getByLabel('Question 2').fill('Pytanie '.repeat(700));
 	await page.getByText('Preview PDF').click();
-	await expect(page.getByRole('alert')).toContainText('exceeds one A4 page');
+	await expect(page.getByRole('alert').first()).toContainText('exceeds one A4 page');
 	await expect(download).toHaveCount(0);
 });
 
@@ -133,6 +137,6 @@ test('refuses to render stale records after access is lost', async ({ page }) =>
 	await expect(page.getByText(/Żelazo/)).toBeVisible();
 	allowed = false;
 	await page.getByText('Preview PDF').click();
-	await expect(page.getByRole('alert')).toContainText('Access denied');
+	await expect(page.getByRole('alert').first()).toContainText('Access denied');
 	await expect(page.getByText(/Żelazo|Download PDF/)).toHaveCount(0);
 });

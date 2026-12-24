@@ -1,101 +1,116 @@
 <script module lang="ts">
-	export type SourceDays = {
-		source: string;
-		complete: number;
-		zero: number;
-		partial: number;
-		missing: number;
-		excluded: number;
-		offset_changes: number;
-	};
+	import { tr } from '$lib/i18n';
 
-	const labels: Record<string, string> = {
-		work: 'Pomiar aktywności na komputerze',
-		calendar: 'Kalendarz',
-		reading: 'Czytanie',
-		photography: 'Fotografia',
-		music: 'Muzyka',
-		movies: 'Czas oglądania',
-		temperature: 'Home Assistant · temperatura',
-		humidity: 'Home Assistant · wilgotność',
-		light: 'Home Assistant · światło',
-		weather: 'Open-Meteo · pogoda',
-		air: 'Open-Meteo · powietrze'
-	};
+	/** Names the source behind a comparison. */
+	export function comparisonSource(source: string): string {
+		const names: Record<string, string> = {
+			work: tr('Praca przy komputerze', 'Computer work'),
+			calendar: tr('Kalendarz', 'Calendar'),
+			reading: tr('Czytanie', 'Reading'),
+			photography: tr('Fotografia', 'Photography'),
+			music: tr('Muzyka', 'Music'),
+			movies: tr('Czas oglądania', 'Viewing time'),
+			temperature: tr('Temperatura w domu', 'Home temperature'),
+			humidity: tr('Wilgotność w domu', 'Home humidity'),
+			light: tr('Światło w domu', 'Home light'),
+			weather: tr('Pogoda', 'Weather'),
+			air: tr('Jakość powietrza', 'Air quality')
+		};
+		return names[source] ?? tr('Dane źródłowe', 'Source data');
+	}
 </script>
 
 <script lang="ts">
+	import { FactList } from '@smykla-skalski/sui';
+	import type { SourceDays } from '$lib/comparisons';
+
 	let { days, question }: { days: SourceDays; question: string } = $props();
 	const total = $derived(days.complete + days.partial + days.missing);
 	const rolling = $derived(['work_energy', 'work_interest', 'work_sleep'].includes(question));
+	const covered = $derived(days.complete > 0 || days.partial > 0);
+
+	const caution = $derived.by(() => {
+		if (rolling)
+			return tr(
+				'Każda suma obejmuje trzy kolejne dni bez zmiany strefy czasowej. Czas przy komputerze może obejmować hobby, a pochłonięcie ocenia się osobno w dzienniku.',
+				'Each total covers three consecutive days without a time zone change. Computer time can include hobbies, and absorption is rated separately in the journal.'
+			);
+		if (days.source === 'work')
+			return tr(
+				'Zmiana aplikacji może być częścią zadania, a przerwa nie musi oznaczać odpoczynku.',
+				'Switching apps can be part of a task, and a break need not mean rest.'
+			);
+		if (days.source === 'calendar')
+			return tr(
+				'Nakładające się spotkania liczymy raz. Kalendarz nie potwierdza udziału w spotkaniu.',
+				'Overlapping meetings count once. A calendar does not confirm that you attended.'
+			);
+		if (days.source === 'movies')
+			return tr(
+				'Porównujemy czas oglądania. Liczba odtworzeń nie mówi, ile było różnych filmów.',
+				'We compare viewing time. The number of plays does not say how many different films there were.'
+			);
+		if (days.source === 'photography')
+			return tr(
+				'Czas zmierzony i szacowany liczymy osobno, bo mogą obejmować te same minuty.',
+				'Measured and estimated time stay separate, because they can cover the same minutes.'
+			);
+		if (['temperature', 'humidity', 'light'].includes(days.source))
+			return tr(
+				'Średnia obejmuje zmierzony sen i należy do dnia pobudki. Warunki w domu nie potwierdzają, że ktoś w nim był.',
+				'The mean covers measured sleep and belongs to the day you woke up. Home readings do not confirm that anyone was there.'
+			);
+		if (['weather', 'air'].includes(days.source))
+			return tr(
+				'Średnia dobowa opisuje warunki na zewnątrz. Nie wiadomo, ile czasu spędzono na dworze.',
+				'The daily mean describes outdoor conditions. It does not say how long you spent outside.'
+			);
+		return tr(
+			'Różne aktywności mogą przypadać na ten sam czas, więc nie sumujemy ich między źródłami.',
+			'Different activities can share the same time, so we never add them across sources.'
+		);
+	});
 </script>
 
-<div class="space-y-2 border-t border-line pt-3 text-sm tabular-nums">
-	<p class="font-medium">
-		{labels[days.source] ?? 'Dane źródłowe'} · pełne dni {days.complete}/{total}
-	</p>
-	{#if total > 0}
-		<div class="flex h-1.5 overflow-hidden rounded-full bg-inset" aria-hidden="true">
-			<div class="bg-accent" style:width={`${(100 * days.complete) / total}%`}></div>
-			<div class="bg-warning" style:width={`${(100 * days.partial) / total}%`}></div>
-		</div>
-	{/if}
-	<p>W tym z wartością zero {days.zero} · Częściowe {days.partial} · Brak danych {days.missing}</p>
-	{#if days.excluded || days.offset_changes}
-		<p>
-			Wykluczone z pełnych dni {days.excluded} · Zmiany przesunięcia UTC w źródle {days.offset_changes}
-		</p>
-	{/if}
-	{#if days.complete === 0 && days.partial === 0}
-		<p class="text-secondary">
-			Sprawdź zgodę na to źródło i zakres dat. Raport nie pobiera nowych danych.
-		</p>
-	{:else}
-		<details class="text-secondary">
-			<summary class="cursor-pointer">Jak liczymy dni z tego źródła?</summary>
-			<p class="mt-2">
-				Liczymy lokalne daty źródła. Tylko pełne dni mogą trafić do grup. Pomijamy dni z konfliktem
-				i brakiem danych potrzebnych do porównania.
-			</p>
-			{#if rolling}
-				<p>
-					Każda suma obejmuje trzy kolejne dni bez zmiany przesunięcia UTC. W parze rezerwujemy też
-					dwa dni poprzedzające początek serii. Czas przy komputerze może obejmować hobby.
-					Pochłonięcie ocenia się osobno w dzienniku.
-				</p>
-				{#if question === 'work_sleep'}<p>
-						Pomijamy dni bez własnej średniej snu oraz dni, które nie spełniają obu warunków jednej
-						grupy.
-					</p>{/if}
-			{:else if days.source === 'work'}
-				<p>
-					Zmiana aplikacji może być częścią zadania. Przerwa w aktywności nie musi oznaczać
-					odpoczynku.
-				</p>
-			{:else if days.source === 'calendar'}
-				<p>
-					Nakładające się spotkania zajmują czas tylko raz. Kalendarz nie potwierdza udziału w
-					spotkaniu.
-				</p>
-			{:else if days.source === 'movies'}
-				<p>
-					Porównujemy zapisany czas oglądania. Liczba odtworzeń nie określa liczby różnych filmów.
-				</p>
-			{:else if days.source === 'photography'}
-				<p>Czas zmierzony i szacowany analizujemy osobno. Mogą obejmować te same minuty.</p>
-			{:else if ['temperature', 'humidity', 'light'].includes(days.source)}
-				<p>
-					Średnią liczymy w zmierzonym przedziale snu, dla daty pobudki. Pomijamy luki i nakładające
-					się serie czujników. Warunki w domu nie potwierdzają obecności.
-				</p>
-			{:else if ['weather', 'air'].includes(days.source)}
-				<p>
-					Średnia dobowa opisuje warunki na zewnątrz. Nie wiadomo, ile czasu spędzono w tych
-					warunkach.
-				</p>
-			{:else}
-				<p>Różne aktywności mogą przypadać na ten sam czas. Nie sumujemy ich między źródłami.</p>
+<div class="grid gap-3">
+	<h4 class="font-semibold">{comparisonSource(days.source)}</h4>
+	<FactList
+		facts={[
+			{ label: tr('Pełne dni', 'Full days'), value: `${days.complete}/${total}` },
+			{ label: tr('w tym z zerem', 'of them zero'), value: String(days.zero) },
+			{ label: tr('Częściowe', 'Partial'), value: String(days.partial) },
+			{ label: tr('Bez danych', 'No data'), value: String(days.missing) },
+			...(days.excluded
+				? [{ label: tr('Pominięte pełne dni', 'Full days left out'), value: String(days.excluded) }]
+				: []),
+			...(days.offset_changes
+				? [
+						{
+							label: tr('Zmiany strefy czasowej', 'Time zone changes'),
+							value: String(days.offset_changes)
+						}
+					]
+				: [])
+		]}
+	/>
+	<p class="text-sm text-secondary">
+		{#if covered}
+			{tr(
+				'Do grup trafiają tylko pełne dni bez sprzecznych danych.',
+				'Only full days without conflicting data enter a group.'
+			)}
+			{caution}
+			{#if question === 'work_sleep'}
+				{tr(
+					'Pomijamy dni bez własnej średniej snu i takie, które nie spełniają obu warunków jednej grupy.',
+					'Days without your own sleep average, or that meet only one condition of a group, are left out.'
+				)}
 			{/if}
-		</details>
-	{/if}
+		{:else}
+			{tr(
+				'Sprawdź zgodę na to źródło i zakres dat. Ten raport nie pobiera nowych danych.',
+				'Check the consent for this source and the dates. This report fetches no new data.'
+			)}
+		{/if}
+	</p>
 </div>

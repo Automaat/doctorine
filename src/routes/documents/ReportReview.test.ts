@@ -5,6 +5,7 @@ import type { DocumentRecord, Examination } from '$lib/types';
 import ReportReview from './ReportReview.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({ page: { url: new URL('https://example.test/documents') } }));
 vi.mock('$lib/apiClient', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 
 const report: DocumentRecord = {
@@ -49,7 +50,7 @@ describe('Report review', () => {
 		});
 		const box = (await screen.findByRole('checkbox')) as HTMLInputElement;
 		expect(box.disabled).toBe(true);
-		const date = screen.getByLabelText('Examination date');
+		const date = screen.getByLabelText('Exam date');
 		await fireEvent.input(date, { target: { value: '2026-06-04' } });
 		expect(box.disabled).toBe(false);
 		await fireEvent.click(box);
@@ -75,9 +76,9 @@ describe('Report review', () => {
 			review();
 			await screen.findByRole('checkbox');
 			await fireEvent.click(screen.getByText('Next'));
-			await screen.findByText(warning || /No numeric rows/);
-			await fireEvent.click(screen.getByText('Add manual result'));
-			expect(screen.getByText(/This page shows 2026-06-04/)).toBeTruthy();
+			await screen.findByText(warning || /No results found on this page/);
+			await fireEvent.click(screen.getByText('Add a missing result'));
+			expect(screen.getByText(/This page shows 4 Jun 2026/)).toBeTruthy();
 		}
 	);
 	it('requires rechecking after corrections and submits only the selected rows', async () => {
@@ -95,8 +96,8 @@ describe('Report review', () => {
 		await fireEvent.input(screen.getByDisplayValue('5,0'), { target: { value: '<4,2' } });
 		expect((boxes[0] as HTMLInputElement).checked).toBe(false);
 		await fireEvent.click(boxes[0]);
-		await fireEvent.click(screen.getAllByText('Reject')[1]);
-		await fireEvent.click(screen.getByRole('button', { name: 'Save verified results (1)' }));
+		await fireEvent.click(screen.getAllByText('Remove from the list')[1]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Save 1 result' }));
 		await waitFor(() =>
 			expect(api.post).toHaveBeenCalledWith('/api/documents/7/confirm', {
 				exam_date: '2026-04-03',
@@ -117,10 +118,47 @@ describe('Report review', () => {
 		vi.mocked(api.get).mockRejectedValue(new Error('Page unavailable'));
 		review();
 		await screen.findByText('Page unavailable');
-		await fireEvent.click(screen.getByText('Add manual result'));
-		await fireEvent.input(screen.getByLabelText('Analyte'), { target: { value: 'Płytki krwi' } });
+		await fireEvent.click(screen.getByText('Add a missing result'));
+		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Płytki krwi' } });
 		expect((screen.getByLabelText('History key') as HTMLInputElement).value).toBe('plytki_krwi');
-		await fireEvent.click(screen.getByText('Discard review'));
+		await fireEvent.click(screen.getByRole('button', { name: 'Close without saving' }));
 		expect(api.post).not.toHaveBeenCalled();
+	});
+	it('says why a row needs a closer look and what still blocks the save', async () => {
+		vi.mocked(api.get).mockResolvedValue({
+			pages: 1,
+			image: 'AA==',
+			text: 'CRP 5,0 mg/l 0-5\nFerritin H 455 ng/ml 30-400\nCortisol 12,4 ug/dl by hour'
+		});
+		review();
+		await screen.findAllByRole('checkbox');
+		screen.getByText(/H or L after the name/);
+		screen.getByText(/range could not be read/);
+		const save = screen.getByRole('button', { name: 'Save results' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+		screen.getByText('Tick the results that match first');
+		await fireEvent.click(screen.getByRole('checkbox', { name: /CRP/ }));
+		screen.getByText('Enter the exam date');
+		expect(
+			(screen.getByRole('button', { name: 'Save 1 result' }) as HTMLButtonElement).disabled
+		).toBe(true);
+	});
+	it('stops reading the page when the review goes away', async () => {
+		vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
+		const { unmount } = render(ReportReview, {
+			props: { report, examinations: [], documents: [report], close: vi.fn() }
+		});
+		const signal = vi.mocked(api.get).mock.calls[0][1]?.signal;
+		expect(signal?.aborted).toBe(false);
+		unmount();
+		expect(signal?.aborted).toBe(true);
+	});
+	it('reads in Polish', async () => {
+		document.documentElement.lang = 'pl';
+		vi.mocked(api.get).mockResolvedValue({ pages: 3, image: 'AA==', text: '' });
+		review();
+		await screen.findByText(/Nie znaleziono wyników na tej stronie/);
+		screen.getByText(/strona 1 z 3/);
+		screen.getByText('Zapiszą się razem wyniki zaznaczone na wszystkich stronach');
 	});
 });

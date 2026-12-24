@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
+import { stubDialogs } from '$lib/testDialogs';
 import MovieTotals from './MovieTotals.svelte';
 import Journal from './Journal.svelte';
 import fixture from './movies.fixture.json';
@@ -9,9 +10,11 @@ vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
+	vi.restoreAllMocks();
 });
 
 const day = '2026-02-01';
@@ -56,12 +59,14 @@ it('keeps owner review after revocation and leaves unconfigured movie collection
 		.mockResolvedValueOnce([{ ...revoked, revision: 0 }])
 		.mockResolvedValueOnce([]);
 	const first = render(Journal, { account });
-	await screen.findByText('No entries for this day.');
+	await screen.findByText('The journal is off');
+	expect(screen.queryByLabelText('Journal day')).toBeNull();
 	expect(screen.queryByText('Refresh movie totals')).toBeNull();
 	first.unmount();
 	vi.mocked(api.get).mockResolvedValueOnce([revoked]).mockResolvedValueOnce([]);
 	render(Journal, { account });
 	await screen.findByText('Refresh movie totals');
+	screen.getByLabelText('Journal day');
 	expect(api.get).not.toHaveBeenCalledWith(path, expect.anything());
 	expect(api.post).not.toHaveBeenCalled();
 });
@@ -81,10 +86,11 @@ it('provides the consent revision for this account’s movies-only client withou
 		{ ...grant, id: 10, scopes: { movies: 3, calendar: 1 } }
 	]);
 	render(MovieTotals, { day, account });
-	await fireEvent.click(screen.getByText('Check movie pairing'));
+	await fireEvent.click(screen.getByText('Jellyfin connection'));
+	await fireEvent.click(screen.getByRole('button', { name: 'Check movie pairing' }));
 	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/sync/clients');
-	await screen.findByText(/Account 7 · Client #8 · Movies consent revision 3/);
-	expect(screen.queryByText(/Client #9|Client #10|hidden/)).toBeNull();
+	await screen.findByText(/Account 7 · Device no. 8 · Connected · Consent version 3 · Position 0/);
+	expect(screen.queryByText(/Device no. 9|Device no. 10|hidden/)).toBeNull();
 });
 
 it('reads on demand and withdraws with session ownership even without active consent', async () => {
@@ -102,7 +108,8 @@ it('reads on demand and withdraws with session ownership even without active con
 	screen.getByText('Partial');
 	await fireEvent.click(screen.getByText('Withdraw movie totals'));
 	expect(api.post).not.toHaveBeenCalled();
-	await fireEvent.click(screen.getByText('Confirm withdrawal'));
+	await screen.findByText(/1 Feb 2026/);
+	await fireEvent.click(await screen.findByRole('button', { name: 'Confirm withdrawal' }));
 	expect(api.post).toHaveBeenCalledExactlyOnceWith(path, {
 		account_id: account,
 		aggregate: { family: 'movies', day, revision: 4, withdrawn: true }
@@ -139,7 +146,7 @@ it('drops pending results and confirmation on account and day changes', async ()
 	await refresh();
 	await fireEvent.click(await screen.findByText('Withdraw movie totals'));
 	await view.rerender({ day: '2026-02-02', account: 8 });
-	expect(screen.queryByText('Confirm withdrawal')).toBeNull();
+	expect(screen.queryByRole('button', { name: 'Confirm withdrawal' })).toBeNull();
 	expect(screen.queryByText('2 min 3 s')).toBeNull();
 	expect(api.post).not.toHaveBeenCalled();
 });
@@ -156,7 +163,22 @@ it('clears totals and client details when the session switches behind an open pa
 	await screen.findByText(/Movie totals unavailable/);
 	expect(screen.queryByText('2 min 3 s')).toBeNull();
 	expect(screen.queryByText('Withdraw movie totals')).toBeNull();
-	await fireEvent.click(screen.getByText('Check movie pairing'));
-	expect(screen.queryByText(/Client #33/)).toBeNull();
+	await fireEvent.click(screen.getByText('Jellyfin connection'));
+	await fireEvent.click(screen.getByRole('button', { name: 'Check movie pairing' }));
+	expect(screen.queryByText(/Device no. 33/)).toBeNull();
 	expect(screen.queryByText('2 min 3 s')).toBeNull();
+});
+
+it('shows partial viewing time and withdrawal details in Polish', async () => {
+	document.documentElement.lang = 'pl';
+	vi.mocked(api.get).mockResolvedValueOnce([row]);
+	render(MovieTotals, { day, account });
+	await fireEvent.click(screen.getByRole('button', { name: 'Odśwież dane o filmach' }));
+	await screen.findByText('Zaobserwowane odtworzenia');
+	screen.getByText('2 min 3 s');
+	screen.getByText('Częściowy');
+	await fireEvent.click(screen.getByText('Wycofaj dane o filmach'));
+	await screen.findByText(/1 lut 2026/);
+	expect(screen.queryByText(/2026-02-01/)).toBeNull();
+	expect(api.post).not.toHaveBeenCalled();
 });

@@ -1,9 +1,9 @@
-import { api } from '$lib/apiClient';
-import type { PersonalToken } from '$lib/types';
+import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch }) => {
-	return {
-		tokens: await api.get<PersonalToken[]>('/api/tokens', { fetch })
-	};
+/** The server returns from Withings to this address, so the answer moves on to its own page. */
+export const load: PageLoad = ({ url }) => {
+	const outcome = url.searchParams.get('withings');
+	if (outcome)
+		redirect(307, `/settings/connections/withings?withings=${encodeURIComponent(outcome)}`);
 };

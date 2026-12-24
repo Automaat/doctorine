@@ -1,13 +1,25 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
-import { api } from '$lib/apiClient';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { toast } from '@smykla-skalski/sui';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api, ApiError } from '$lib/apiClient';
+import { stubDialogs } from '$lib/testDialogs';
+import { acts, choose } from '../testing';
 import Timeline from './Timeline.svelte';
-import { clockText, shiftDay } from './timeline';
+import { clockText, dayFacts, shiftDay, type Day } from './timeline';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
-	ApiError: class extends Error {}
+	ApiError: class extends Error {
+		constructor(readonly status: number) {
+			super('raw detail');
+		}
+	}
 }));
+vi.mock('@smykla-skalski/sui', async (original) => ({
+	...(await original<typeof import('@smykla-skalski/sui')>()),
+	toast: vi.fn()
+}));
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
@@ -24,7 +36,10 @@ const trip = {
 	ended_at: '2026-02-03T08:40:00-03:30',
 	day: '2026-02-01'
 };
-function setup(granted = true, periods: (typeof trip)[] = []) {
+const button = (name: string) => screen.getByRole('button', { name });
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
+const options = /^Period options/;
+function setup(granted = true, periods: (typeof trip)[] = [], adding = false) {
 	vi.mocked(api.get).mockImplementation(async (path) =>
 		path === '/api/consents'
 			? [{ source: 'doctorine', purpose: 'journal', granted }]
@@ -54,41 +69,67 @@ function setup(granted = true, periods: (typeof trip)[] = []) {
 							ratings: [
 								{ source: 'doctorine', observed_at: '2026-02-04T08:00:00Z', mood: 3, energy: 4 }
 							]
+						},
+						{
+							day: '2026-02-05',
+							clock_status: 'absent',
+							after_return: null,
+							labels: null,
+							conflicts: null,
+							signals: null,
+							readings: null,
+							ratings: null
 						}
 					]
 				}
 	);
-	render(Timeline, { account: 1, initial: '2026-02-01' });
+	render(Timeline, { account: 1, initial: '2026-02-01', adding });
 }
-it('requires confirmation even when reviewing a correction and retains offsets and precision', async () => {
+it('requires confirmation even when correcting a trip and retains offsets and precision', async () => {
 	setup(true, [trip]);
-	const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-	await fireEvent.click(await screen.findByText('Correct'));
-	expect(screen.getByText(/Day 1 after return/)).toBeTruthy();
-	expect(screen.getByText(/Stale · previous day/)).toBeTruthy();
-	expect(screen.getByText(/source 2026-02-03/)).toBeTruthy();
-	expect(screen.getByText(/Mood 3\/5/)).toBeTruthy();
-	expect(screen.getByText('Sleep').textContent).toContain('1/1');
-	expect(screen.getByText('HRV').textContent).toContain('0/1');
-	await fireEvent.input(screen.getByLabelText(/Return date/), { target: { value: '2026-02-04' } });
-	await fireEvent.click(screen.getByText('Review trip'));
-	expect(confirm).toHaveBeenCalledOnce();
+	await choose(options, 'Correct');
+	expect(screen.getByText('Day 1 after return')).toBeTruthy();
+	expect(screen.getByText('time zone known only from the day before')).toBeTruthy();
+	expect(screen.getByText(/in the source\s+3 Feb/)).toBeTruthy();
+	const day = screen.getByRole('heading', { name: 'Wed 4 Feb', level: 3, hidden: true });
+	expect(day.closest('li')?.textContent).toMatch(/Energy\s*4\/5\s*Mood\s*3\/5/);
+	expect(fact('HRV')).toBe('0/2');
+	expect((screen.getByLabelText('Departure') as HTMLInputElement).value).toBe('2026-02-01');
+	await fireEvent.input(screen.getByLabelText('Return (optional)'), {
+		target: { value: '2026-02-04' }
+	});
+	await fireEvent.click(button('Save period'));
 	expect(api.post).not.toHaveBeenCalled();
-	await fireEvent.click(screen.getByText('Review trip'));
+	await fireEvent.click(screen.getByLabelText('I confirm this trip: 1 Feb – 4 Feb 2026'));
+	await fireEvent.click(button('Save period'));
 	await waitFor(() =>
-		expect(api.post).toHaveBeenCalledWith('/api/journal', {
+		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 			account_id: 1,
 			entry: { ...trip, day: undefined, revision: 3, ended_at: '2026-02-04T08:40:00-03:30' }
 		})
 	);
+	expect(toast).toHaveBeenCalledExactlyOnceWith({ title: 'Period saved' });
+});
+it('takes the confirmation of a trip back when its dates change', async () => {
+	setup(true, [trip]);
+	await choose(options, 'Correct');
+	await fireEvent.click(screen.getByLabelText(/^I confirm this trip/));
+	await fireEvent.input(screen.getByLabelText('Return (optional)'), { target: { value: '' } });
+	const confirmed = screen.getByLabelText(
+		'I confirm this trip: 1 Feb 2026, no return date'
+	) as HTMLInputElement;
+	expect(confirmed.checked).toBe(false);
+	await fireEvent.click(button('Save period'));
+	expect(api.post).not.toHaveBeenCalled();
 });
 it('keeps overlapping signals separate and saves a manual label without an inferred trip', async () => {
 	setup();
-	await fireEvent.click(await screen.findByText('Add period'));
-	expect(screen.getByText(/Conflicting evidence · presence/)).toBeTruthy();
-	expect(screen.getByText(/suggests away/)).toBeTruthy();
-	await fireEvent.change(screen.getByLabelText('Manual label'), { target: { value: 'leave' } });
-	await fireEvent.click(screen.getByText('Save period'));
+	expect(await screen.findByText('Conflicting data: where you were')).toBeTruthy();
+	expect(screen.getByText(/summary: possibly\s+away/)).toBeTruthy();
+	await fireEvent.click(button('Add period'));
+	await fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'leave' } });
+	expect(screen.queryByLabelText(/^I confirm this trip/)).toBeNull();
+	await fireEvent.click(button('Save period'));
 	await waitFor(() =>
 		expect(api.post).toHaveBeenCalledWith('/api/journal', {
 			account_id: 1,
@@ -96,38 +137,115 @@ it('keeps overlapping signals separate and saves a manual label without an infer
 				kind: 'context',
 				context: 'leave',
 				confirmed: undefined,
+				ended_at: undefined,
 				revision: 1
 			})
 		})
 	);
 });
+it('ends a period at the close of its last day and opens the times that need a look', async () => {
+	setup(true, [], true);
+	await fireEvent.input(await screen.findByLabelText('First day'), {
+		target: { value: '2026-02-02' }
+	});
+	await fireEvent.input(screen.getByLabelText('Last day (optional)'), {
+		target: { value: '2026-02-02' }
+	});
+	const offset = screen.getByLabelText('End, UTC offset');
+	await fireEvent.input(offset, { target: { value: 'local' } });
+	await fireEvent.click(button('Save period'));
+	await screen.findByText('Check the times and the time zone');
+	expect(offset.closest('details')?.open).toBe(true);
+	expect(api.post).not.toHaveBeenCalled();
+	await fireEvent.input(offset, { target: { value: '+05:45' } });
+	await fireEvent.click(button('Save period'));
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith('/api/journal', {
+			account_id: 1,
+			entry: expect.objectContaining({
+				observed_at: expect.stringMatching(/^2026-02-02T12:00:00[+-]/),
+				ended_at: '2026-02-02T23:59:00+05:45'
+			})
+		})
+	);
+});
+it.each([
+	[400, 'Check the dates. The end must follow the start'],
+	[403, 'The journal is off, so nothing was saved'],
+	[409, 'This period changed. Reload the page and correct it again'],
+	[500, 'The change is not confirmed. Reload the page and check']
+])('keeps the form open and explains status %i without raw details', async (status, text) => {
+	setup();
+	await fireEvent.click(await screen.findByRole('button', { name: 'Add period' }));
+	vi.mocked(api.post).mockRejectedValueOnce(new ApiError(status, ''));
+	await fireEvent.click(button('Save period'));
+	await screen.findByText(text);
+	expect(screen.getByRole('dialog')).toBeTruthy();
+	expect(screen.queryByText('raw detail')).toBeNull();
+	expect(toast).not.toHaveBeenCalled();
+});
 it('allows withdrawal after revocation while blocking new periods', async () => {
 	setup(false, [trip]);
-	vi.spyOn(window, 'confirm').mockReturnValue(true);
-	await screen.findByText(/Grant Doctorine/);
-	expect(screen.queryByText('Add period')).toBeNull();
-	expect((screen.getByText('Correct').closest('button') as HTMLButtonElement).disabled).toBe(true);
-	await fireEvent.click(screen.getByText('Withdraw'));
-	expect(api.post).toHaveBeenCalledWith('/api/journal', {
+	await screen.findByText(/The journal is off/);
+	expect(screen.queryByRole('button', { name: 'Add period' })).toBeNull();
+	const [correct] = (await acts(options)).items;
+	expect(correct.name).toMatch(/^Correct/);
+	expect(correct.item.getAttribute('aria-disabled')).toBe('true');
+	await choose(options, 'Withdraw');
+	expect(api.post).not.toHaveBeenCalled();
+	await fireEvent.click(button('Withdraw period'));
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 		account_id: 1,
 		entry: { source: 'doctorine', client_id: 'trip', revision: 3, withdrawn: true }
 	});
 });
+it('opens the week after a return', async () => {
+	setup(true, [trip]);
+	await choose(options, 'Week after return');
+	await waitFor(() =>
+		expect(api.get).toHaveBeenLastCalledWith('/api/journal/timeline', {
+			query: { from: '2026-02-04', to: '2026-02-10' }
+		})
+	);
+});
 it('does not present a failed load as empty data', async () => {
 	vi.mocked(api.get).mockRejectedValueOnce(new Error());
 	render(Timeline, { account: 1 });
-	expect(await screen.findByText(/Timeline unavailable/)).toBeTruthy();
-	expect(screen.queryByText('Add period')).toBeNull();
+	expect(await screen.findByText('The week could not load')).toBeTruthy();
+	expect(screen.queryByRole('button', { name: 'Add period' })).toBeNull();
+	expect(screen.queryByText('Periods')).toBeNull();
+});
+it('keeps a day with nothing recorded to one quiet line', async () => {
+	setup();
+	const heading = await screen.findByRole('heading', { name: 'Thu 5 Feb', level: 3 });
+	const row = heading.closest('li') as HTMLElement;
+	expect(within(row).getByText('no data')).toBeTruthy();
+	expect(row.textContent?.replace(/\s+/g, ' ').trim()).toBe('Thu 5 Feb no data');
+});
+it('names each value of a day once and orders repeated ones by time', () => {
+	const rating = { source: 'doctorine', observed_at: '2026-02-04T14:00:00Z', recovery: 2 };
+	const facts = dayFacts({
+		ratings: [rating, { ...rating, observed_at: '2026-02-04T09:00:00Z', recovery: 5 }],
+		readings: [
+			{ metric: 'steps', definition: 'daily_total', value: 9000, unit: 'count' },
+			{ metric: 'sleep', definition: 'total', value: 400, unit: 'min' }
+		]
+	} as Day);
+	expect(facts).toEqual([
+		{ label: 'Recovery', value: '5/5, 2/5' },
+		{ label: 'Sleep', value: '6 h 40 min' },
+		{ label: 'Steps', value: '9,000' }
+	]);
 });
 it('formats each clock independently across local midnight and calendar changes', () => {
 	expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
 	expect(shiftDay('2026-02-30', 1)).toBe('');
 	expect(clockText('2026-01-01T23:30:00Z', 345, 'device')).toBe(
-		'2026-01-02 05:15:00 UTC+05:45 · device'
+		'2 Jan 2026, 05:15 UTC+05:45, from the device'
 	);
-	expect(clockText('2026-01-01T01:00:00Z', -210, 'profile')).toContain(
-		'2025-12-31 21:30:00 UTC-03:30'
+	expect(clockText('2026-01-01T01:00:00Z', -210, 'profile')).toBe(
+		'31 Dec 2025, 21:30 UTC-03:30, from the profile'
 	);
 	expect(clockText('2026-01-01T01:00:00Z', 0, 'device')).toContain('UTC+00:00');
-	expect(clockText('2026-01-01T01:00:00Z', null, 'unknown')).toContain('unknown offset');
+	expect(clockText('2026-01-01T01:00:00Z', null, 'unknown')).toContain('time zone unknown');
 });

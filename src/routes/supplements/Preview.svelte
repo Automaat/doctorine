@@ -1,23 +1,19 @@
 <script lang="ts">
-	import { Button } from '@smykla-skalski/sui';
-	import { api } from '$lib/apiClient';
-	import {
-		localDate,
-		quantity,
-		componentName,
-		ingredientText,
-		doseText,
-		type Day
-	} from '$lib/supplements';
 	import { onMount } from 'svelte';
-	import Checks from './Checks.svelte';
+	import { ErrorState } from '@smykla-skalski/sui';
+	import { formatDate } from '$lib/format';
+	import { localeTag, tr } from '$lib/i18n';
+	import { localDate, type Day } from '$lib/supplements';
+	import DayPlan from './DayPlan.svelte';
+	import { readDays } from './preview';
 
 	let from = $state('');
 	let index = $state(0);
 	let today = $state('');
 	let days = $state<Day[]>([]);
 	let error = $state(false);
-	let current = $derived(days[index]);
+	let attempt = $state(0);
+	const current = $derived(days[index]);
 
 	onMount(() => {
 		today = localDate();
@@ -38,105 +34,94 @@
 	$effect(() => {
 		days = [];
 		error = false;
-		if (!from) return;
-		const controller = new AbortController();
-		api
-			.get<Day[]>('/api/supplements/preview', { query: { from }, signal: controller.signal })
-			.then((result) => {
-				if (!controller.signal.aborted) days = result;
-			})
-			.catch(() => {
-				if (!controller.signal.aborted) error = true;
-			});
-		return () => controller.abort();
+		if (from) return read(from, attempt);
 	});
+
+	/** `attempt` only makes a retry a new read. */
+	function read(start: string, _attempt: number) {
+		return readDays(start, (result) => {
+			days = result ?? [];
+			error = !result;
+		});
+	}
+
+	function dayName(date: string, i: number) {
+		if (from === today && i === 0) return tr('Dziś', 'Today');
+		if (from === today && i === 1) return tr('Jutro', 'Tomorrow');
+		return new Intl.DateTimeFormat(localeTag(), { weekday: 'short', timeZone: 'UTC' }).format(
+			new Date(`${date}T00:00:00Z`)
+		);
+	}
 </script>
 
-<section class="space-y-4 rounded-md border border-line bg-surface p-4 wrap-anywhere">
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h2 class="font-semibold">Seven-day preview</h2>
-		<label class="flex items-center gap-2 text-sm whitespace-nowrap"
-			>From
-			<input
-				class="native-field w-auto"
-				type="date"
-				bind:value={from}
-				onchange={() => (index = 0)}
-			/></label
-		>
-	</div>
-	{#if error}<p role="alert">Could not load the schedule.</p>
-	{:else if current}
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1">
-			{#each days as day, i}
-				<Button
-					type="button"
-					tone={i === index ? 'signal' : 'default'}
-					aria-pressed={i === index}
-					onclick={() => (index = i)}
-				>
-					<span class="block font-semibold"
-						>{from === today && i === 0
-							? 'Today'
-							: from === today && i === 1
-								? 'Tomorrow'
-								: new Date(day.date + 'T12:00:00').toLocaleDateString('en', {
-										weekday: 'short'
-									})}</span
-					>
-					{day.date.slice(5)}
-				</Button>
+<div class="grid gap-5">
+	{#if days.length}
+		<div role="group" aria-label={tr('Wybierz dzień', 'Choose a day')} class="days">
+			{#each days as day, i (day.date)}
+				<button type="button" aria-pressed={i === index} onclick={() => (index = i)}>
+					<span class="font-semibold">{dayName(day.date, i)}</span>
+					<span>{formatDate(day.date, 'day')}</span>
+				</button>
 			{/each}
 		</div>
-		<h3 class="font-semibold">Planned for {current.date}</h3>
-		{#each current.products as entry}
-			<div class="border-t border-line pt-2 text-sm">
-				<div class="flex flex-wrap justify-between gap-1">
-					<strong>{entry.name} · {entry.phase}</strong><span>{doseText(entry.dose)}</span>
-				</div>
-				<p class="text-secondary">
-					Product day total · {quantity(entry.product)} · Cycle average / day ·
-					{quantity({ amount: entry.product_cycle_average, unit: entry.product.unit })}
-				</p>
-				<p class="text-secondary">
-					Active ingredients · {ingredientText(entry.components) || 'Unknown'}
-				</p>
-			</div>
-		{:else}
-			<p class="text-sm text-secondary">No active schedules for this date.</p>
-		{/each}
-		{#if current.totals.length}
-			<div class="table-cards">
-				<table class="data-table table-fixed">
-					<thead
-						><tr><th>Active ingredient</th><th>Day total</th><th>Cycle average / day</th></tr
-						></thead
-					>
-					<tbody>
-						{#each current.totals as total}
-							<tr>
-								<td data-label="Active ingredient">{componentName(total)}</td>
-								<td data-label="Day total">{quantity(total)}</td>
-								<td data-label="Cycle average / day"
-									>{quantity({ amount: total.cycle_average, unit: total.unit })}</td
-								>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-			<p class="text-xs text-secondary">
-				Only listed ingredients count. Matching names and compatible units are combined. Cycle
-				averages use the schedules in effect on this date, including days off.
-			</p>
-		{/if}
-		{#if current.products.length}
-			{#if current.levothyroxine && current.elemental_mg}
-				<Checks day={current} />
-			{:else}
-				<p>Schedule checks unavailable.</p>
-			{/if}
-		{/if}
-	{:else if from}<p>Loading schedule…</p>
 	{/if}
-</section>
+	<div class="flex flex-wrap items-end justify-between gap-4">
+		<h3 class="font-semibold">{current ? formatDate(current.date) : ''}</h3>
+		<label class="field-label"
+			><span>{tr('Zacznij od', 'Start from')}</span>
+			<input class="native-field" type="date" bind:value={from} onchange={() => (index = 0)} />
+		</label>
+	</div>
+	{#if error}
+		<ErrorState
+			title={tr('Nie udało się wczytać planu', 'The schedule could not load')}
+			description={tr(
+				'Sprawdź połączenie i spróbuj ponownie',
+				'Check your connection and try again'
+			)}
+			onretry={() => (attempt += 1)}
+		/>
+	{:else if current}
+		<div><DayPlan day={current} /></div>
+	{:else if from}
+		<p class="text-secondary">{tr('Wczytuję plan…', 'Loading schedule…')}</p>
+	{/if}
+</div>
+
+<style>
+	.days {
+		display: grid;
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+		gap: var(--sui-space-1);
+	}
+	.days button {
+		display: grid;
+		justify-items: center;
+		padding: var(--sui-space-2) var(--sui-space-1);
+		border: var(--sui-stroke) solid var(--sui-border-subtle);
+		border-radius: var(--sui-radius-control);
+		background: var(--sui-surface-base);
+		color: var(--sui-text-primary);
+		cursor: pointer;
+		font-size: var(--sui-font-size-control);
+	}
+	.days button[aria-pressed='true'] {
+		border-color: var(--sui-brand-action);
+		background: var(--sui-brand-action);
+		color: var(--sui-on-brand-action);
+	}
+	.days button:focus-visible {
+		outline: var(--sui-focus-ring-width) solid var(--sui-focus);
+		outline-offset: var(--sui-focus-ring-offset);
+	}
+	@media (hover: hover) {
+		.days button:hover:not([aria-pressed='true']) {
+			border-color: var(--sui-control-border-hover);
+		}
+	}
+	@media (max-width: 47.9375rem) {
+		.days {
+			grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
+		}
+	}
+</style>

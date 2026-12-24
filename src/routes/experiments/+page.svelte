@@ -1,18 +1,23 @@
 <script lang="ts">
-	import { Button, Checkbox, Field, FormError, PageHeader, Section } from '@smykla-skalski/sui';
-	import { api, ApiError } from '$lib/apiClient';
+	import { Button, Callout, ConfirmDialog, Link, Pill, Section, toast } from '@smykla-skalski/sui';
 	import { page } from '$app/state';
+	import { api, ApiError } from '$lib/apiClient';
 	import {
-		dayOfPlan,
+		decisions,
 		experimentDays,
+		groupName,
 		habits,
-		outcomes,
-		type Experiment,
-		type Preset
+		phase,
+		type Experiment
 	} from '$lib/experiments';
-	import { Plus } from 'lucide-svelte';
+	import { formatDate, formatRange } from '$lib/format';
+	import { tr } from '$lib/i18n';
+	import Page from '$lib/ui/Page.svelte';
 	import CheckIn from './CheckIn.svelte';
+	import Decide from './Decide.svelte';
+	import Progress from './Progress.svelte';
 	import Results from './Results.svelte';
+	import Setup from './Setup.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -20,60 +25,25 @@
 	let selected = $state<number | null>(null);
 	const activeId = $derived(selected ?? Number(page.url.searchParams.get('id')));
 	const current = $derived(experiments.find((x) => x.id === activeId) ?? experiments[0]);
-	const plan = $derived(current?.plan);
-	const weeks = $derived(
-		plan?.order.split('').map((condition, i) => {
-			const startDate = dayOfPlan(plan.start_on, i * 7);
-			const active =
-				!current.stopped_on &&
-				!current.decision &&
-				startDate <= current.today &&
-				current.today <= dayOfPlan(startDate, 6);
-			return { condition, startDate, active };
-		})
-	);
-	const diary = $derived(
-		plan && experimentDays(plan).map((day) => ({ ...day, entry: current.entries[day.date] }))
-	);
-	let creating = $state(false);
-	type Catalog = { available: Preset[]; excluded: string[] };
-	let catalog = $state<Catalog>();
-	const presets = $derived(catalog?.available);
-	let habit = $state<Preset['habit']>();
-	const routine = $derived(presets?.find((p) => p.habit === habit));
-	$effect(() => {
-		if (!creating && current) return;
-		const controller = new AbortController();
-		catalog = undefined;
-		habit = undefined;
-		api
-			.get<Catalog>('/api/experiments/presets', { signal: controller.signal })
-			.then((options) => {
-				if (controller.signal.aborted) return;
-				catalog = options;
-				habit = options.available[0]?.habit;
-			})
-			.catch(() => {
-				if (!controller.signal.aborted) catalog = { available: [], excluded: [] };
-			});
-		return () => controller.abort();
-	});
+	const others = $derived(experiments.filter((x) => x.id !== current?.id));
+	let creating = $state(page.url.searchParams.has('add'));
 	let saving = $state(false);
 	let stopping = $state(false);
-	let error = $state('');
-	let message = $state('');
-	let previous = $state(true);
-	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-	function reset() {
-		message = '';
-		error = '';
-		stopping = false;
+	const standing = $derived(current && phase(current));
+	const todayGroup = $derived(
+		current && experimentDays(current.plan).find(({ date }) => date === current.today)?.group
+	);
+
+	/** Shows the new view from its top, where the button that opened it no longer stands. */
+	function show(form: boolean) {
+		creating = form;
+		document.getElementById('content')?.focus({ preventScroll: true });
+		document.scrollingElement?.scrollTo?.(0, 0);
 	}
 
 	async function save(payload: object, success: string, experiment?: Experiment) {
 		if (saving) return;
-		reset();
 		saving = true;
 		try {
 			const result = await api.post<Experiment>(
@@ -84,244 +54,209 @@
 				(a, b) => b.id - a.id
 			);
 			selected = result.id;
-			creating = false;
-			message = success;
-		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Unable to save. Check your connection.';
+			if (!experiment) show(false);
+			toast({ title: success });
+		} catch (error) {
+			if (error instanceof ApiError) throw error;
+			throw new Error(
+				tr('Nie udało się zapisać. Sprawdź połączenie.', 'Unable to save. Check your connection.'),
+				{ cause: error }
+			);
 		} finally {
 			saving = false;
 		}
 	}
-
-	function start(event: SubmitEvent) {
-		event.preventDefault();
-		if (!routine) return;
-		const form = new FormData(event.currentTarget as HTMLFormElement);
-		void save(
-			{
-				habit: routine.habit,
-				outcome: form.get('outcome'),
-				threshold: Number(form.get('threshold')),
-				previous_day: previous,
-				time_zone: timeZone
-			},
-			'Plan saved. Your four weeks start today.'
-		);
-	}
 </script>
 
-<svelte:head><title>Habit experiments · Doctorine</title></svelte:head>
-<div class="space-y-5">
-	<PageHeader title="Habit experiments"
-		>{#snippet actions()}{#if current && !creating}
-				<Button
-					disabled={saving}
-					onclick={() => {
-						reset();
-						creating = true;
-					}}>{#snippet icon()}<Plus size={16} />{/snippet} New plan</Button
-				>
-			{/if}{/snippet}</PageHeader
-	>
-	{#if error}<FormError message={error} />{/if}
-	<p class="text-sm text-secondary empty:hidden" role="status">{message}</p>
-	{#if creating || !current}
-		<form class="panel max-w-xl space-y-5" onsubmit={start}>
-			<h2 class="section-title">Plan four weeks</h2>
-			<p>
-				Compare your usual routine (A) with one change (B). We’ll randomly assign ABBA or BAAB, one
-				week at a time. Leave medication and supplement doses out of the experiment.
-			</p>
-			<label class="field-label"
-				><span>Routine B</span>
-				<select
-					class="native-field"
-					name="habit"
-					bind:value={habit}
-					disabled={!presets?.length}
-					aria-describedby="routine-reason"
-				>
-					{#each presets ?? [] as option}
-						<option value={option.habit}>{habits[option.habit]}</option>
-					{/each}
-				</select>
-			</label>
-			<p id="routine-reason" class="text-sm text-secondary" aria-live="polite">
-				{#if routine}
-					{routine.reason}
-				{:else if presets}
-					Cannot load routines. Reload to try again.
-				{:else}
-					Loading routines…
-				{/if}
-			</p>
-			{#if catalog?.excluded.length}
-				<details class="text-sm text-secondary">
-					<summary class="cursor-pointer">Why some routines are hidden</summary>
-					<ul class="mt-2 list-disc space-y-1 pl-5">
-						{#each catalog.excluded as reason}
-							<li>{reason}</li>
-						{/each}
-					</ul>
-				</details>
-			{/if}
-			<label class="field-label"
-				><span>Primary outcome · 1 low to 10 high</span>
-				<select class="native-field" name="outcome">
-					{#each Object.entries(outcomes) as [key, label]}<option value={key}>{label}</option
-						>{/each}
-				</select>
-			</label>
-			<Field
-				label="Smallest useful improvement in points"
-				type="number"
-				inputmode="decimal"
-				name="threshold"
-				min="0.1"
-				max="9"
-				step="0.1"
-				value="1"
-				required
-			/>
-			<Checkbox bind:checked={previous}>Rate the previous day’s routine the next morning</Checkbox>
-			<p class="text-sm text-secondary">
-				The plan locks when you start. Your first check-in is {previous ? 'tomorrow' : 'today'} in
-				<span class="break-all">{timeZone}</span>.
-			</p>
-			<div class="flex gap-2">
-				<Button type="submit" disabled={saving || !routine} tone="signal">Start experiment</Button>
-				{#if current}<Button
-						type="button"
-						disabled={saving}
-						onclick={() => {
-							reset();
-							creating = false;
-						}}>Cancel</Button
-					>{/if}
-			</div>
-		</form>
-	{:else}
-		{#if experiments.length > 1}
-			<label class="field-label"
-				><span>Experiment</span>
-				<select
-					class="native-field"
-					value={current.id}
-					disabled={saving}
-					onchange={(e) => {
-						reset();
-						selected = Number(e.currentTarget.value);
-					}}
-				>
-					{#each experiments as x}
-						<option value={x.id}
-							>#{x.id} · {x.plan.start_on} · {habits[x.plan.habit]} · {outcomes[
-								x.plan.outcome
-							]}</option
-						>
-					{/each}
-				</select></label
+<Page
+	title={tr('Nawyki', 'Habit experiments')}
+	description={current && !creating
+		? habits()[current.plan.habit]
+		: tr(
+				'Przez 4 tygodnie porównujesz zwykły dzień z jedną zmianą',
+				'For 4 weeks you compare your usual day with one change'
+			)}
+>
+	{#snippet actions()}
+		{#if current && !creating}
+			<Button
+				tone={experiments.every((x) => phase(x) === 'decided') ? 'signal' : 'default'}
+				disabled={saving}
+				onclick={() => show(true)}>{tr('Nowy eksperyment', 'New experiment')}</Button
 			>
 		{/if}
-		<Section title={habits[plan.habit]}
-			><div class="space-y-3">
-				<p class="text-sm">
-					{outcomes[plan.outcome]} · Target +{plan.threshold} · {plan.time_zone}
-				</p>
-				<div class="grid grid-cols-4 gap-1">
-					{#each weeks as { condition, startDate, active }, i}
-						<div
-							class="rounded-md py-2 text-center {active ? 'bg-accent text-on-accent' : 'bg-inset'}"
-						>
-							<div class="text-xs">Week {i + 1}</div>
-							<div class="font-bold">{condition}</div>
-							<div class="text-xs">{startDate.slice(5)}</div>
-						</div>
-					{/each}
-				</div>
-				<p class="text-sm">A · Usual routine &nbsp; B · New habit</p>
-			</div></Section
-		>
-		<div class="grid items-start gap-5 lg:grid-cols-2">
-			<div class="space-y-4">
-				{#if !current.decision && !current.stopped_on}
-					{#key current.id}
-						<CheckIn
-							experiment={current}
-							{saving}
-							save={(change) => save(change, 'Check-in saved.', current)}
-						/>
-					{/key}
-				{/if}
-				{#if current.stopped_on}<p>Stopped early on {current.stopped_on}.</p>{/if}
-				{#if !current.stopped_on && !current.complete}
-					{#if stopping}
-						<p>Stopping now locks the diary and leaves the results without a conclusion.</p>
-						<Button
-							disabled={saving}
-							onclick={() => save({ stop: true }, 'Experiment stopped.', current)}
-							tone="stop">Confirm stop</Button
-						>
-						<Button onclick={() => (stopping = false)}>Cancel</Button>
-					{:else}
-						<Button disabled={saving} onclick={() => (stopping = true)}>Stop early</Button>
-					{/if}
-				{/if}
-			</div>
-			<div class="space-y-4">
-				<Results experiment={current} />
-				{#if current.decision}
-					<p class="panel">
-						Your decision · <strong class="capitalize">{current.decision}</strong>
-					</p>
-				{:else if current.stopped_on || current.complete}
-					<form
-						class="panel space-y-3"
-						onsubmit={(e) => {
-							e.preventDefault();
-							void save(
-								{ decision: new FormData(e.currentTarget).get('decision') },
-								'Decision saved.',
-								current
-							);
-						}}
+	{/snippet}
+
+	{#if creating || !current}
+		{#if !current}
+			<ol class="steps" role="list">
+				<li>
+					<strong>{tr('Wybierasz jedną małą zmianę', 'You choose one small change')}</strong>
+					{tr('Na przykład spacer po obiedzie', 'Such as a walk after lunch')}
+				</li>
+				<li>
+					<strong
+						>{tr('Co dzień oceniasz dzień od 1 do 10', 'You rate each day from 1 to 10')}</strong
 					>
-						<label class="field-label"
-							><span>Your final decision</span>
-							<select class="native-field" name="decision" required>
-								<option value="">Choose one</option><option value="keep">Keep</option><option
-									value="drop">Drop</option
-								><option value="repeat">Repeat</option>
-							</select>
-						</label>
-						<p class="text-sm">Saving a decision locks your diary.</p>
-						<Button disabled={saving} type="submit" tone="signal">Save decision</Button>
-					</form>
-				{/if}
+					{tr(
+						'Dwa tygodnie są jak zwykle, dwa ze zmianą. Kolejność losujemy',
+						'Two weeks are as usual and two have the change. We draw the order'
+					)}
+				</li>
+				<li>
+					<strong>{tr('Widzisz różnicę i decydujesz', 'You see the difference and decide')}</strong>
+					{tr('Nawyk zostaje albo nie', 'The habit stays or goes')}
+				</li>
+			</ol>
+		{/if}
+		<Setup
+			{saving}
+			start={(plan) => save(plan, tr('Eksperyment rozpoczęty', 'Experiment started'))}
+			cancel={current ? () => show(false) : undefined}
+		/>
+	{:else}
+		{#if standing === 'running' && todayGroup}
+			<div>
+				<Callout title={`${tr('Dziś', 'Today')}: ${groupName(todayGroup)}`}>
+					{todayGroup === 'A'
+						? tr('Bez nowego nawyku, wszystko jak zawsze', 'No new habit, everything as always')
+						: habits()[current.plan.habit]}
+				</Callout>
 			</div>
-		</div>
-		<details class="panel">
-			<summary class="cursor-pointer font-semibold"
-				>Diary · {Object.keys(current.entries).length} of 28 days</summary
-			>
-			{#each diary as { date, group, entry }}
-				<div class="break-words border-b border-inset py-3 text-sm">
-					<strong>{date} · {group}</strong> · {entry
-						? outcomes[plan.outcome] + ' ' + entry.score
-						: 'No entry'}
-					{#if entry}
-						<p>
-							{entry.adhered ? 'Followed' : 'Missed'}{entry.confounder
-								? ' · ' + entry.confounder
-								: ''}
-						</p>
-						{#if entry.secondary}<p>
-								{plan.outcome === 'energy' ? outcomes.mood : outcomes.energy}
-								{entry.secondary}
-							</p>{/if}
-					{/if}
+		{:else if standing === 'decided' && current.decision}
+			<div>
+				<Callout
+					title={`${tr('Twoja decyzja', 'Your decision')}: ${decisions()[current.decision].label}`}
+				>
+					{decisions()[current.decision].description}
+				</Callout>
+			</div>
+		{/if}
+		{#if standing === 'running'}
+			{@render checkIn(current)}
+		{:else}
+			<Results experiment={current} />
+			{#if standing === 'deciding'}
+				{#key current.id}
+					<Decide
+						{saving}
+						decide={(decision) =>
+							save({ decision }, tr('Decyzja zapisana', 'Decision saved'), current)}
+					/>
+				{/key}
+			{/if}
+		{/if}
+		<Progress experiment={current}>
+			{#if standing === 'running'}
+				<div class="-ms-3 mt-2">
+					<Button tone="ghost" disabled={saving} onclick={() => (stopping = true)}
+						>{tr('Zakończ wcześniej', 'Stop early')}</Button
+					>
 				</div>
-			{/each}
-		</details>
+			{/if}
+		</Progress>
+		{#if standing === 'running'}
+			<Results experiment={current} />
+		{:else if standing === 'deciding' && !current.stopped_on}
+			{@render checkIn(current)}
+		{/if}
+		{#if others.length}
+			<Section title={tr('Inne eksperymenty', 'Other experiments')}>
+				<ul class="others" role="list">
+					{#each others as item (item.id)}
+						<li>
+							<div>
+								<Link href={`/experiments?id=${item.id}`} onclick={() => (selected = null)}
+									>{habits()[item.plan.habit]}</Link
+								>
+								<p>{formatRange(item.plan.start_on, item.stopped_on || item.end_on)}</p>
+							</div>
+							<Pill tone={phase(item) === 'deciding' ? 'info' : 'neutral'}
+								>{item.decision
+									? decisions()[item.decision].label
+									: phase(item) === 'running'
+										? tr('Trwa', 'Running')
+										: tr('Czas na decyzję', 'Time to decide')}</Pill
+							>
+						</li>
+					{/each}
+				</ul>
+			</Section>
+		{/if}
 	{/if}
-</div>
+</Page>
+
+{#snippet checkIn(experiment: Experiment)}
+	{#key experiment.id}
+		<CheckIn
+			{experiment}
+			{saving}
+			save={(change) => save(change, tr('Wpis zapisany', 'Check-in saved'), experiment)}
+		/>
+	{/key}
+{/snippet}
+
+{#if current}
+	<ConfirmDialog
+		bind:open={stopping}
+		title={tr('Zakończyć eksperyment?', 'Stop this experiment?')}
+		consequence={tr(
+			'Wpisy zostaną, ale zamkną się i nie będzie wniosku. Tego nie da się cofnąć',
+			'Your entries stay but lock, and there will be no conclusion. This cannot be undone'
+		)}
+		confirmLabel={tr('Zakończ eksperyment', 'Stop experiment')}
+		failedLabel={(reason) => (reason instanceof Error ? reason.message : String(reason))}
+		tone="stop"
+		onconfirm={() =>
+			save({ stop: true }, tr('Eksperyment zakończony', 'Experiment stopped'), current)}
+	/>
+{/if}
+
+<style>
+	.steps {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+		gap: var(--sui-space-4) var(--sui-space-6);
+		margin-block-end: var(--sui-rhythm-section-gap);
+		counter-reset: step;
+	}
+	.steps li {
+		position: relative;
+		padding-inline-start: 2.5rem;
+		color: var(--sui-text-secondary);
+		font-size: var(--sui-font-size-meta);
+		counter-increment: step;
+	}
+	.steps li::before {
+		content: counter(step);
+		position: absolute;
+		inset: 0 auto auto 0;
+		display: grid;
+		place-items: center;
+		inline-size: 1.75rem;
+		block-size: 1.75rem;
+		border-radius: 999px;
+		background: var(--sui-brand-action-tint);
+		color: var(--sui-brand-action-text);
+		font-weight: 700;
+	}
+	.steps strong {
+		display: block;
+		color: var(--sui-text-primary);
+	}
+	.others li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--sui-space-1) var(--sui-space-4);
+		padding-block: var(--sui-space-2);
+	}
+	.others li + li {
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+	}
+	.others p {
+		color: var(--sui-text-secondary);
+		font-size: var(--sui-font-size-meta);
+	}
+</style>

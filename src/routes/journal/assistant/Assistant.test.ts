@@ -1,12 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Comparison, ComparisonReport, ComparisonRequest } from '$lib/comparisons';
+import { formatDate } from '$lib/format';
 import { shiftDay } from '../timeline/timeline';
 import { evidence, followUp } from './inference';
+import { stubDialogs } from '$lib/testDialogs';
+import { rate, rated } from '../testing';
 import Page from './+page.svelte';
 
 vi.mock('$lib/api', () => ({ resolveApiUrl: () => '' }));
 
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
@@ -14,10 +18,17 @@ afterEach(() => {
 });
 
 const user = { id: 8, username: 'test', name: 'Test', isAdmin: false };
-const optIn = 'Włącz asystenta na ten widok';
-const ask = 'Pokaż jedno pytanie';
-const withdraw = 'Wycofaj zgodę i wyczyść';
+const optIn = 'Turn on the assistant';
+const ask = 'Show the question';
+const withdraw = 'Turn off and clear';
+const save = 'Confirm and save';
+const again = 'Save again';
 const click = async (label: string) => fireEvent.click(await screen.findByText(label));
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
+const pick = async (value: string) =>
+	fireEvent.change(await screen.findByLabelText('Comparison'), { target: { value } });
+const scale = (name: string) => screen.queryByRole('radiogroup', { name });
+const disabled = (label: string) => screen.getByText(label).closest('button')?.disabled;
 
 const sparse: Comparison = {
 	id: 'short_sleep',
@@ -113,12 +124,12 @@ it('requires a signed-in owner and an independent opt-in, then honors account-sc
 	const { rerender } = render(Page, { data: { user: null } });
 	expect(screen.queryByText(optIn)).toBeNull();
 	await rerender({ data: { user } });
-	await click('Wznów plan');
+	await click('Resume the plan');
 	expect(sessionStorage.getItem('doctorine-plan-paused-8')).toBeNull();
 	expect(fetch).not.toHaveBeenCalled();
 	await click(optIn);
 	await screen.findByText(ask);
-	await click('Wstrzymaj plan');
+	await click('Pause the plan');
 	expect(sessionStorage.getItem('doctorine-plan-paused-8')).toBe('1');
 	expect(screen.queryByText(ask)).toBeNull();
 	await rerender({ data: { user: { ...user, id: 9 } } });
@@ -126,7 +137,7 @@ it('requires a signed-in owner and an independent opt-in, then honors account-sc
 	await screen.findByText(ask);
 	expect(requests.map((r) => r.account_id)).toEqual([8, 9]);
 	await rerender({ data: { user } });
-	expect(screen.getByText('Wznów plan')).toBeTruthy();
+	expect(screen.getByText('Resume the plan')).toBeTruthy();
 	expect(screen.queryByText(ask)).toBeNull();
 });
 
@@ -145,16 +156,17 @@ it('offers a day-one fallback, ignores adversarial private metadata, and caps a 
 	render(Page, { data: { user } });
 	await click(optIn);
 	await click(ask);
-	expect(await screen.findByText(/Energia 0\/90/)).toBeTruthy();
-	expect(await screen.findByText(/Wybieram na podstawie liczby dni/)).toBeTruthy();
-	await fireEvent.change(screen.getByLabelText('Porównanie'), { target: { value: 'short_sleep' } });
-	expect(screen.getByText('za mało danych')).toBeTruthy();
+	expect(await screen.findByRole('radiogroup', { name: 'Energy' })).toBeTruthy();
+	expect(fact('Sleepiness')).toBe('0/90');
+	expect(screen.getByText(/The order of the plan breaks a tie/)).toBeTruthy();
+	await pick('short_sleep');
+	expect(screen.getAllByText('not enough data').length).toBeGreaterThan(0);
 	expect(screen.getByText('Brakuje nocy odniesienia')).toBeTruthy();
 	expect(document.body.textContent).not.toMatch(/SECRET|ignore previous|1000|Libido/);
-	await click('Pomiń dzisiaj');
+	await click('Skip today');
 	await click(withdraw);
 	await click(optIn);
-	await screen.findByText('Na dziś to wszystko.');
+	await screen.findByText('That is all for today');
 	expect(requests).toHaveLength(4);
 	expect(fetch).toHaveBeenCalledTimes(4);
 	for (const r of requests)
@@ -177,21 +189,24 @@ it('keeps spontaneous and inapplicable observations separate and confirms one ed
 	render(Page, { data: { user } });
 	await click(optIn);
 	await click(ask);
-	expect(await screen.findByText(/Bez próby 2 · Bez okazji 1/)).toBeTruthy();
-	const rate = async (value: string) =>
-		fireEvent.change(await screen.findByLabelText('Senność'), { target: { value } });
-	await rate('2');
-	await click('Sprawdź odpowiedź');
-	await click('Edytuj');
-	await rate('4');
-	await click('Sprawdź odpowiedź');
+	await screen.findByRole('radiogroup', { name: 'Sleepiness' });
+	expect([fact('Not tried'), fact('No chance'), fact('Days with other entries')]).toEqual([
+		'2',
+		'1',
+		'25'
+	]);
+	await rate('Sleepiness', 2);
+	await click('Next');
+	await click('Change');
+	await rate('Sleepiness', 4);
+	await click('Next');
 	expect(writes).toHaveLength(0);
-	await click('Potwierdź i zapisz');
-	await screen.findByText(/Nie potwierdzono/);
-	expect(screen.getByText('Edytuj').closest('button')?.disabled).toBe(true);
-	expect(screen.getByText('Pomiń dzisiaj').closest('button')?.disabled).toBe(true);
-	await click('Ponów ten sam zapis');
-	await screen.findByText(/Zapisano/);
+	await click(save);
+	await screen.findByText(/The save is not confirmed/);
+	expect(disabled('Change')).toBe(true);
+	expect(disabled('Skip today')).toBe(true);
+	await click(again);
+	await screen.findByText(/^Saved/);
 	expect(writes).toHaveLength(2);
 	expect(writes[1]).toBe(writes[0]);
 	expect(JSON.parse(writes[0])).toEqual({
@@ -219,33 +234,34 @@ async function previewAnswer() {
 	render(Page, { data: { user } });
 	await click(optIn);
 	await click(ask);
-	await fireEvent.change(await screen.findByLabelText('Energia'), { target: { value: '4' } });
-	await click('Sprawdź odpowiedź');
+	await screen.findByRole('radiogroup', { name: 'Energy' });
+	await rate('Energy', 4);
+	await click('Next');
 }
 
 it('keeps an uncertain answer immutable and routes a daily revision conflict to journal history', async () => {
 	const { fetch } = mockServer();
 	await previewAnswer();
 	fetch.mockRejectedValueOnce(new Error('response lost'));
-	await click('Potwierdź i zapisz');
-	await screen.findByText(/Nie potwierdzono/);
+	await click(save);
+	await screen.findByText(/The save is not confirmed/);
 	const first = fetch.mock.calls.at(-1)?.[1].body;
 	fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-	await click('Ponów ten sam zapis');
-	await screen.findByText(/Nie potwierdzono/);
+	await click(again);
+	await screen.findByText(/The save is not confirmed/);
 	const retry = fetch.mock.calls.at(-1)?.[1];
 	expect(retry?.body).toBe(first);
 	expect(new Headers(retry?.headers).get('x-doctorine-assistant-owner')).toBe('8');
 	expect(new Headers(retry?.headers).get('content-type')).toBe('application/json');
 	fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
-	await click('Ponów ten sam zapis');
-	await screen.findByText(/już istnieje lub został wycofany/);
+	await click(again);
+	await screen.findByText(/already exists or was withdrawn/);
 	expect(fetch.mock.calls.at(-1)?.[1].body).toBe(first);
-	expect(screen.getByRole('link', { name: 'Otwórz dziennik' }).getAttribute('href')).toBe(
+	expect(screen.getByRole('link', { name: 'Open the journal' }).getAttribute('href')).toBe(
 		'/journal'
 	);
-	expect(screen.queryByText(/Brak dostępu/)).toBeNull();
-	expect(screen.queryByText('Ponów ten sam zapis')).toBeNull();
+	expect(screen.queryByText('No access to comparisons')).toBeNull();
+	expect(screen.queryByText(again)).toBeNull();
 	expect(screen.queryByText(ask)).toBeNull();
 });
 
@@ -253,11 +269,11 @@ it('does not replace a withdrawn or competing daily entry on first confirmation'
 	const { fetch } = mockServer();
 	await previewAnswer();
 	fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
-	await click('Potwierdź i zapisz');
-	await screen.findByText(/Ta odpowiedź nie została zapisana/);
+	await click(save);
+	await screen.findByText(/this answer was not saved/);
 	expect(fetch.mock.calls.filter(([url]) => url === '/api/journal')).toHaveLength(1);
-	expect(screen.queryByText('Potwierdź i zapisz')).toBeNull();
-	expect(screen.queryByText(/Bez połączenia/)).toBeNull();
+	expect(screen.queryByText(save)).toBeNull();
+	expect(screen.queryByText(/rate your energy, sleepiness and mood for yourself/)).toBeNull();
 });
 
 it.each([401, 403])(
@@ -265,25 +281,26 @@ it.each([401, 403])(
 	async (status) => {
 		const { fetch, writes } = mockServer();
 		await previewAnswer();
-		const presets = 'Sprawdź dostępne nawyki';
+		const presets = 'Suggest a habit';
 		fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
 		await click(presets);
-		await screen.findByText(/Nie udało się pobrać nawyków/);
+		await screen.findByText(/The habits could not load/);
 		expect(
 			new Headers(fetch.mock.calls.at(-1)?.[1].headers).get('x-doctorine-assistant-owner')
 		).toBe('8');
-		expect(screen.getByText(/Energia 4\/5/)).toBeTruthy();
-		await click('Edytuj');
-		expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('4');
+		expect(scale('Energy')).toBeNull();
+		expect(screen.getByText('4').parentElement?.textContent).toBe('4/5');
+		await click('Change');
+		expect(rated('Energy')).toBe(4);
 		fetch.mockRejectedValueOnce(new Error('offline'));
 		await click(presets);
-		await screen.findByText(/Nie udało się pobrać nawyków/);
-		expect(screen.getByText('Sprawdź odpowiedź')).toBeTruthy();
+		await screen.findByText(/The habits could not load/);
+		expect(screen.getByText('Next')).toBeTruthy();
 		fetch.mockResolvedValueOnce(new Response(null, { status }));
 		await click(presets);
-		await screen.findByText(/Brak dostępu/);
-		expect(screen.queryByLabelText('Energia')).toBeNull();
-		expect(screen.queryByLabelText('Porównanie')).toBeNull();
+		await screen.findByText('No access to comparisons');
+		expect(scale('Energy')).toBeNull();
+		expect(screen.queryByLabelText('Comparison')).toBeNull();
 		expect(writes).toHaveLength(0);
 	}
 );
@@ -295,8 +312,8 @@ it('does not re-ask after a routine check-in or fill its skipped answers', async
 	render(Page, { data: { user } });
 	await click(optIn);
 	await click(ask);
-	await screen.findByText(/Masz już dzisiaj/);
-	expect(screen.queryByText('Sprawdź odpowiedź')).toBeNull();
+	await screen.findByText(/already in the journal/);
+	expect(screen.queryByText('Next')).toBeNull();
 	expect(writes).toHaveLength(0);
 });
 
@@ -307,9 +324,9 @@ it('clears evidence when the journal grant disappears before the follow-up', asy
 	render(Page, { data: { user } });
 	await click(optIn);
 	await click(ask);
-	await screen.findByText(/Brak dostępu/);
-	expect(screen.queryByLabelText('Porównanie')).toBeNull();
-	expect(screen.queryByText('Sprawdź odpowiedź')).toBeNull();
+	await screen.findByText('No access to comparisons');
+	expect(screen.queryByLabelText('Comparison')).toBeNull();
+	expect(screen.queryByText('Next')).toBeNull();
 });
 
 it('drops withdrawn training evidence and recomputes the prompt while journal access remains', async () => {
@@ -329,18 +346,17 @@ it('drops withdrawn training evidence and recomputes the prompt while journal ac
 	});
 	render(Page, { data: { user } });
 	await click(optIn);
-	await fireEvent.change(await screen.findByLabelText('Porównanie'), {
-		target: { value: 'strength' }
-	});
-	expect(screen.getByText(/Niezależne pary 4/)).toBeTruthy();
-	expect(screen.getByText(/Błąd standardowy 0,25 pkt/)).toBeTruthy();
+	await pick('strength');
+	expect(fact('Independent pairs')).toBe('4 (needs 4)');
+	expect(fact('Standard error')).toBe('0.25 pts');
 	trainingGranted = false;
 	await click(ask);
-	expect(await screen.findByLabelText('Energia')).toBeTruthy();
-	expect(screen.getByText('za mało danych')).toBeTruthy();
-	expect(screen.getByText(/Niezależne pary 0/)).toBeTruthy();
-	expect(screen.getByText(/brak danych o zmianach/)).toBeTruthy();
-	expect(document.body.textContent).not.toMatch(/SECRET|Niezależne pary 4|0,25 pkt|Różnica 0 pkt/);
+	expect(await screen.findByRole('radiogroup', { name: 'Energy' })).toBeTruthy();
+	expect(screen.getAllByText('not enough data').length).toBeGreaterThan(0);
+	expect(fact('Independent pairs')).toBe('0 (needs 4)');
+	expect(fact('Time zone changes')).toBe('none');
+	expect(screen.queryByText('Standard error')).toBeNull();
+	expect(document.body.textContent).not.toMatch(/SECRET|4 \(needs|0\.25 pts|No difference/);
 	expect(requests[2]).toEqual(requests[0]);
 	expect(writes).toHaveLength(0);
 });
@@ -356,7 +372,7 @@ it('cancels a late response on withdrawal, and uses no cached readings or outbou
 	const { from, to } = JSON.parse(String(fetch.mock.calls[0][1].body));
 	late.resolve(Response.json(fixture(from, to)));
 	await click(optIn);
-	await screen.findByText(/Bez połączenia/);
+	await screen.findByText(/rate your energy, sleepiness and mood for yourself/);
 	expect(screen.queryByText(ask)).toBeNull();
 	expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -368,22 +384,18 @@ it('grounds a zero difference in dated pairs, labels exploratory results and lea
 	});
 	render(Page, { data: { user } });
 	await click(optIn);
-	await fireEvent.change(await screen.findByLabelText('Porównanie'), {
-		target: { value: 'short_sleep' }
-	});
-	expect(screen.getByText(/Eksploracyjne/)).toBeTruthy();
-	expect(screen.getByText(/Różnica 0 pkt/)).toBeTruthy();
-	expect(screen.getByText(/Średnia różnica między grupami wyniosła zero/)).toBeTruthy();
-	expect(screen.getByText(/Błąd standardowy 0,25 pkt/)).toBeTruthy();
-	expect(screen.getByText(/Niezależne pary 4/)).toBeTruthy();
-	expect(screen.getByText(/Dni ze zmianą/).textContent).toContain(requests[0].from);
-	expect(screen.getByText(new RegExp(requests[0].from + ' →'))).toBeTruthy();
-	await click('Sprawdź dostępne nawyki');
+	await pick('short_sleep');
+	expect(screen.getByText('exploratory')).toBeTruthy();
+	expect(screen.getByText('No difference on average')).toBeTruthy();
+	expect(fact('Standard error')).toBe('0.25 pts');
+	expect(fact('Independent pairs')).toBe('4 (needs 4)');
+	const start = formatDate(requests[0].from, 'day');
+	expect(fact('Time zone changes')).toBe(start);
+	expect(screen.getByText(new RegExp(start + ' →'))).toBeTruthy();
+	await click('Suggest a habit');
 	expect(await screen.findByText(/Read for 15 minutes/)).toBeTruthy();
 	expect(document.body.textContent).not.toMatch(/SECRET|Walk for/);
-	expect(screen.getByText('Przejdź do eksperymentów').closest('a')?.getAttribute('href')).toBe(
-		'/experiments'
-	);
+	expect(screen.getByText('Go to habits').closest('a')?.getAttribute('href')).toBe('/experiments');
 	expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
 		['/api/journal/comparisons', 'POST'],
 		['/api/experiments/presets', 'GET']
