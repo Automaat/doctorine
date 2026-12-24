@@ -128,6 +128,9 @@ private struct JournalView: View {
         if !journal.denied {
           Editor(session: session, editing: $editing)
             .id(editing?.id)
+          QuickCaptureSection(
+            access: journal.quickAccess, configure: session.configureQuick,
+            currentAccess: { session.quickAccess }, save: session.save)
         }
         if let health = session.health {
           Section("Optional imports") {
@@ -225,7 +228,7 @@ private struct EraseSection: View {
     Section("Disconnect") {
       if confirm {
         Text(
-          "Permanently remove the journal and Apple Health keys, local history and unsent entries? Revoke both clients separately in Doctorine. Server records remain."
+          "Remove journal and Apple Health keys, history, pending entries, quick ratings and reminders? Revoke both clients separately in Doctorine. Server records remain."
         )
         Button("Erase this device and sign out", role: .destructive) { session.erase() }
         Button("Cancel") { confirm = false }

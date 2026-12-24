@@ -3,8 +3,9 @@
 The companion captures structured events and individual 1–5 ratings. History
 shows the latest local version of each entry created by **this installation**.
 Entries from the web, other devices and Telegram are outside this view. The
-client has no read or owner-edit permission, provider collectors, notifications
-or background upload job. Pairing and collection start off.
+client has no read or owner-edit permission. Pairing, [quick capture](ios-quick-capture.md),
+local reminders and [Apple Health imports](healthkit.md) start off. The
+journal uploads only while active and unlocked.
 
 ## Build and test
 
@@ -18,9 +19,11 @@ bash ios/test-simulator.sh
 ```
 
 The `ios-simulator` job runs the same command on a GitHub-hosted macOS runner
-for iOS changes. It creates a fresh iPhone, builds the app and runs hosted
-XCTest cases. It checks the result bundle for all six passing scenarios,
-then removes the simulator and build output. No distribution account,
+for iOS changes. It creates a fresh iPhone, builds the app and embedded
+WidgetKit extension and runs hosted XCTest cases. It checks both executables
+and requires at least 27 passing tests including 11 distinct HealthKit tests
+and ten quick capture tests with no failures. It then removes the simulator
+and build output. No distribution account,
 signing secrets, external endpoints or live records are needed.
 
 Tests use synthetic data, temporary encrypted files, a fake credential store,
@@ -105,13 +108,10 @@ app. No database or server rollback is necessary.
 
 ## Extension boundaries
 
-- **HealthKit (#501)** can reuse the protected storage and transport patterns.
-  Keep per-type authorization, anchors and grouped measurements separate from
-  the journal queue. Use an independently approved scope and validated receiver
-  as described in [Device sync](device-sync.md#extension-and-lifecycle).
-- **Widgets and shortcuts (#502)** can share the Foundation-only entry model
-  in `Doctorine/Journal.swift`. Route confirmed ratings through the app’s
-  single queue writer in `Session.swift`. The current vault is private to the
-  app. A future extension needs a protected handoff bound to the active
-  pairing, with replay protection and cancellation. Keep device keys,
-  detailed capture and history inside the unlocked app.
+- [Apple Health](healthkit.md) uses its own grant, encrypted storage, anchors
+  and transport state. A background HealthKit wake never imports quick ratings.
+- [Widgets, reminders and Shortcuts](ios-quick-capture.md) use a separate
+  protected App Group inbox. The unlocked app checks the opt-in generation
+  in its private vault before importing. If an interruption occurs after a
+  save, the existing journal ID prevents a duplicate, even after upload.
+  Device keys, detailed capture and history stay inside Doctorine.

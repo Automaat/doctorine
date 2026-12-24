@@ -20,6 +20,17 @@
 		B9CFD099B0DA6825FE5A9AE7 /* DoctorineApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35E8D21133B849FB22698620 /* DoctorineApp.swift */; };
 		D17D86D24E66395AA7DD5A2D /* Journal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4A3D5B41C31A67867FE5E3 /* Journal.swift */; };
 		D3D0E18D11BC09DBCD0167DE /* Vault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E252A747D49898A74F2243 /* Vault.swift */; };
+		D50200000000000000000020 /* QuickCaptureSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000000 /* QuickCaptureSection.swift */; };
+		D50200000000000000000021 /* QuickReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000001 /* QuickReminders.swift */; };
+		D50200000000000000000022 /* QuickShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000002 /* QuickShortcut.swift */; };
+		D50200000000000000000023 /* QuickInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000003 /* QuickInbox.swift */; };
+		D50200000000000000000024 /* QuickWidgetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000004 /* QuickWidgetIntent.swift */; };
+		D50200000000000000000028 /* QuickScenarios.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000008 /* QuickScenarios.swift */; };
+		D50200000000000000000029 /* QuickSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000009 /* QuickSessionTests.swift */; };
+		D50200000000000000000043 /* QuickInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000003 /* QuickInbox.swift */; };
+		D50200000000000000000044 /* QuickWidgetIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000004 /* QuickWidgetIntent.swift */; };
+		D50200000000000000000045 /* QuickWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50200000000000000000005 /* QuickWidget.swift */; };
+		D50200000000000000000050 /* DoctorineWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D50200000000000000000010 /* DoctorineWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -30,7 +41,28 @@
 			remoteGlobalIDString = 7E10DF0F0FA15D3C8BA6C29B;
 			remoteInfo = Doctorine;
 		};
+		D50200000000000000000051 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1CA064C050F42A8CF783D922 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D50200000000000000000052;
+			remoteInfo = DoctorineWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D50200000000000000000053 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D50200000000000000000050 /* DoctorineWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		82D2C0ED748D43109CD16FD2 /* Doctorine.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Doctorine.entitlements; sourceTree = "<group>"; };
@@ -49,6 +81,17 @@
 		91E47420DE899F8D3C1725A5 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		E4EAF039ABAA8B4E46098C28 /* Doctorine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Doctorine.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F3869EB714ABED722F4CDA1E /* Scenarios.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Scenarios.swift; sourceTree = "<group>"; };
+		D50200000000000000000000 /* QuickCaptureSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureSection.swift; sourceTree = "<group>"; };
+		D50200000000000000000001 /* QuickReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickReminders.swift; sourceTree = "<group>"; };
+		D50200000000000000000002 /* QuickShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickShortcut.swift; sourceTree = "<group>"; };
+		D50200000000000000000003 /* QuickInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickInbox.swift; sourceTree = "<group>"; };
+		D50200000000000000000004 /* QuickWidgetIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickWidgetIntent.swift; sourceTree = "<group>"; };
+		D50200000000000000000005 /* QuickWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickWidget.swift; sourceTree = "<group>"; };
+		D50200000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D50200000000000000000007 /* DoctorineWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DoctorineWidgets.entitlements; sourceTree = "<group>"; };
+		D50200000000000000000008 /* QuickScenarios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickScenarios.swift; sourceTree = "<group>"; };
+		D50200000000000000000009 /* QuickSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSessionTests.swift; sourceTree = "<group>"; };
+		D50200000000000000000010 /* DoctorineWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DoctorineWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -81,6 +124,9 @@
 				D044F9813E48A03471C91103 /* HealthSync.swift */,
 				D044F9813E48A03471C91104 /* HealthView.swift */,
 				6B4A3D5B41C31A67867FE5E3 /* Journal.swift */,
+				D50200000000000000000000 /* QuickCaptureSection.swift */,
+				D50200000000000000000001 /* QuickReminders.swift */,
+				D50200000000000000000002 /* QuickShortcut.swift */,
 				3007EA09922978ADA6022163 /* Session.swift */,
 				046524093A6F0B8D101C6767 /* Transport.swift */,
 				09E252A747D49898A74F2243 /* Vault.swift */,
@@ -93,6 +139,7 @@
 			isa = PBXGroup;
 			children = (
 				E4EAF039ABAA8B4E46098C28 /* Doctorine.app */,
+				D50200000000000000000010 /* DoctorineWidgets.appex */,
 				0131E0EAF334CD1C31CA9CB1 /* DoctorineTests.xctest */,
 			);
 			name = Products;
@@ -101,6 +148,8 @@
 		511AF6DBCC4316C4E62172A8 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				D50200000000000000000008 /* QuickScenarios.swift */,
+				D50200000000000000000009 /* QuickSessionTests.swift */,
 				F3869EB714ABED722F4CDA1E /* Scenarios.swift */,
 				D044F9813E48A03471C91105 /* HealthKitTests.swift */,
 			);
@@ -113,13 +162,49 @@
 			children = (
 				502A5A5E79D55D1CD3ADC786 /* Products */,
 				1518701B15305B7219E696EB /* Doctorine */,
+				D50200000000000000000054 /* QuickCapture */,
+				D50200000000000000000055 /* DoctorineWidgets */,
 				511AF6DBCC4316C4E62172A8 /* Tests */,
 			);
+			sourceTree = "<group>";
+		};
+		D50200000000000000000054 /* QuickCapture */ = {
+			isa = PBXGroup;
+			children = (
+				D50200000000000000000003 /* QuickInbox.swift */,
+				D50200000000000000000004 /* QuickWidgetIntent.swift */,
+			);
+			path = QuickCapture;
+			sourceTree = "<group>";
+		};
+		D50200000000000000000055 /* DoctorineWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				D50200000000000000000005 /* QuickWidget.swift */,
+				D50200000000000000000006 /* Info.plist */,
+				D50200000000000000000007 /* DoctorineWidgets.entitlements */,
+			);
+			path = DoctorineWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		D50200000000000000000052 /* DoctorineWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D50200000000000000000056 /* Build configuration list for PBXNativeTarget "DoctorineWidgets" */;
+			buildPhases = (
+				D50200000000000000000057 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DoctorineWidgets;
+			productName = DoctorineWidgets;
+			productReference = D50200000000000000000010 /* DoctorineWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		4BC7685AF84A867C1D549D82 /* DoctorineTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B58ACCAE83CDF18990A60FE0 /* Build configuration list for PBXNativeTarget "DoctorineTests" */;
@@ -145,10 +230,12 @@
 				675984806BC4CF933BFDCC75 /* Sources */,
 				1471381A9E7857A90A0BF418 /* Frameworks */,
 				A94532C018084D06D6A1165B /* Resources */,
+				D50200000000000000000053 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D50200000000000000000058 /* PBXTargetDependency */,
 			);
 			name = Doctorine;
 			productName = Doctorine;
@@ -180,6 +267,7 @@
 			projectRoot = "";
 			targets = (
 				7E10DF0F0FA15D3C8BA6C29B /* Doctorine */,
+				D50200000000000000000052 /* DoctorineWidgets */,
 				4BC7685AF84A867C1D549D82 /* DoctorineTests */,
 			);
 		};
@@ -207,6 +295,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D50200000000000000000028 /* QuickScenarios.swift in Sources */,
+				D50200000000000000000029 /* QuickSessionTests.swift in Sources */,
 				A3D18E49D1B9D79501295212 /* Scenarios.swift in Sources */,
 				4B52E41D44DA401FAD417BF5 /* HealthKitTests.swift in Sources */,
 			);
@@ -224,9 +314,24 @@
 				4B52E41D44DA401FAD417BF3 /* HealthSync.swift in Sources */,
 				4B52E41D44DA401FAD417BF4 /* HealthView.swift in Sources */,
 				D17D86D24E66395AA7DD5A2D /* Journal.swift in Sources */,
+				D50200000000000000000020 /* QuickCaptureSection.swift in Sources */,
+				D50200000000000000000021 /* QuickReminders.swift in Sources */,
+				D50200000000000000000022 /* QuickShortcut.swift in Sources */,
+				D50200000000000000000023 /* QuickInbox.swift in Sources */,
+				D50200000000000000000024 /* QuickWidgetIntent.swift in Sources */,
 				78D642B3DEC50BAA7602D5CD /* Session.swift in Sources */,
 				83EF2091502DD04F837C7EB1 /* Transport.swift in Sources */,
 				D3D0E18D11BC09DBCD0167DE /* Vault.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D50200000000000000000057 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D50200000000000000000043 /* QuickInbox.swift in Sources */,
+				D50200000000000000000044 /* QuickWidgetIntent.swift in Sources */,
+				D50200000000000000000045 /* QuickWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -238,6 +343,11 @@
 			name = Doctorine;
 			target = 7E10DF0F0FA15D3C8BA6C29B /* Doctorine */;
 			targetProxy = FF45695881B381403C00ABAA /* PBXContainerItemProxy */;
+		};
+		D50200000000000000000058 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D50200000000000000000052 /* DoctorineWidgets */;
+			targetProxy = D50200000000000000000051 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -435,6 +545,44 @@
 			};
 			name = Debug;
 		};
+		D50200000000000000000059 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DoctorineWidgets/DoctorineWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DoctorineWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.Doctorine.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		D50200000000000000000060 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = DoctorineWidgets/DoctorineWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DoctorineWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.automaat.Doctorine.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -461,6 +609,15 @@
 			buildConfigurations = (
 				30A8554DA9292DF90D9B5AAA /* Release */,
 				32CD442EBE956944DBC0553F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D50200000000000000000056 /* Build configuration list for PBXNativeTarget "DoctorineWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D50200000000000000000059 /* Debug */,
+				D50200000000000000000060 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

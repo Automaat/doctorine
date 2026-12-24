@@ -28,8 +28,14 @@ xcodebuild test -project Doctorine.xcodeproj -scheme Doctorine \
   -configuration Debug -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath "$work/DerivedData" -resultBundlePath "$work/Tests.xcresult" \
   -parallel-testing-enabled NO
+app="$work/DerivedData/Build/Products/Debug-iphonesimulator/Doctorine.app"
+test -x "$app/Doctorine"
+test -x "$app/PlugIns/DoctorineWidgets.appex/DoctorineWidgets"
 xcrun xcresulttool get test-results summary --path "$work/Tests.xcresult" | \
-  jq -e '.passedTests >= 17 and .failedTests == 0'
+  jq -e '.passedTests >= 27 and .failedTests == 0'
 xcrun xcresulttool get test-results tests --path "$work/Tests.xcresult" | \
   jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed")
-    | .name | select(startswith("testHealthKit"))] | unique | length >= 11'
+    | .name] | unique
+    | (map(select(startswith("testHealthKit"))) | length >= 11)
+      and (map(select(startswith("testQuick"))) | length >= 10)
+      and (map(select(startswith("testQuickEmbeddedWidget"))) | length == 1)'
