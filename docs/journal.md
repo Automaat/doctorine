@@ -148,6 +148,11 @@ catch-up send. After a daytime attempt, including an uncertain delivery,
 saving a custom window cannot add another prompt today. Switching from an
 attempted custom interview to **Two** also waits until tomorrow.
 
+You have 30 minutes from delivery to answer a morning, daytime or evening
+interview. All rows share one deadline. Answering a row does not restart
+the timer. A snoozed interview gets a fresh 30 minutes when it arrives.
+The separate energy menu and **Cofnij ocenę** still share five minutes.
+
 Match each letter in the Polish prompt to its row. Choose 1 for very low
 through 5 for very high. Each row accepts one tap and stores one independent
 journal entry. Missing answers stay unknown. Tap **Pomiń** to close the
@@ -369,8 +374,8 @@ The single consumer requests up to 20 updates per poll with a one-second
 pause between successful polls. It skips unrelated updates and stops at
 the first accepted action. The journal revision, cursor and pending
 acknowledgment and desired edit commit together. The next offset leaves the rest of the
-batch available after an acknowledgment retry or restart. The five-minute
-deadline still applies during backlogs, provider backoff and outages.
+batch available after an acknowledgment retry or restart. Backlogs, provider
+backoff and outages do not extend the original response deadline.
 The pairing probe requests one update. If a poll exceeds 1 MiB, Doctorine
 halves the batch size at the same offset and checks consent again. If a
 single update exceeds the cap, Doctorine cannot safely identify or confirm
@@ -410,7 +415,7 @@ Scheduling runs in the same polling loop. `Telegram.action` and
 each request and at completion. Provider waits occur outside account and
 consent locks. A changed schedule revision or invalidated binding rejects
 late delivery. The consumer verifies chat, sender, bot, message, nonce and
-action. Only the reusable menu request can outlive the five-minute deadline
+action. Only the reusable menu request can outlive its menu's deadline
 and only for its own message. The consumer never decodes a message text field.
 
 ## Home Assistant context

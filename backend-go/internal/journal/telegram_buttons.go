@@ -63,7 +63,7 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 	if len(questions) == 0 {
 		return "", nil
 	}
-	text := "Oceń wybrane pozycje w ciągu 5 minut. 1 – bardzo nisko, 5 – bardzo wysoko."
+	text := "Oceń wybrane pozycje w ciągu " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania ankiety. 1 – bardzo nisko, 5 – bardzo wysoko."
 	if kind == "morning" {
 		text += " Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
 	}

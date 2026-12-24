@@ -17,6 +17,77 @@ import (
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
 
+func TestTelegramResponseDeadlines(t *testing.T) {
+	sent := time.Date(2026, 12, 24, 8, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		kind, action string
+		minutes      int
+	}{
+		{"morning", "A3", 30},
+		{"daytime", "B2", 30},
+		{"evening", "D5", 30},
+		{"pair", "pair", 5},
+		{"menu", "undo", 5},
+		{"quick", "meal", 5},
+		{"events", "nap", 5},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			f := &fakeTelegram{t: t, now: func() time.Time { return sent }, sends: 2}
+			b := fakeBot(t, f)
+			s := telegramState{Status: "paired"}
+			s.delivered(deliveryPlan{kind: tc.kind}, "prompt", 2, sent)
+			deadline := sent.Add(time.Duration(tc.minutes) * time.Minute)
+			if !s.expires.Equal(deadline) || s.active(deadline) {
+				t.Fatal("wrong stored deadline", s.expires)
+			}
+			var update telegramUpdate
+			if err := json.Unmarshal([]byte(f.callback(2, "prompt:"+tc.action)), &update); err != nil {
+				t.Fatal(err)
+			}
+			if !b.valid(update.Callback, s, deadline.Add(-time.Second)) {
+				t.Fatal("rejected before deadline")
+			}
+			// A later local receipt must not extend Telegram's message age limit.
+			s.expires = deadline.Add(time.Second)
+			if b.valid(update.Callback, s, deadline) {
+				t.Fatal("accepted at message age limit")
+			}
+		})
+	}
+}
+
+func TestTelegramInterviewDeadlineAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	b, f, pool, p := pairedInterview(t)
+	sent := time.Now().Truncate(time.Second)
+	now := sent
+	f.now = func() time.Time { return now }
+	b.now = f.now
+	p.Morning = sent.In(b.zone).Format("15:04")
+	if _, err := b.configure(ctx, pool, 0, p, false); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(b, pool)
+	if !strings.Contains(f.promptText, "30 minut") {
+		t.Fatal("missing interview deadline")
+	}
+	// Keep the original message date on every tap.
+	f.queue = []string{f.callback(2, f.buttons[0][0].Data), f.callback(3, f.buttons[1][1].Data), f.callback(4, f.buttons[2][2].Data)}
+	now = sent.Add(6 * time.Minute)
+	f.poll(b, pool)
+	restart := fakeBot(t, f)
+	restart.zone = b.zone
+	now = sent.Add(30*time.Minute - time.Second)
+	f.poll(restart, pool)
+	now = sent.Add(30 * time.Minute)
+	f.poll(restart, pool)
+	f.checkEdit(2, "Wygasło\nA · Wypoczęcie ✅\nB · Energia ✅\nC · Nastrój", [][]button{})
+	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
+	if err != nil || len(entries) != 2 || f.sends != 2 {
+		t.Fatal("wrong partial interview or duplicate delivery", err)
+	}
+}
+
 func TestTelegramWindows(t *testing.T) {
 	zone, err := time.LoadLocation("EST5EDT")
 	if err != nil {

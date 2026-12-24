@@ -252,8 +252,8 @@
 				<fieldset class="grid gap-5" disabled={disabled || !!pending}>
 					<p class="text-sm text-secondary">
 						{tr(
-							'Puste pole wyłącza pytanie. Rano oceń się, zanim spojrzysz na dane z zegarka.',
-							'An empty field turns a question off. In the morning, rate yourself before you look at device data.'
+							'Na odpowiedź masz 30 minut od wysłania. Puste pole wyłącza pytanie. Rano oceń się, zanim spojrzysz na dane z zegarka.',
+							'You have 30 minutes from delivery to answer. An empty field turns a question off. In the morning, rate yourself before you look at device data.'
 						)}
 					</p>
 					<div class="grid items-start gap-4 sm:grid-cols-3">
