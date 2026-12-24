@@ -5,7 +5,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
+
+func TestAggregateReadAccountPrecondition(t *testing.T) {
+	const path = "/api/sync/aggregates?family=movies&from=1970-01-01&to=1970-01-01"
+	ctx := auth.WithUser(t.Context(), &auth.User{ID: 1})
+	for suffix, status := range map[string]int{
+		"": 200, "&account_id=1": 200, "&account_id=2": 409,
+		"&account_id=": 400, "&account_id=-1": 400, "&account_id=01": 400,
+		"&account_id=1&account_id=2": 400, "&account_id=%ZZ": 400,
+	} {
+		req := httptest.NewRequestWithContext(ctx, "GET", path+suffix, nil)
+		w := httptest.NewRecorder()
+		query := aggregateQuery(w, req)
+		if w.Code != status || (query != nil) != (status == 200) {
+			t.Errorf("%s: status %d, want %d", suffix, w.Code, status)
+		}
+		if status == 200 && (query.Get("family") != "movies" || auth.OwnerID(ctx) != 1) {
+			t.Error("account guard changed the selected family or owner")
+		}
+	}
+}
 
 func TestSyncAggregateSchemas(t *testing.T) {
 	for family, measures := range map[string]string{

@@ -9,6 +9,7 @@
 	import OutdoorContext from './OutdoorContext.svelte';
 	import WorkTotals from './WorkTotals.svelte';
 	import MusicPanel from './MusicPanel.svelte';
+	import MovieTotals from './MovieTotals.svelte';
 	import DeviceSummary from './DeviceSummary.svelte';
 	import {
 		attempts,
@@ -43,6 +44,9 @@
 	);
 	const music = $derived(
 		consents.find((c) => c.source === 'device' && c.purpose === 'music' && c.revision > 0)
+	);
+	const movies = $derived(
+		consents.find((c) => c.source === 'device' && c.purpose === 'movies' && c.revision > 0)
 	);
 	const labels: Record<string, string> = {
 		'open_meteo/weather': 'Open-Meteo · Weather and sunshine',
@@ -304,6 +308,12 @@
 	{#if day && !draft && !busy && music}
 		{#key `${account}:${day}:${music.revision}`}
 			<MusicPanel {day} {account} {consents} />
+		{/key}
+	{/if}
+
+	{#if day && !draft && !busy && movies}
+		{#key `${account}:${day}:${movies.revision}`}
+			<MovieTotals {day} {account} />
 		{/key}
 	{/if}
 
