@@ -39,15 +39,20 @@ The supported CSV uses these headers in any order.
   category, so a repeat with a new start counts again. Simultaneous events
   in one category count once. Counts describe events, not unique songs.
 
-The client uses the Mac's current calendar zone for the entire import. It
-splits continuous intervals at local midnight and uses the offset at day
+The client uses the Mac's current calendar zone for the entire import.
+Keep the same time zone for all imports. Changing zones can count the same
+playback on two adjacent dates. The client splits continuous intervals at
+local midnight and uses the offset at day
 start. It merges overlaps across files and players. For events with pauses
 inside one day, the exact positions of pauses are unknown. Each overlapping
 group contributes the larger of the continuous union and longest reported
-playback duration, a conservative lower bound. A paused interval spanning
-midnight contributes only its event count on the starting day. Seconds are
-truncated once per day. All client days are partial. Unobserved days stay
-absent. A missing value differs from an observed zero.
+playback duration, a conservative lower bound. A chain of overlapping paused
+events can therefore count as little as one event. A paused interval spanning
+midnight contributes only its event count on the starting day. A zero-duration
+skip cannot establish zero listening time on any day touched by an event
+with missing or unplaceable time. Measured positive seconds still count.
+Seconds are truncated once per day. All client days are partial. Unobserved
+days stay absent. A missing value differs from an observed zero.
 Journal comparisons use only complete days with known listening time and
 active consent. Partial days with measured time appear in coverage, while
 counts alone leave listening time missing. Mark a day complete in an owner
@@ -82,8 +87,9 @@ state, subscription status and position about once a second. Only forward
 progress consistent with elapsed time counts. Pauses, seeks, repeat resets,
 stops and sampling gaps break continuity. Counts are unavailable in this
 mode. Unsupported tracks, other clients and remote playback can be missing.
-Denied access or no usable playback yields no queued day. Use the CSV for
-history. Choose one displayed day and confirm to queue it. A new observation
+Denied access or no usable playback yields no queued day. A scripting error
+ends the session and discards earlier samples. Use the CSV for history.
+Choose one displayed day and confirm to queue it. A new observation
 also replaces a whole day, so avoid overwriting a fuller total.
 
 The device key and pairing are held in Keychain. The private
@@ -141,8 +147,8 @@ Previous revisions remain in account export until account erasure.
    acknowledged. You can now import and send other days at the reviewed
    cursor. Further imports or observations for the conflicting day can only
    be held for local review. They stay separate from the original revision
-   across restarts. Inspect them with `status` and resolve that day in the
-   owner session. Held changes never upload automatically. `forget` removes
+   across restarts. Inspect them with `status`. Reimporting an identical total
+   adds no change. Held changes never upload automatically. `forget` removes
    all held data along with the pairing.
 
 ### Correct a cursor choice
@@ -157,10 +163,28 @@ If a request is pending, use `send` with its exact saved bytes. A timeout
 does not permit changing its cursor. If an unrelated day gets a 409 because
 the selection was stale, first use `recover` to hold that day at the newly
 verified cursor. Then check the day and revision in the owner session.
-Only if that revision is unsaved and the cursor alone caused the rejection,
-select the day explicitly. For example, with a verified server cursor of
+Only select an unchanged day rejected under a manual cursor choice. Verify
+the cursor alone caused the rejection and that the day has no saved record
+or withdrawal. For example, with a verified server cursor of
 one, run `DoctorineMusic review 7 2 1 2026-03-16`. Confirm the displayed
 total and revision, then use `DoctorineMusic send 7 2`. This queues only
 the named day with its original revision. The first conflict and its later
-edits remain local. Days with later edits require owner review in Doctorine
-and cannot be queued this way. Neither command unlocks a 401 or 403.
+edits remain local. Neither command unlocks a 401 or 403.
+
+### Resolve held edits
+
+Review the original and later totals in `status`. A changed day stays local.
+For an existing day, use the signed-in owner correction flow. A withdrawn
+day stays closed. Owner corrections cannot create a missing day.
+
+For a genuinely missing day with edits, keep the old queue intact and
+preserve the source export. Verify the intended total with `preview`. If
+you need to upload it, approve a fresh music-only client at cursor zero in
+a separate local account for the same Doctorine owner. Import only the
+verified missing day from the source. Never transfer the old key or queue.
+If you cannot reproduce the total, retain the local observations for review.
+
+Two consecutive lost receipts followed by owner changes can put the server
+more than one step ahead of the last receipt. Leave that queue stopped.
+Reconcile each day as above and revoke the old client. Use `forget` only
+after preserving everything you need from that pairing.

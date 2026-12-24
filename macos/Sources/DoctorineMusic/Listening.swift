@@ -23,15 +23,17 @@ struct Listening {
     var skips = Set<Date>()
     var unknownReason = false
     var zero = false
+    var uncertainUntil = Date.distantPast
 
-    var values: [String: Int] {
+    func values(allowZero: Bool) -> [String: Int] {
       var result: [String: Int] = [:]
       if !plays.isEmpty || !skips.isEmpty {
         result["plays"] = plays.count
         if !unknownReason || !skips.isEmpty { result["skips"] = skips.count }
       }
-      if !windows.isEmpty || zero {
-        result["listening_seconds"] = Int(listeningSeconds)
+      let seconds = Int(listeningSeconds)
+      if seconds > 0 || (allowZero && (zero || !windows.isEmpty)) {
+        result["listening_seconds"] = seconds
       }
       return result
     }
@@ -89,8 +91,12 @@ struct Listening {
     format.timeZone = calendar.timeZone
     format.dateFormat = "yyyy-MM-dd"
     guard !days.isEmpty else { throw MusicError.unavailable }
-    return try days.sorted(by: { $0.key < $1.key }).map { key, day in
-      let values = day.values
+    // Carry uncertainty across midnight without creating days for unplaced playback.
+    var uncertainUntil = Date.distantPast
+    return try days.sorted(by: { $0.key < $1.key }).compactMap { key, day in
+      uncertainUntil = max(uncertainUntil, day.uncertainUntil)
+      let values = day.values(allowZero: key >= uncertainUntil)
+      guard !values.isEmpty else { return nil }
       let offset = calendar.timeZone.secondsFromGMT(for: key) / 60
       guard (-840...840).contains(offset), values["plays", default: 0] <= 10000,
         values["skips", default: 0] <= 10000, values["listening_seconds", default: 0] <= 90000
@@ -117,7 +123,10 @@ struct Listening {
 
     for row in rows.rows where row["Event Type"] as? String == "PLAY_END" {
       guard let start = date(row["Event Start Timestamp"]) else { throw MusicError.invalid }
-      let day = calendar.startOfDay(for: start)
+      guard let interval = calendar.dateInterval(of: .day, for: start) else {
+        throw MusicError.invalid
+      }
+      let day = interval.start
       let reason = row["End Reason Type"] as? String
       if reason == "TRACK_SKIPPED_FORWARDS" || reason == "TRACK_SKIPPED_BACKWARDS" {
         days[day, default: Day()].skips.insert(start)
@@ -125,23 +134,29 @@ struct Listening {
         days[day, default: Day()].plays.insert(start)
         if reason == nil { days[day]?.unknownReason = true }
       }
-      guard let raw = row["Play Duration Milliseconds"] as? String else { continue }
-      guard let ms = Int(raw), (0...90_000_000).contains(ms) else { throw MusicError.invalid }
-      if ms == 0 {
-        days[day]?.zero = true
-        continue
+      let end = date(row["Event End Timestamp"])
+      if let raw = row["Play Duration Milliseconds"] as? String {
+        guard let ms = Int(raw), (0...90_000_000).contains(ms) else { throw MusicError.invalid }
+        if ms == 0 {
+          days[day]?.zero = true
+          continue
+        }
+        if let end, end > start {
+          let elapsed = end.timeIntervalSince(start)
+          let played = Double(ms) / 1000
+          if abs(elapsed - played) < 0.001 {
+            try record(start: start, end: min(end, start.addingTimeInterval(played)))
+            continue
+          }
+          if played < elapsed, end <= interval.end {
+            let window = Window(span: DateInterval(start: start, end: end), played: played)
+            days[day]?.windows.append(window)
+            continue
+          }
+        }
       }
-      guard let end = date(row["Event End Timestamp"]), end > start else { continue }
-      let elapsed = end.timeIntervalSince(start)
-      let played = Double(ms) / 1000
-      if abs(elapsed - played) < 0.001 {
-        try record(start: start, end: min(end, start.addingTimeInterval(played)))
-      } else if played < elapsed, let interval = calendar.dateInterval(of: .day, for: start),
-        end <= interval.end
-      {
-        let window = Window(span: DateInterval(start: start, end: end), played: played)
-        days[day]?.windows.append(window)
-      }
+      let previous = days[day]?.uncertainUntil ?? .distantPast
+      days[day]?.uncertainUntil = max(previous, interval.end, end ?? interval.end)
     }
   }
 }

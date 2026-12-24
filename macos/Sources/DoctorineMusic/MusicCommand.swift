@@ -77,7 +77,8 @@ struct MusicCommand {
         show(item)
         action = """
           Confirm \(item.day) revision \(item.revision) was rejected only because of the \
-          cursor and is still unsaved. Queue only this revision for a separate send?
+          selected cursor and this day has no saved or withdrawn record in Doctorine. \
+          Queue only this unchanged day for a separate send?
           """
       } else {
         action = "Keep all held days local and change only the upload cursor?"

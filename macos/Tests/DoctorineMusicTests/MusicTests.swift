@@ -51,6 +51,29 @@ private let origin = URL(string: "https://example.invalid")!
   #expect(days[3] == MusicDay(day: "2026-03-04", offset: 60, values: ["listening_seconds": 5]))
 }
 
+@Test func mixedUnknownDuration() throws {
+  var listening = Listening(zone: utc)
+  let skips = """
+    \(header)
+    PLAY_END,2026-03-01T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    PLAY_END,2026-03-02T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    PLAY_END,2026-03-03T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    PLAY_END,2026-03-04T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    """
+  let events = """
+    \(header)
+    PLAY_END,2026-03-01T11:00:00Z,,,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-02T23:59:00Z,2026-03-03T00:01:00Z,90000,PAUSED,Example,1
+    PLAY_END,2026-03-05T11:00:00Z,2026-03-05T11:00:02Z,2000,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-05T23:59:00Z,2026-03-06T00:01:00Z,90000,PAUSED,Example,1
+    """
+  try listening.read(Data(events.utf8))
+  try listening.read(Data(skips.utf8))
+  let days = try listening.preview()
+  #expect(days.map { $0.values["listening_seconds"] } == [nil, nil, nil, 0, 2])
+  #expect(days[2].values == ["plays": 0, "skips": 1])
+}
+
 @Test func playbackDiscontinuities() throws {
   var playback = Playback()
   let positions: [Double?] = [1, 2, nil, 2, 3, 0, 1, 50, 51, nil]
@@ -299,6 +322,61 @@ func reversibleMusicCursor(server: Int) throws {
   #expect(throws: MusicError.paused) {
     try queue.review(serverCursor: server + 1, retry: other.day) { _ in }
   }
+}
+
+@Test func heldReimport() throws {
+  let grant = Grant(origin: origin, account: 7, client: 2, consent: 1)
+  var queue = MusicQueue(grant: grant)
+  let saved = MusicDay(day: "2026-03-01", offset: 0, values: ["plays": 1])
+  let first = MusicDay(day: "2026-03-02", offset: 0, values: ["plays": 2])
+  let other = MusicDay(day: "2026-03-03", offset: 0, values: ["plays": 3])
+  try queue.enqueue(saved)
+  try queue.receive(status: 200, receipt: 1)
+  try queue.enqueue(first)
+  try queue.receive(status: 409, receipt: nil)
+  try queue.recover(serverCursor: 2) { _ in }
+  try queue.enqueue(first)
+  #expect(queue.conflicts[first.day]?.later.isEmpty == true)
+  #expect(throws: MusicError.paused) {
+    try queue.review(serverCursor: 1, retry: first.day) { _ in }
+  }
+
+  try queue.enqueue(MusicDay(day: saved.day, offset: 0, values: ["plays": 4]))
+  try queue.receive(status: 409, receipt: nil)
+  try queue.recover(serverCursor: 2) { _ in }
+  #expect(throws: MusicError.paused) {
+    try queue.review(serverCursor: 1, retry: saved.day) { _ in }
+  }
+
+  try queue.enqueue(other)
+  let request = queue.pending
+  try queue.receive(status: 409, receipt: nil)
+  try queue.recover(serverCursor: 1) { _ in }
+  try queue.enqueue(other)
+  queue = try JSONDecoder().decode(MusicQueue.self, from: JSONEncoder().encode(queue))
+  #expect(queue.pending == nil && queue.conflicts[other.day]?.later.isEmpty == true)
+
+  var changed = queue
+  let edit = MusicDay(day: other.day, offset: 60, values: other.values)
+  try changed.enqueue(edit)
+  try changed.enqueue(edit)
+  changed = try JSONDecoder().decode(MusicQueue.self, from: JSONEncoder().encode(changed))
+  #expect(throws: MusicError.paused) {
+    try changed.review(serverCursor: 1, retry: other.day) { _ in }
+  }
+  #expect(changed.pending == nil && changed.conflicts[other.day]?.request == request)
+  #expect(changed.conflicts[other.day]?.later == [edit])
+
+  try MusicCommand.review(&queue, serverCursor: 1, retry: other.day) { prompt in
+    #expect(prompt.contains("no saved or withdrawn record"))
+  }
+  let batch = try JSONDecoder().decode(Batch.self, from: queue.next(for: grant))
+  #expect(batch.cursor == 1 && batch.aggregates.count == 1)
+  #expect(batch.aggregates[0].day == other.day && batch.aggregates[0].revision == 1)
+  try queue.receive(status: 200, receipt: 2)
+  try queue.enqueue(other)
+  #expect(queue.pending == nil && queue.previous(other.day) == other)
+  #expect(Set(queue.conflicts.keys) == [first.day, saved.day])
 }
 
 @Test func recoveryRequiresConflict() throws {

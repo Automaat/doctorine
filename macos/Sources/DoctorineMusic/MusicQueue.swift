@@ -19,6 +19,8 @@ struct MusicQueue: Codable {
 
   struct Conflict: Codable {
     let request: Data
+    // Older held requests lack evidence of a manual cursor choice. Keep them local.
+    let usedManualCursor: Bool?
     var later: [MusicDay] = []
   }
 
@@ -43,7 +45,10 @@ struct MusicQueue: Codable {
     guard stopped == nil else { throw MusicError.paused }
     guard pending == nil else { throw MusicError.pending }
     if let conflict = held?[total.day] {
-      if conflict.later.last != total { held?[total.day]?.later.append(total) }
+      let item = try decodeItem(in: conflict.request)
+      guard item.day == total.day else { throw MusicError.invalid }
+      let original = MusicDay(day: item.day, offset: item.offsetMinutes, values: item.values)
+      if (conflict.later.last ?? original) != total { held?[total.day]?.later.append(total) }
       return
     }
     guard previous(total.day) != total else { return }
@@ -106,7 +111,7 @@ struct MusicQueue: Codable {
     guard held?[item.day] == nil else { throw MusicError.invalid }
     try confirm(item)
     if held == nil { held = [:] }
-    held?[item.day] = Conflict(request: pending)
+    held?[item.day] = Conflict(request: pending, usedManualCursor: selectedCursor != nil)
     selectedCursor = serverCursor
     self.pending = nil
     stopped = nil
@@ -120,7 +125,9 @@ struct MusicQueue: Codable {
     guard stopped == nil, pending == nil, !conflicts.isEmpty, accepts(serverCursor)
     else { throw MusicError.paused }
     if let day {
-      guard let conflict = held?[day], conflict.later.isEmpty else { throw MusicError.paused }
+      guard let conflict = held?[day], conflict.usedManualCursor == true,
+        saved[day] == nil, conflict.later.isEmpty
+      else { throw MusicError.paused }
       let item = try decodeItem(in: conflict.request)
       guard item.day == day else { throw MusicError.invalid }
       try confirm(item)
