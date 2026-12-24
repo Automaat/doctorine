@@ -372,8 +372,8 @@ it('follows the clock of the chosen date unless the offset was typed', async () 
 		return this.getUTCMonth() === 6 ? -120 : -60;
 	});
 	await setup();
-	await describe('Drzemka o 14:30 przez 20 minut');
-	const clock = screen.getByLabelText('Date and time');
+	await add('Sleepiness right now');
+	const clock = await screen.findByLabelText('Date and time');
 	const offset = screen.getByLabelText('UTC offset') as HTMLInputElement;
 	const move = async (value: string) => {
 		await fireEvent.input(clock, { target: { value } });
