@@ -44,6 +44,10 @@ struct QuickReminder: Codable {
   let id: UUID
   let metric: QuickMetric
   let date: Date
+
+  var expires: Date { date.addingTimeInterval(900) }
+
+  func canRespond(at now: Date) -> Bool { date <= now && now < expires }
 }
 
 // The inbox holds quick capture settings and pending actions, never journal history.
@@ -53,6 +57,7 @@ struct QuickInbox {
     var widget = UUID()
     var reminder: QuickReminder?
     var pending: [QuickRating] = []
+    var importing: UUID?
   }
 
   let directory: URL
@@ -129,7 +134,7 @@ struct QuickInbox {
 
   func undo(token: UUID, issued: Date, now: Date) throws {
     try update { state in
-      guard state.widget == token, !state.pending.isEmpty,
+      guard state.widget == token, let last = state.pending.last, last.id != state.importing,
         (0..<3600).contains(now.timeIntervalSince(issued))
       else { throw QuickError.expired }
       state.pending.removeLast()
@@ -153,11 +158,13 @@ struct QuickInbox {
     access: QuickAccess, metric: QuickMetric, date: Date, now: Date, zone: TimeZone
   ) throws -> QuickReminder {
     try update { state in
-      guard state.access == access, state.reminder == nil,
+      guard state.access == access, state.reminder.map({ $0.expires <= now }) ?? true,
         (60...86400).contains(date.timeIntervalSince(now))
       else { throw QuickError.invalid }
       guard access.allows(date, zone: zone) else { throw QuickError.quiet }
-      let reminder = QuickReminder(id: UUID(), metric: metric, date: date)
+      // Match the whole-second precision of the calendar trigger.
+      let delivery = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+      let reminder = QuickReminder(id: UUID(), metric: metric, date: delivery)
       state.reminder = reminder
       return reminder
     }
@@ -172,7 +179,7 @@ struct QuickInbox {
   func respond(id: UUID, score: Int, authorized: Bool, now: Date, zone: TimeZone) throws {
     try update { state in
       guard let reminder = state.reminder, reminder.id == id, authorized,
-        (0..<900).contains(now.timeIntervalSince(reminder.date))
+        reminder.canRespond(at: now)
       else { throw QuickError.expired }
       try Self.append(reminder.metric, score, now, zone, to: &state)
       state.reminder = nil
@@ -189,7 +196,13 @@ struct QuickInbox {
       while let rating = state.pending.first {
         guard (1...5).contains(rating.score), TimeZone(secondsFromGMT: rating.offset) != nil
         else { throw QuickError.invalid }
-        if !alreadySaved(rating.id) { try save(rating) }
+        if !alreadySaved(rating.id) {
+          // Undo must not claim success if we exit after saving to the private vault.
+          state.importing = rating.id
+          try store(state)
+          try save(rating)
+        }
+        state.importing = nil
         state.pending.removeFirst()
         state.widget = UUID()
         try store(state)

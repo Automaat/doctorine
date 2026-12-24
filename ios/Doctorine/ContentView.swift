@@ -86,6 +86,7 @@ private struct PairView: View {
 
 private struct JournalView: View {
   @ObservedObject var session: Session
+  @ObservedObject private var draft = QuickDraft.shared
   @State private var editing: Entry?
   @State private var confirmed = ""
 
@@ -130,7 +131,7 @@ private struct JournalView: View {
             .id(editing?.id)
           QuickCaptureSection(
             access: journal.quickAccess, configure: session.configureQuick,
-            currentAccess: { session.quickAccess }, save: session.save)
+            currentAccess: { session.quickAccess })
         }
         if let health = session.health {
           Section("Optional imports") {
@@ -158,6 +159,18 @@ private struct JournalView: View {
           }
         }
         EraseSection(session: session)
+      }
+      .sheet(
+        item: Binding<QuickDraft.Request?>(
+          get: {
+            guard let request = draft.request, request.generation == session.quickAccess?.generation
+            else { return nil }
+            return request
+          },
+          set: { if $0 == nil { draft.cancel() } })
+      ) { request in
+        QuickConfirmation(
+          request: request, currentAccess: { session.quickAccess }, save: session.save)
       }
     }
   }

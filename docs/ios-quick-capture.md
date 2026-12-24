@@ -11,8 +11,9 @@ You can still cancel or use the unlocked journal.
 
 - Add the medium **Doctorine → Quick ratings** widget to the Home Screen.
   Tap 1 through 5 in **Energy** or **Sleepiness**. After the widget refreshes,
-  **Undo last** cancels the last pending rating before import. An old widget
-  cannot change a new selection. If controls are stale, unlock Doctorine
+  **Undo last** cancels the last pending rating before its import starts.
+  Once import starts, check the journal even if the app was interrupted.
+  An old widget cannot change a new selection. If controls are stale, unlock Doctorine
   and check history before trying again.
 - For one optional local reminder, choose the rating and a time at least
   one minute ahead within the next 24 hours. Select **Schedule one local
@@ -22,7 +23,8 @@ You can still cancel or use the unlocked journal.
   before delivery or dismiss the notification to skip it.
 - A reminder names the rating, which can be visible on a locked screen.
   It never shows a past score or journal entry. Expand it and choose **1/5**,
-  **3/5**, **5/5** or **Cancel**. Unlock the device when prompted. Use the
+  **3/5**, **5/5** or **Cancel**. Unlock the device when prompted. A dismissal
+  while locked is reconciled when you reopen the unlocked journal. Use the
   widget or open the journal for the full scale. Responses expire 15 minutes
   after the scheduled time. Focus settings and clock changes can delay or
   invalidate a prompt. Cancel and reschedule after a time zone change.

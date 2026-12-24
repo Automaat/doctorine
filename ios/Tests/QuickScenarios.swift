@@ -20,7 +20,7 @@ import WidgetKit
 
     func testQuickProtectedHandoff() throws { try QuickScenarios.handoff() }
     func testQuickBoundaries() throws { try QuickScenarios.boundaries() }
-    func testQuickLocalReminderActions() throws { try QuickScenarios.reminders() }
+    func testQuickLocalReminderActions() async throws { try await QuickScenarios.reminders() }
     @MainActor func testQuickWidgetAndCaptureIntents() async throws {
       try await QuickScenarios.intents()
     }
@@ -29,9 +29,16 @@ import WidgetKit
   @main
   struct QuickLocalTests {
     static func main() async throws {
+      if CommandLine.arguments.contains("--handoff-regressions") {
+        try await QuickScenarios.reminders()
+        try await QuickSessionScenarios().interruptedSave()
+        try await QuickScenarios.intents()
+        print("Reminder, interrupted acknowledgment, widget and shortcut regressions passed")
+        return
+      }
       try QuickScenarios.handoff()
       try QuickScenarios.boundaries()
-      try QuickScenarios.reminders()
+      try await QuickScenarios.reminders()
       try await QuickScenarios.intents()
       let session = QuickSessionScenarios()
       try await session.interruptedSave()
@@ -152,7 +159,7 @@ private enum QuickScenarios {
     try reject(inbox.access())
   }
 
-  static func reminders() throws {
+  static func reminders() async throws {
     let inbox = temporaryInbox()
     defer { try? FileManager.default.removeItem(at: inbox.directory) }
     let access = QuickAccess(quietStart: 22, quietEnd: 7)
@@ -167,7 +174,8 @@ private enum QuickScenarios {
         action: action, id: id, inbox: inbox, authorized: allowed, now: at, zone: .gmt)
     }
     try reject(schedule(noon.addingTimeInterval(10 * 3600)))
-    let first = try schedule()
+    let first = try schedule(noon.addingTimeInterval(0.75))
+    try expect(first.canRespond(at: noon))
     let request = QuickReminders.request(for: first)
     try expect(request.content.userInfo.isEmpty && request.identifier == first.id.uuidString)
     try expect(request.trigger?.repeats == false)
@@ -176,7 +184,15 @@ private enum QuickScenarios {
         "score-1", "score-3", "score-5", "cancel",
       ])
     try expect(
-      QuickReminders.category.actions.allSatisfy { !($0 is UNTextInputNotificationAction) })
+      QuickReminders.category.actions.allSatisfy {
+        !($0 is UNTextInputNotificationAction) && $0.options.contains(.authenticationRequired)
+      })
+    let future = try await QuickReminders.shared.reconcile(
+      inbox: inbox, now: noon.addingTimeInterval(-1), outstanding: { _ in false })
+    try expect(future?.id == first.id)
+    let delivered = try await QuickReminders.shared.reconcile(
+      inbox: inbox, now: noon, outstanding: { $0 == first.id.uuidString })
+    try expect(delivered?.id == first.id)
     try reject(schedule())
     try apply("score-3", first.id, allowed: false)
     try reject(apply("score-3", first.id))
@@ -185,9 +201,19 @@ private enum QuickScenarios {
       try apply(action, item.id)
       try reject(apply("score-1", item.id))
     }
+    let dismissed = try schedule()
+    let cleared = try await QuickReminders.shared.reconcile(
+      inbox: inbox, now: noon.addingTimeInterval(30), outstanding: { _ in false })
+    try expect(cleared == nil)
+    try reject(apply("score-1", dismissed.id))
     let expired = try schedule()
     try reject(apply("score-1", expired.id, at: noon.addingTimeInterval(900)))
+    let replacement = try inbox.schedule(
+      access: access, metric: .energy, date: noon.addingTimeInterval(1200),
+      now: expired.expires, zone: .gmt)
     try inbox.cancelReminder(id: expired.id)
+    try expect(try inbox.reminder()?.id == replacement.id)
+    try inbox.cancelReminder(id: replacement.id)
     let active = try schedule()
     try reject(apply("score-1", expired.id))
     try apply("score-5", active.id)

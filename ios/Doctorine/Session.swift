@@ -22,7 +22,7 @@ final class Session: ObservableObject {
   private var credentials: Credentials?
   private var context: LAContext?
   private(set) var upload: Task<Void, Never>?
-  private var active = true
+  @Published private var active = true
 
   init(
     vault: Vault = Vault(

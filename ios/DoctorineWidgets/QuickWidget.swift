@@ -33,7 +33,7 @@ private struct QuickControls: View {
           }
         }
       } else {
-        Text("Unlock Doctorine to set up quick ratings.").font(.subheadline)
+        Text("Open and unlock Doctorine to enable or refresh quick ratings.").font(.subheadline)
       }
     }
     .containerBackground(.fill.tertiary, for: .widget)

@@ -22,7 +22,8 @@ struct QuickProvider: TimelineProvider {
 
   func timeline(inbox: QuickInbox?, now: Date) -> Timeline<QuickEntry> {
     let entry = QuickEntry(date: now, token: try? inbox?.widgetToken())
-    return Timeline(entries: [entry], policy: .after(now.addingTimeInterval(1800)))
+    let interval: TimeInterval = entry.token == nil ? 300 : 1800
+    return Timeline(entries: [entry], policy: .after(now.addingTimeInterval(interval)))
   }
 }
 

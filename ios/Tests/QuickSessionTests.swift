@@ -123,6 +123,12 @@ struct QuickSessionScenarios {
     let original = try requireValue(before.history[id])
     try expect(original.scores == ["energy": 4] && original.revision == 1)
 
+    // The later item is still cancellable, the already saved one is not.
+    let inbox = fixture.inbox
+    try inbox.undo(token: inbox.widgetToken(), issued: fixture.noon, now: fixture.noon)
+    try reject(inbox.undo(token: inbox.widgetToken(), issued: fixture.noon, now: fixture.noon))
+    try fixture.select(.sleepiness, score: 2)
+
     let restarted = fixture.session()
     await restarted.unlock()
     await restarted.upload?.value

@@ -4,9 +4,6 @@ struct QuickCaptureSection: View {
   let access: QuickAccess?
   let configure: (QuickAccess?) throws -> Void
   let currentAccess: () -> QuickAccess?
-  let save: (Entry) throws -> Void
-
-  @ObservedObject private var draft = QuickDraft.shared
   @State private var start = 22
   @State private var end = 7
   @State private var metric = QuickMetric.energy
@@ -25,7 +22,8 @@ struct QuickCaptureSection: View {
           Button("Cancel reminder") {
             do {
               try QuickReminders.shared.cancel(inbox: QuickInbox.shared(), id: reminder.id)
-              refresh()
+              self.reminder = nil
+              message = nil
             } catch { message = "Unlock and retry cancellation." }
           }
         } else {
@@ -43,7 +41,7 @@ struct QuickCaptureSection: View {
                 try await QuickReminders.shared.schedule(
                   inbox: QuickInbox.shared(), access: access, metric: metric, date: date,
                   stillEnabled: { currentAccess() == access })
-                refresh()
+                try await refresh()
               } catch QuickError.quiet {
                 message = "Choose a time outside quiet hours."
               } catch {
@@ -56,7 +54,7 @@ struct QuickCaptureSection: View {
         Button("Disable and discard pending quick ratings", role: .destructive) {
           do {
             try configure(nil)
-            draft.cancel()
+            reminder = nil
             message = nil
           } catch { message = "Unlock and retry disabling quick capture." }
         }
@@ -69,36 +67,41 @@ struct QuickCaptureSection: View {
         Button("Enable quick capture") {
           do {
             try configure(QuickAccess(quietStart: start, quietEnd: end))
-            refresh()
+            message = nil
           } catch { message = "Quick capture unavailable. Check protected storage." }
         }.disabled(start == end)
       }
       if let message { Text(message).font(.footnote) }
     }
-    .onAppear { if access != nil { refresh() } }
-    .sheet(
-      item: Binding<QuickDraft.Request?>(
-        get: {
-          guard let request = draft.request, request.generation == access?.generation else {
-            return nil
-          }
-          return request
-        },
-        set: { if $0 == nil { draft.cancel() } })
-    ) { request in
-      QuickConfirmation(request: request, currentAccess: currentAccess, save: save)
+    .onReceive(NotificationCenter.default.publisher(for: QuickReminders.consumed)) { notice in
+      if let id = notice.object as? UUID, reminder?.id == id { reminder = nil }
+    }
+    .task(id: currentAccess()?.generation) {
+      guard currentAccess() != nil else { return }
+      do { try await refresh() } catch { message = "Check protected storage and unlock again." }
+    }
+    .task(id: reminder?.id) {
+      guard let reminder else { return }
+      do {
+        try await Task.sleep(for: .seconds(max(0, reminder.expires.timeIntervalSinceNow)))
+        try Task.checkCancellation()
+        try await refresh()
+      } catch is CancellationError {
+        return
+      } catch { message = "Check protected storage and unlock again." }
     }
   }
 
-  private func refresh() {
-    do {
-      reminder = try QuickInbox.shared().reminder()
-      message = nil
-    } catch { message = "Quick capture unavailable. Check protected storage." }
+  private func refresh() async throws {
+    guard let access, currentAccess() == access else { return }
+    let current = try await QuickReminders.shared.reconcile(inbox: QuickInbox.shared(), now: Date())
+    guard currentAccess() == access else { return }
+    reminder = current
+    message = nil
   }
 }
 
-private struct QuickConfirmation: View {
+struct QuickConfirmation: View {
   let request: QuickDraft.Request
   let currentAccess: () -> QuickAccess?
   let save: (Entry) throws -> Void

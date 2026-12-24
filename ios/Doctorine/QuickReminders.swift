@@ -5,6 +5,7 @@ import WidgetKit
 final class QuickReminders: NSObject, UNUserNotificationCenterDelegate {
   static let shared = QuickReminders()
   static let categoryID = "DoctorineQuick"
+  static let consumed = Notification.Name("DoctorineQuickConsumed")
   static let cancelID = "cancel"
   static let scores = [1, 3, 5]
 
@@ -13,7 +14,8 @@ final class QuickReminders: NSObject, UNUserNotificationCenterDelegate {
       UNNotificationAction(
         identifier: "score-\($0)", title: "\($0)/5", options: .authenticationRequired)
     }
-    actions.append(UNNotificationAction(identifier: cancelID, title: "Cancel"))
+    actions.append(
+      UNNotificationAction(identifier: cancelID, title: "Cancel", options: .authenticationRequired))
     return UNNotificationCategory(
       identifier: categoryID, actions: actions, intentIdentifiers: [], options: .customDismissAction
     )
@@ -75,6 +77,39 @@ final class QuickReminders: NSObject, UNUserNotificationCenterDelegate {
     WidgetCenter.shared.reloadTimelines(ofKind: Self.categoryID)
   }
 
+  // A locked dismissal can remove the alert while the protected inbox is unavailable.
+  func reconcile(
+    inbox: QuickInbox, now: Date,
+    outstanding: (String) async -> Bool = { id in
+      let center = UNUserNotificationCenter.current()
+      let pending = await center.pendingNotificationRequests()
+      if pending.contains(where: { $0.identifier == id }) { return true }
+      return await center.deliveredNotifications().contains { $0.request.identifier == id }
+    }
+  ) async throws -> QuickReminder? {
+    guard let item = try inbox.reminder() else { return nil }
+    guard item.date <= now else { return item }
+    if now >= item.expires {
+      try cancel(inbox: inbox, id: item.id)
+    } else if !(await outstanding(item.id.uuidString)) {
+      try inbox.cancelReminder(id: item.id)
+    }
+    return try inbox.reminder()
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions {
+    let request = notification.request
+    let now = Date()
+    guard request.content.categoryIdentifier == Self.categoryID,
+      let inbox = try? QuickInbox.shared(), let reminder = try? inbox.reminder(),
+      reminder.id.uuidString == request.identifier, reminder.canRespond(at: now),
+      (try? inbox.access().allows(now, zone: .current)) == true
+    else { return [] }
+    return [.banner, .list]
+  }
+
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
@@ -93,6 +128,9 @@ final class QuickReminders: NSObject, UNUserNotificationCenterDelegate {
     } catch {
       // A stale or inaccessible prompt must never become a retry for another pairing.
       try? inbox.cancelReminder(id: id)
+    }
+    await MainActor.run {
+      NotificationCenter.default.post(name: Self.consumed, object: id)
     }
   }
 
