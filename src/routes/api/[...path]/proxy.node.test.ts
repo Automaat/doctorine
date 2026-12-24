@@ -77,33 +77,39 @@ describe('api proxy against a real HTTP backend', () => {
 		} as unknown as Parameters<typeof POST>[0]);
 	}
 
-	it.each(['daily', 'individual', 'settings', 'repair'])(
-		'preserves gzip bytes and the API error for health-export/%s',
-		async (endpoint) => {
-			const res = await post(`health-export/${endpoint}`, true);
-			expect(res.status).toBe(415);
-			expect(res.headers.get('cache-control')).toBe('no-store');
-			expect(await res.json()).toEqual({ detail: 'Send uncompressed JSON' });
+	it.each([
+		'health-export/daily',
+		'health-export/individual',
+		'health-export/settings',
+		'health-export/repair',
+		'sync/healthkit/v1'
+	])('preserves gzip bytes and the API error for %s', async (path) => {
+		const res = await post(path, true);
+		expect(res.status).toBe(415);
+		expect(res.headers.get('cache-control')).toBe('no-store');
+		expect(await res.json()).toEqual({ detail: 'Send uncompressed JSON' });
+	});
+
+	it.each(['health-export/daily', 'sync/healthkit/v1'])(
+		'forwards uncompressed JSON unchanged for %s',
+		async (path) => {
+			expect((await post(path, false)).status).toBe(204);
 		}
 	);
-
-	it('forwards uncompressed phone JSON unchanged', async () => {
-		expect((await post('health-export/daily', false)).status).toBe(204);
-	});
 
 	it('still omits Content-Encoding on unrelated routes', async () => {
 		expect((await post('history/query', true)).status).toBe(204);
 	});
 
 	it('returns the backend 302 and both Set-Cookie headers instead of following', async () => {
-		const request = new Request('http://frontend.test/api/auth/oidc/callback', {
+		const request = new Request('http://frontend.test/api/auth/oidc/callback?code=c&state=s', {
 			headers: { cookie: 'doctorine_oidc_state=signed' }
 		});
 		const res = await GET({
 			request,
 			params: { path: 'auth/oidc/callback' },
 			cookies: { get: () => undefined },
-			url: { search: '?code=c&state=s' },
+			url: new URL(request.url),
 			fetch
 		} as unknown as Parameters<typeof GET>[0]);
 

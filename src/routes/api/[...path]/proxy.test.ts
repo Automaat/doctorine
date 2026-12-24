@@ -5,11 +5,12 @@ vi.mock('$env/dynamic/private', () => ({ env: { API_PROXY_TARGET: 'http://backen
 
 import { GET, POST } from './+server';
 
-describe('phone export transport', () => {
-	afterEach(() => {
-		delete env.PROTOCOL_HEADER;
-	});
+afterEach(() => {
+	delete env.PROTOCOL_HEADER;
+	env.API_PROXY_TARGET = 'http://backend.test';
+});
 
+describe('protected upload transport', () => {
 	const send = async (protocol: string, forwarded?: string, path = 'health-export/daily') => {
 		const url = new URL(protocol + '://frontend.test/api/' + path);
 		const request = new Request(url, {
@@ -27,43 +28,52 @@ describe('phone export transport', () => {
 			.mockResolvedValue(
 				new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
 			);
+		const get = vi.fn();
 		const res = await POST({
 			request,
 			url,
 			params: { path },
-			cookies: { get: () => undefined },
+			cookies: { get },
 			fetch
 		} as unknown as Parameters<typeof POST>[0]);
-		return { res, fetch };
+		return { res, fetch, get, request };
 	};
 
-	it.each(['sync/clients', 'sync/v1', 'sync/healthkit/v1'])(
-		'requires the trusted HTTPS proxy for %s',
-		async (path) => {
-			const insecure = await send('https', undefined, path);
-			expect(insecure.res.status).toBe(403);
-			expect(insecure.fetch).not.toHaveBeenCalled();
-			env.PROTOCOL_HEADER = 'x-forwarded-proto';
-			const secure = await send('https', 'https', path);
-			expect(secure.res.status).toBe(204);
-			expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
-		}
-	);
+	describe.each(['health-export/daily', 'sync/clients', 'sync/v1', 'sync/healthkit/v1'])(
+		'transport for %s',
+		(path) => {
+			it('uses the configured prefix and only forwards grouping for phone exports', async () => {
+				env.PROTOCOL_HEADER = 'x-forwarded-proto';
+				env.API_PROXY_TARGET = 'http://backend.test/prefix/';
+				const secure = await send('https', 'https', path);
+				expect(secure.res.status).toBe(204);
+				expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
+				const [target, init] = secure.fetch.mock.calls[0] as [URL, RequestInit];
+				expect(target.href).toBe('http://backend.test/prefix/api/' + path);
+				expect(init.method).toBe('POST');
+				expect(new Headers(init.headers).get('automation-aggregation')).toBe(
+					path === 'health-export/daily' ? 'days' : null
+				);
+			});
 
-	it.each([
-		['https', undefined, false],
-		['https', 'https', false],
-		['https', undefined, true],
-		['https', 'http', true],
-		['https', 'https, http', true],
-		['http', 'https', true]
-	] as const)(
-		'rejects origin %s, forwarded %s, proxy configured %s',
-		async (protocol, value, configured) => {
-			if (configured) env.PROTOCOL_HEADER = 'x-forwarded-proto';
-			const { res, fetch } = await send(protocol, value);
-			expect(res.status).toBe(403);
-			expect(fetch).not.toHaveBeenCalled();
+			it.each([
+				['https', undefined, false],
+				['https', 'https', false],
+				['https', undefined, true],
+				['https', 'http', true],
+				['https', 'https, http', true],
+				['http', 'https', true]
+			] as const)(
+				'rejects origin %s, forwarded %s, proxy configured %s',
+				async (protocol, value, configured) => {
+					if (configured) env.PROTOCOL_HEADER = 'x-forwarded-proto';
+					const { res, fetch, get, request } = await send(protocol, value, path);
+					expect(res.status).toBe(403);
+					expect(get).not.toHaveBeenCalled();
+					expect(request.bodyUsed).toBe(false);
+					expect(fetch).not.toHaveBeenCalled();
+				}
+			);
 		}
 	);
 
@@ -88,7 +98,7 @@ function event(opts: { cookie?: string; authHeader?: string }) {
 		request,
 		params: { path: 'overview' },
 		cookies: { get: () => opts.cookie },
-		url: { search: '' },
+		url: new URL(request.url),
 		fetch: fetchFn
 	};
 }
@@ -98,6 +108,48 @@ function forwardedAuth(fetchFn: ReturnType<typeof vi.fn>): string | null {
 	return new Headers(init.headers).get('authorization');
 }
 
+describe('api proxy destination', () => {
+	it('refuses an empty route even when the framework parameters match', async () => {
+		const e = event({});
+		e.url.pathname = '/api/';
+		e.params.path = '';
+		e.request = new Request(e.url);
+		const res = await GET(e as unknown as Parameters<typeof GET>[0]);
+		expect(res.status).toBe(403);
+		expect(e.fetch).not.toHaveBeenCalled();
+	});
+
+	it.each(['/settings', '/api/history/query'])(
+		'refuses %s for the overview route before reading credentials or body',
+		async (pathname) => {
+			const e = event({});
+			e.url.pathname = pathname;
+			e.request = new Request(e.url, { method: 'POST', body: '{}' });
+			const get = vi.spyOn(e.cookies, 'get');
+			const res = await POST(e as unknown as Parameters<typeof POST>[0]);
+			expect(res.status).toBe(403);
+			expect(get).not.toHaveBeenCalled();
+			expect(e.request.bodyUsed).toBe(false);
+			expect(e.fetch).not.toHaveBeenCalled();
+		}
+	);
+
+	it('preserves ordinary encoded segments and query strings under a configured prefix', async () => {
+		env.API_PROXY_TARGET = 'http://backend.test/service';
+		const e = event({});
+		const label = 'daily notes – 50%';
+		const path = '/api/documents/' + encodeURIComponent(label) + '?tag=a+b&tag=b%20c';
+		e.url = new URL(path, e.url);
+		e.params.path = 'documents/' + label;
+		e.request = new Request(e.url);
+		await GET(e as unknown as Parameters<typeof GET>[0]);
+		const [target, init] = e.fetch.mock.calls[0] as [URL, RequestInit];
+		expect(target.href).toBe('http://backend.test/service' + path);
+		expect(init.method).toBe('GET');
+		expect(init.redirect).toBe('manual');
+	});
+});
+
 describe('api proxy authorization forwarding', () => {
 	it('preserves the no-store policy on private history answers', async () => {
 		const e = event({ cookie: 'synthetic' });
@@ -106,6 +158,7 @@ describe('api proxy authorization forwarding', () => {
 			method: 'POST',
 			body: JSON.stringify({ question: 'events' })
 		});
+		e.url = new URL(e.request.url);
 		e.fetch.mockResolvedValueOnce(
 			new Response('{}', { headers: { 'cache-control': 'private, no-store' } })
 		);
@@ -135,12 +188,15 @@ describe('api proxy authorization forwarding', () => {
 function oidcEvent(path: string, upstream: Response, cookieHeader?: string) {
 	const headers = new Headers();
 	if (cookieHeader) headers.set('cookie', cookieHeader);
-	const request = new Request(`http://frontend.test/api/${path}`, { method: 'GET', headers });
+	const request = new Request(`http://frontend.test/api/${path}?code=abc&state=xyz`, {
+		method: 'GET',
+		headers
+	});
 	return {
 		request,
 		params: { path },
 		cookies: { get: () => undefined },
-		url: { search: '?code=abc&state=xyz' },
+		url: new URL(request.url),
 		fetch: vi.fn().mockResolvedValue(upstream)
 	};
 }
@@ -172,8 +228,8 @@ describe('api proxy redirect and cookie passthrough', () => {
 			'doctorine_oidc_state=signed.value; other=1'
 		);
 		await GET(e as unknown as Parameters<typeof GET>[0]);
-		const [target, init] = e.fetch.mock.calls[0] as [string, RequestInit];
-		expect(target).toBe('http://backend.test/api/auth/oidc/callback?code=abc&state=xyz');
+		const [target, init] = e.fetch.mock.calls[0] as [URL, RequestInit];
+		expect(target.href).toBe('http://backend.test/api/auth/oidc/callback?code=abc&state=xyz');
 		expect(init.redirect).toBe('manual');
 		expect(new Headers(init.headers).get('cookie')).toBe(
 			'doctorine_oidc_state=signed.value; other=1'
