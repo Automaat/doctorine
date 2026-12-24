@@ -1,3 +1,5 @@
+import { localeTag, plural, tr } from './i18n';
+
 export const units = ['g', 'mg', 'µg', 'mL', 'IU'] as const;
 
 export interface Quantity {
@@ -72,23 +74,84 @@ export function correctionMinimum(history: Revision[]) {
 	return index > 0 ? history[index - 1].effective_on : undefined;
 }
 
+/** Prints an exact decimal from the API as it is, with the reader's decimal mark. */
+export function amountText(amount: string) {
+	return tr(amount.replace('.', ','), amount);
+}
+
+export function unitText(unit: Quantity['unit']) {
+	return unit === 'IU' ? tr('j.m.', 'IU') : unit;
+}
+
 export function quantity({ amount, unit }: Quantity) {
-	if (!amount) return unit ? `Unknown (${unit})` : 'Unknown';
-	return `${amount} ${unit || '(unit unknown)'}`;
+	if (!amount)
+		return unit
+			? tr(`ilość nieznana (${unitText(unit)})`, `unknown (${unit})`)
+			: tr('ilość nieznana', 'unknown');
+	return `${amountText(amount)} ${unit ? unitText(unit) : tr('(bez jednostki)', '(unit unknown)')}`;
 }
 
 export function componentName(c: Component) {
-	return c.elemental ? `${c.name} (elemental)` : c.name;
+	return c.elemental ? `${c.name} ${tr('(czysty pierwiastek)', '(elemental)')}` : c.name;
 }
 
 export function ingredientText(components: Component[] | null) {
-	return components?.map((c) => `${componentName(c)} ${quantity(c)}`).join(' · ') ?? '';
+	return components?.map((c) => `${componentName(c)} ${quantity(c)}`).join(', ') ?? '';
 }
 
-export function doseText(d: Dose) {
-	if (d.servings && Number(d.servings) === 0) return 'Day off';
-	const servings = d.servings
-		? `${d.servings} serving${Number(d.servings) === 1 ? '' : 's'}`
-		: 'Servings unknown';
-	return d.times?.length ? `${servings} · ${d.times.join(', ')}` : servings;
+export function isDayOff({ servings }: Dose) {
+	return servings !== '' && Number(servings) === 0;
+}
+
+export function servingsText({ servings }: Dose) {
+	if (!servings) return tr('liczba porcji nieznana', 'servings unknown');
+	const n = Number(servings);
+	const noun = plural(n, ['porcja', 'porcje', 'porcji'], ['serving', 'servings']);
+	return `${amountText(servings)} ${Number.isInteger(n) ? noun : tr('porcji', 'servings')}`;
+}
+
+/** Adds the hours, as in "o 08:00 i 18:00" or "at 08:00 and 18:00". */
+function at(words: string, times: string[] | null) {
+	if (!times?.length) return words;
+	const list = new Intl.ListFormat(localeTag(), { type: 'conjunction' }).format(times);
+	return `${words} ${tr('o', 'at')} ${list}`;
+}
+
+export function doseText(dose: Dose) {
+	return isDayOff(dose) ? tr('przerwa', 'day off') : at(servingsText(dose), dose.times);
+}
+
+/** Says a whole plan in one line, such as "1 porcja dziennie o 08:00". */
+export function planText({ a, b }: Plan) {
+	if (!b) return at(`${servingsText(a)} ${tr('dziennie', 'a day')}`, a.times);
+	return tr(
+		`Na zmianę, dzień A: ${doseText(a)}, dzień B: ${doseText(b)}`,
+		`Alternating, day A: ${doseText(a)}, day B: ${doseText(b)}`
+	);
+}
+
+/** Names what an entry in the history did. */
+export function actionName(action: Revision['action']) {
+	const names: Record<Revision['action'], string> = {
+		start: tr('Rozpoczęcie', 'Start'),
+		change: tr('Zmiana planu', 'Schedule change'),
+		pause: tr('Przerwa', 'Pause'),
+		resume: tr('Wznowienie', 'Resume'),
+		stop: tr('Odstawienie', 'Stop'),
+		restart: tr('Ponowne rozpoczęcie', 'Restart')
+	};
+	return names[action];
+}
+
+/** What a reader can do next, given the latest entry. */
+export function nextActions(latest?: Revision): Revision['action'][] {
+	if (!latest) return ['start'];
+	if (latest.action === 'pause') return ['resume', 'stop'];
+	if (latest.action === 'stop') return ['restart'];
+	return ['change', 'pause', 'stop'];
+}
+
+/** The entry in effect on a date. A corrected entry gives way to its correction. */
+export function currentOn(history: Revision[], date: string) {
+	return history.findLast((v, i) => !history[i + 1]?.correction && v.effective_on <= date);
 }

@@ -35,6 +35,7 @@ describe('formatRange', () => {
 	it('names the year once unless the period crosses it', () => {
 		expect(plain(formatRange('2026-12-18', '2026-12-24'))).toBe('18 gru – 24 gru 2026');
 		expect(plain(formatRange('2025-12-30', '2026-01-02'))).toBe('30 gru 2025 – 2 sty 2026');
+		expect(plain(formatRange('2026-12-24', '2026-12-24'))).toBe('24 gru 2026');
 	});
 });
 

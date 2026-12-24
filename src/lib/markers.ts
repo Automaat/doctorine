@@ -74,6 +74,20 @@ const patterns: [MarkerGroup, RegExp][] = [
 	]
 ];
 
+/**
+ * Turns a printed marker name into its key. "ł" is replaced by hand because Unicode does not
+ * decompose it, and a dropped letter would split one marker's history in two.
+ */
+export function markerKey(name: string): string {
+	return name
+		.toLowerCase()
+		.replaceAll('ł', 'l')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '');
+}
+
 export function markerGroup(key: string): MarkerGroup {
 	return patterns.find(([, pattern]) => pattern.test(key))?.[0] ?? 'other';
 }

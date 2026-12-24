@@ -1,3 +1,6 @@
+import { formatMinutes } from '$lib/format';
+import { tr } from '$lib/i18n';
+
 export interface MusicTotal {
 	family: 'music';
 	day: string;
@@ -17,8 +20,7 @@ export function before(day: string, days: number) {
 }
 
 export function duration(seconds?: number) {
-	if (seconds === undefined) return 'Unknown';
-	return Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
+	return seconds === undefined ? tr('brak danych', 'no data') : formatMinutes(seconds / 60);
 }
 
 export function week(rows: MusicRow[], from: string, to: string) {

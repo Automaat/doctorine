@@ -48,6 +48,23 @@ export function metricName(metric: string, definition = ''): string {
 	return names[metric] ?? metric;
 }
 
+/** Names where a reading came from. Profiles and identifiers stay out of the interface. */
+export function sourceName(source: string): string {
+	const names: Record<string, string> = {
+		manual: tr('wpisane ręcznie', 'added by hand'),
+		doctorine: 'Doctorine',
+		telegram: 'Telegram',
+		device: tr('urządzenie', 'device'),
+		healthkit: 'Apple Health',
+		'garmin-personal': 'Garmin',
+		'health-auto-export': 'Health Auto Export',
+		'home-assistant': 'Home Assistant',
+		withings: 'Withings',
+		open_meteo: 'Open-Meteo'
+	};
+	return names[source] ?? source;
+}
+
 /** Prints the unit a reader sees. Counts, scores and points stand on their own. */
 export function unitName(unit: string): string {
 	const units: Record<string, string> = {

@@ -44,6 +44,8 @@ const polish: Record<string, string> = {
 
 	'Name is required': 'Podaj nazwę',
 	'Name is too long': 'Nazwa jest za długa',
+	'Expiry must use RFC3339 or YYYY-MM-DD': 'Podaj prawidłową datę ważności',
+	'Expiry must be in the future': 'Data ważności musi być w przyszłości',
 	'Scope must be full or read': 'Wybierz zakres dostępu',
 	'Unknown time zone': 'Nieznana strefa czasowa',
 	'Enter a local start date': 'Podaj datę rozpoczęcia',
@@ -85,6 +87,65 @@ const polish: Record<string, string> = {
 	'Provide 1 to 31 local days': 'Wybierz okres od 1 do 31 dni',
 	'This calendar date does not exist in the selected area':
 		'Ta data nie istnieje w wybranym miejscu',
+
+	'File is required': 'Wybierz plik',
+	'Uploaded file is empty': 'Ten plik jest pusty',
+	'Only one file is allowed': 'Dodaj jeden plik naraz',
+	'Upload must be multipart and under 50 MB': 'Plik może mieć najwyżej 50 MB',
+	'Text extraction failed. Check the page and enter results manually.':
+		'Nie udało się odczytać tekstu. Sprawdź stronę i wpisz wyniki ręcznie.',
+	'Ambiguous results. Only the first 20 records are shown. No comparison made.':
+		'Kilka wyników ma tę samą datę. Pokazano pierwszych 20, bez porównania.',
+	'Up to 10 treatment events, most recently recorded or corrected first.':
+		'Najwyżej 10 zdarzeń w leczeniu, od ostatnio zapisanych lub poprawionych.',
+	'Check numeric values and reference ranges': 'Sprawdź liczby i normy',
+	'Confirm each result and its source page': 'Potwierdź każdy wynik i jego stronę w pliku',
+	'Select 1–300 results from a PDF': 'Wybierz od 1 do 300 wyników z pliku PDF',
+	'Results cannot exceed 300 rows': 'Jedno badanie może mieć najwyżej 300 wyników',
+	'Result definition_id must be positive': 'Nieprawidłowy wskaźnik',
+	'Result field is too long': 'Jedno z pól wyniku jest za długie',
+	'Result name is required': 'Podaj nazwę wyniku',
+	'Result status must be unknown, normal, attention, or urgent': 'Wybierz ocenę badania',
+	'Result test_key is required': 'Podaj nazwę wyniku',
+	'Result test_key must be unique per examination': 'Ten sam wskaźnik jest w badaniu dwa razy',
+	'Result test_key must use lowercase letters, numbers, and underscores':
+		'Nazwa wyniku zawiera niedozwolone znaki',
+	'Result value_prefix must be <, >, <=, or >=': 'Przed liczbą może stać tylko <, >, <= lub >=',
+	'Result value_text or value_numeric is required': 'Podaj wartość wyniku',
+	'Title is required': 'Podaj nazwę',
+	'Title must be 200 characters or fewer': 'Nazwa może mieć najwyżej 200 znaków',
+	'Name must be 200 characters or fewer': 'Nazwa może mieć najwyżej 200 znaków',
+	'Status must be active, monitoring, or resolved': 'Wybierz status',
+	'Status must be requested, completed, or canceled': 'Wybierz status',
+	'Weight must be greater than 0': 'Masa musi być większa od zera',
+	'Weight must be less than 1000 kg': 'Masa musi być mniejsza niż 1000 kg',
+	'Frequency must be 120 characters or fewer': 'Częstość może mieć najwyżej 120 znaków',
+	'Value must be 120 characters or fewer': 'Dawka może mieć najwyżej 120 znaków',
+	'Ingredient name must be 120 characters or fewer':
+		'Nazwa składnika może mieć najwyżej 120 znaków',
+	'Purpose must be 1000 characters or fewer': 'Cel może mieć najwyżej 1000 znaków',
+	'Use non-negative servings and unique HH:MM times. Leave times empty on days off.':
+		'Podaj liczbę porcji od zera wzwyż i różne godziny. W dni przerwy zostaw godziny puste.',
+	'Select at most 50 confirmed results': 'Wybierz najwyżej 50 wyników',
+	'First action must be start': 'Najpierw dodaj plan',
+	'Unknown schedule action': 'Nieznana zmiana planu',
+	'Set reminder consent when editing a review': 'Wybierz, czy przypominać o ocenie',
+	'Enter a treatment name of up to 200 characters': 'Podaj nazwę leku, najwyżej 200 znaków',
+	'Enter recorded instructions of up to 4000 characters': 'Podaj zalecenie, najwyżej 4000 znaków',
+	'Event kind must be start, change or stop': 'Wybierz rodzaj zdarzenia',
+	'Include effective_on or set it to null for an unknown date':
+		'Podaj datę lub zaznacz, że jest nieznana',
+	'Invalid document ID': 'Nieprawidłowy dokument',
+	'Cycle start and request key are fixed': 'Początku planu nie można zmienić',
+	'Edit or defer one revision at a time': 'Zapisz jedną zmianę naraz',
+	'Use one completion method': 'Wybierz jeden sposób zakończenia',
+	'Invalid cycle start': 'Nieprawidłowy początek planu',
+	'Invalid evidence count': 'Nieprawidłowa liczba wyników',
+	'Invalid request key': 'Odśwież stronę i spróbuj ponownie',
+	'Source is too long': 'Źródło jest za długie',
+	'No fields to update': 'Nie ma nic do zmiany',
+	'Use non-empty requirements instead of test_keys': 'Dodaj co najmniej jeden wskaźnik',
+	'Manual confirmation': 'Potwierdzone ręcznie',
 
 	'Examination not found': 'Nie ma takiego badania',
 	'Document not found': 'Nie ma takiego dokumentu',
@@ -349,6 +410,7 @@ const english: Record<string, string> = {
 };
 
 const reload = ' Reload to see available routines.';
+const fileTypes = 'Unsupported document type. Allowed types: ';
 
 /** Puts a message from the server into the reader's language, or returns it unchanged. */
 export function serverText(text: string): string {
@@ -356,5 +418,6 @@ export function serverText(text: string): string {
 	if (text.endsWith(reload)) {
 		return `${serverText(text.slice(0, -reload.length))} Odśwież stronę, aby zobaczyć dostępne nawyki.`;
 	}
+	if (text.startsWith(fileTypes)) return 'Dodaj plik PDF lub zdjęcie: JPEG, PNG albo WebP';
 	return polish[text] ?? text;
 }

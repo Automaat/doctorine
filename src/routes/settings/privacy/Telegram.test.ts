@@ -17,13 +17,14 @@ const schedule = {
 };
 const paired = { status: 'paired', revision: 3, timezone: 'UTC', shortcut: true, schedule };
 const draft = { ...schedule, morning: '09:15', paused: true };
-const refresh = 'Refresh connection and entries';
+const refresh = 'Refresh connection';
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const morning = () => screen.getByLabelText<HTMLInputElement>('Morning before 11:00');
-const pause = () => screen.getByLabelText<HTMLInputElement>('Pause interviews and quick shortcut');
-const custom = () => screen.getByLabelText<HTMLInputElement>(/Choose a daytime window/);
-const start = () => screen.getByLabelText<HTMLInputElement>('Daytime start');
-const end = () => screen.getByLabelText<HTMLInputElement>('Daytime end (exclusive)');
+const morning = () => screen.getByLabelText<HTMLInputElement>('Morning, before 11:00');
+const pause = () => screen.getByLabelText<HTMLInputElement>('Pause questions and the quick menu');
+const custom = () => screen.getByLabelText<HTMLInputElement>(/Your own hours/);
+const start = () => screen.getByLabelText<HTMLInputElement>('Not before');
+const end = () => screen.getByLabelText<HTMLInputElement>('Before');
+const standing = () => screen.getByText(/^Scheduled questions, /).textContent;
 const windowTimes = { start: '12:45', end: '15:45' };
 
 afterEach(() => {
@@ -35,7 +36,7 @@ async function edit() {
 	vi.spyOn(api, 'get').mockResolvedValue(paired);
 	vi.spyOn(api, 'post').mockRejectedValue(new Error('Unexpected request'));
 	const view = render(Telegram, { account: 7, disabled: false, refresh: vi.fn() });
-	await fireEvent.click(await screen.findByText(/Optional schedule/));
+	await fireEvent.click(await screen.findByText(/^Scheduled questions, /));
 	await fireEvent.input(morning(), { target: { value: draft.morning } });
 	await fireEvent.click(pause());
 	return view;
@@ -63,7 +64,7 @@ it('validates a blank custom range and keeps the draft until saved at the curren
 	expect(save.disabled).toBe(false);
 	await click(refresh);
 	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 4, shortcut: false });
-	await click('Disable quick shortcut');
+	await click('Turn off quick menu');
 	expect(start().value).toBe(windowTimes.start);
 	expect(end().value).toBe(windowTimes.end);
 	const saved = { ...draft, daytime_window: windowTimes };
@@ -98,15 +99,15 @@ it('replaces stale range drafts when a shortcut response changes only the saved 
 		revision: 5,
 		schedule: { ...saved, daytime_window: { ...windowTimes, end: '17:00' } }
 	});
-	await click('Send persistent quick menu');
+	await click('Send quick menu');
 	expect(start().value).toBe(windowTimes.start);
 	expect(end().value).toBe('17:00');
-	expect(screen.queryByText(/Saving Off or Two/)).toBeNull();
-	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '0' } });
-	expect(screen.getByText(/Saving Off or Two removes your custom window/)).toBeTruthy();
-	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '2' } });
-	expect(screen.getByText(/Saving Off or Two removes your custom window/)).toBeTruthy();
-	expect(screen.queryByLabelText('Daytime start')).toBeNull();
+	expect(screen.queryByText(/removes your own daytime hours/)).toBeNull();
+	await fireEvent.change(screen.getByLabelText('Daytime'), { target: { value: '0' } });
+	expect(screen.getByText(/removes your own daytime hours/)).toBeTruthy();
+	await fireEvent.change(screen.getByLabelText('Daytime'), { target: { value: '2' } });
+	expect(screen.getByText(/removes your own daytime hours/)).toBeTruthy();
+	expect(screen.queryByLabelText('Not before')).toBeNull();
 	await click('Save schedule');
 	expect(api.post).toHaveBeenLastCalledWith(path, {
 		account_id: 7,
@@ -117,9 +118,9 @@ it('replaces stale range drafts when a shortcut response changes only the saved 
 });
 
 it.each([
-	['Send energy menu', 'menu', 3],
-	['Send persistent quick menu', 'quick', 4],
-	['Disable quick shortcut', 'hide', 4],
+	['Send energy question', 'menu', 3],
+	['Send quick menu', 'quick', 4],
+	['Turn off quick menu', 'hide', 4],
 	[refresh, undefined, 3]
 ] as const)(
 	'keeps unsaved pause and time across %s until explicit save',
@@ -140,7 +141,7 @@ it.each([
 		}
 		expect(morning().value).toBe(draft.morning);
 		expect(pause().checked).toBe(true);
-		expect(screen.getByText(/Optional schedule/).textContent).toContain('On');
+		expect(standing()).toContain('on, ');
 		vi.mocked(api.post).mockResolvedValueOnce({
 			...result,
 			revision: revision + 1,
@@ -153,15 +154,15 @@ it.each([
 			revision,
 			schedule: draft
 		});
-		expect(screen.getByText(/Optional schedule/).textContent).toContain('Paused');
+		expect(standing()).toContain('paused');
 	}
 );
 
 it.each([
 	[refresh, 4, schedule.morning],
-	['Send energy menu', 4, '10:00'],
-	['Send persistent quick menu', 5, schedule.morning],
-	['Send persistent quick menu', 4, '10:00']
+	['Send energy question', 4, '10:00'],
+	['Send quick menu', 5, schedule.morning],
+	['Send quick menu', 4, '10:00']
 ] as const)(
 	'loads the stored schedule after an unexpected change via %s (revision %i, morning %s)',
 	async (label, revision, time) => {
@@ -216,7 +217,7 @@ it('clears the draft on disconnect, even if the same revision appears again', as
 	await edit();
 	vi.mocked(api.post).mockResolvedValueOnce({ status: 'disconnected' });
 	await click('Disconnect Telegram');
-	expect(screen.queryByText(/Optional schedule/)).toBeNull();
+	expect(screen.queryByText(/^Scheduled questions, /)).toBeNull();
 	await click(refresh);
 	expect(morning().value).toBe(schedule.morning);
 	expect(pause().checked).toBe(false);
@@ -226,9 +227,9 @@ it('clears edits on account change and ignores the previous account’s late res
 	const { rerender } = await edit();
 	const late = Promise.withResolvers<typeof paired>();
 	vi.mocked(api.post).mockReturnValueOnce(late.promise);
-	await click('Send energy menu');
+	await click('Send energy question');
 	await rerender({ account: 8 });
-	await screen.findByText(/Optional schedule/);
+	await screen.findByText(/^Scheduled questions, /);
 	expect(morning().value).toBe(schedule.morning);
 	expect(pause().checked).toBe(false);
 	late.resolve({ ...paired, revision: 4, schedule: draft });

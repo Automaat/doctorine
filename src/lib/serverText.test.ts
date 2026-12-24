@@ -12,8 +12,14 @@ const machineTexts = new Set([
 	'Reduce the batch size',
 	'Invalid sync batch',
 	'Invalid HealthKit batch',
-	'Include document_id or set it to null for no document'
+	'Include document_id or set it to null for no document',
+	'Telegram delivery uncertain',
+	'Retry-After'
 ]);
+
+/** Polish texts for Telegram and comparisons, SQL, and texts joined with a number or a list. */
+const outside =
+	/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|^(SELECT|INSERT|UPDATE|DELETE|WITH) |^(Energia|Oznacz) |[(:] ?$|^Week /;
 
 function sources(folder: string): string[] {
 	return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -31,7 +37,16 @@ describe('server messages', () => {
 		const details = [...code.matchAll(/WriteDetailError\([^\n]*?"([^"\n]+)"\)/g)]
 			.map(([, text]) => text)
 			.filter((text) => !machineTexts.has(text));
-		expect(details.length).toBeGreaterThan(80);
+		const indirect = [
+			...code.matchAll(
+				/(?:errors\.New\(|return [^"\n]*|(?:detail|Message|Reason|Conclusion|Warning) :?= )"([A-Z][^"\n]{8,})"/g
+			)
+		]
+			.map(([, text]) => text)
+			.filter((text) => !outside.test(text) && !machineTexts.has(text));
+		expect(indirect.length).toBeGreaterThan(60);
+		details.push(...indirect);
+		expect(details.length).toBeGreaterThan(150);
 		expect([...new Set(details)].filter((text) => serverText(text) === text)).toEqual([]);
 	});
 

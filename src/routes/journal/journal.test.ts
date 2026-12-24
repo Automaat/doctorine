@@ -1,14 +1,21 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { tick } from 'svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { toast } from '@smykla-skalski/sui';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import { localTime, minutes, propose, type Entry } from './journal';
 import Journal from './Journal.svelte';
+import { stubDialogs } from '$lib/testDialogs';
+import { acts, choose, rate, rated } from './testing';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
+vi.mock('@smykla-skalski/sui', async (original) => ({
+	...(await original<typeof import('@smykla-skalski/sui')>()),
+	toast: vi.fn()
+}));
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
@@ -17,9 +24,13 @@ afterEach(() => {
 });
 
 const consent = { source: 'doctorine', purpose: 'journal', revision: 1, granted: true };
+const off = 'The journal is off';
+const add = (act: string) => choose('Add entry', act);
+const announced = () =>
+	waitFor(() => expect(toast).toHaveBeenLastCalledWith({ title: 'Entry saved' }));
 async function skipCheckIn() {
-	await fireEvent.click(await screen.findByText('Pomiń wpis'));
-	await screen.findByText('Add entry');
+	await fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+	await screen.findByRole('button', { name: 'Add entry' });
 	expect(api.post).not.toHaveBeenCalled();
 }
 async function setup(enabled = true, events: Entry[] = []) {
@@ -30,6 +41,11 @@ async function setup(enabled = true, events: Entry[] = []) {
 	if (enabled) await skipCheckIn();
 }
 const button = (name: string) => screen.getByRole('button', { name });
+const phraseField = 'One event, in Polish';
+async function describe(text: string) {
+	await fireEvent.input(await screen.findByLabelText(phraseField), { target: { value: text } });
+	await fireEvent.click(button('Next'));
+}
 
 it.each(['sleepiness', 'routine', 'manual'])(
 	'reads a %s entry back on its intended day after midnight while browsing history',
@@ -60,38 +76,33 @@ it.each(['sleepiness', 'routine', 'manual'])(
 			await waitFor(() => expect(input.hasAttribute('disabled')).toBe(false));
 		}
 		render(Journal, { account: 7 });
-		if (routine) await screen.findByText(/Grant Doctorine journal access/);
+		if (routine) await screen.findByText(off);
 		else await skipCheckIn();
 		await visit('2026-07-14');
 		vi.setSystemTime(new Date('2026-12-23T00:10:35'));
 		const expected = localTime(mode === 'manual' ? new Date('2026-07-14T00:10:35') : new Date());
-		const action = routine
-			? 'Grant Doctorine · Journal entries'
-			: mode === 'manual'
-				? 'Add entry'
-				: 'Zapisz senność';
-		await fireEvent.click(button(action));
-		await fireEvent.change(
-			await screen.findByLabelText(mode === 'sleepiness' ? 'Senność' : 'Energia'),
-			{
-				target: { value: '4' }
-			}
-		);
+		if (routine) await fireEvent.click(button('Turn on the journal'));
+		else await add(mode === 'manual' ? 'How I feel' : 'Sleepiness right now');
+		const scale = mode === 'sleepiness' ? 'Sleepiness' : 'Energy';
+		await screen.findByRole('radiogroup', { name: scale });
+		await rate(scale, 4);
 		vi.setSystemTime(new Date('2026-12-23T00:20:00'));
-		await fireEvent.click(button(routine ? 'Zapisz wpis' : 'Confirm entry'));
-		await screen.findByText('Entry saved.');
+		await fireEvent.click(button(routine ? 'Save' : 'Save entry'));
+		await announced();
 		expect(entries).toHaveLength(1);
 		expect(entries[0].observed_at).toBe(expected);
 		const day = expected.slice(0, 10);
-		expect((screen.getByLabelText('Journal day') as HTMLInputElement).value).toBe(day);
+		await waitFor(() =>
+			expect((screen.getByLabelText('Journal day') as HTMLInputElement).value).toBe(day)
+		);
 		await visit('2026-12-22');
-		await screen.findByText('No entries for this day.');
+		await screen.findByText('No entries for this day');
 		await visit(day);
-		await screen.findByText(expected.replace('T', ' '), { exact: false, selector: 'h3' });
+		await screen.findByText(expected.slice(11, 16));
 		if (mode === 'manual') {
-			await fireEvent.click(button('Correct'));
-			await fireEvent.change(screen.getByLabelText('Energia'), { target: { value: '2' } });
-			await fireEvent.click(button('Confirm entry'));
+			await choose(/^Entry options/, 'Correct');
+			await rate('Energy', 2);
+			await fireEvent.click(button('Save entry'));
 			expect(entries[1]).toMatchObject({
 				revision: 2,
 				observed_at: expected,
@@ -121,20 +132,21 @@ it('holds previous observations until a routine check-in is confirmed and distin
 		return entry;
 	});
 	render(Journal, { account: 7 });
-	await screen.findByText('Krótki wpis na dziś');
-	await fireEvent.change(screen.getByLabelText('Energia'), { target: { value: '4' } });
-	await fireEvent.click(screen.getByText('Więcej pytań (opcjonalnie)'));
-	await fireEvent.change(screen.getByLabelText('Czy udało się zacząć czynność?'), {
+	await screen.findByText('How do you feel right now?');
+	await rate('Energy', 4);
+	await fireEvent.change(screen.getByLabelText('Did you manage to start an activity?'), {
 		target: { value: 'no_opportunity' }
 	});
-	expect(screen.queryByText('Tryb wpisu nieznany')).toBeNull();
+	expect(screen.queryByRole('heading', { name: 'How I feel' })).toBeNull();
 	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
 	expect(api.post).not.toHaveBeenCalled();
-	await fireEvent.click(button('Zapisz wpis'));
-	await screen.findByText('Wpis rutynowy');
-	expect(screen.getByText('Nie było okazji')).toBeTruthy();
-	expect(screen.getByText('Tryb wpisu nieznany')).toBeTruthy();
-	expect(screen.queryByText(/Przyjemność po rozpoczęciu/)).toBeNull();
+	await fireEvent.click(button('Save'));
+	const routine = (await screen.findByText('Daily check-in')).closest('li') as HTMLElement;
+	expect(within(routine).getByText('Had no chance')).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'How I feel' })).toBeTruthy();
+	expect(screen.queryByText(/Enjoyment after starting/)).toBeNull();
+	await choose(/^Entry options: How I feel/, 'Details');
+	expect(screen.getByText('Type').nextElementSibling?.textContent?.trim()).toBe('unknown');
 	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 		account_id: 7,
 		entry: {
@@ -148,13 +160,13 @@ it('holds previous observations until a routine check-in is confirmed and distin
 			activity_attempt: 'no_opportunity'
 		}
 	});
-	async function recordSleepiness(intensity: number) {
-		await fireEvent.click(button('Zapisz senność'));
-		await fireEvent.change(screen.getByLabelText('Senność'), {
-			target: { value: String(intensity) }
-		});
-		await fireEvent.click(button('Confirm entry'));
-		await screen.findByText('Entry saved.');
+	async function recordSleepiness(intensity: number, total: number) {
+		await add('Sleepiness right now');
+		await rate('Sleepiness', intensity);
+		await fireEvent.click(button('Save entry'));
+		await waitFor(() =>
+			expect(screen.getAllByRole('heading', { name: 'Sleepiness right now' })).toHaveLength(total)
+		);
 		expect(events.at(-1)).toMatchObject({
 			kind: 'sleepiness',
 			provenance: 'spontaneous',
@@ -162,22 +174,23 @@ it('holds previous observations until a routine check-in is confirmed and distin
 			intensity
 		});
 	}
-	await recordSleepiness(3);
-	await recordSleepiness(5);
+	await recordSleepiness(3, 1);
+	await recordSleepiness(5, 2);
 	expect(events[2].client_id).not.toBe(events[3].client_id);
-	expect(screen.getAllByText('Wpis spontaniczny')).toHaveLength(2);
 });
 
 it('keeps the voluntary entry ahead of history after a save fails', async () => {
 	vi.mocked(api.get).mockResolvedValue([consent]);
 	vi.mocked(api.post).mockRejectedValueOnce(new Error('unavailable'));
 	render(Journal, { account: 7 });
-	await fireEvent.change(await screen.findByLabelText('Senność'), { target: { value: '2' } });
-	await fireEvent.click(button('Zapisz wpis'));
-	await screen.findByText(/Save unavailable/);
+	await screen.findByRole('radiogroup', { name: 'Sleepiness' });
+	await rate('Sleepiness', 2);
+	await fireEvent.click(button('Save'));
+	await screen.findByText(/The save is not confirmed/);
 	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
-	expect(screen.queryByText('Show all revisions')).toBeNull();
-	expect((screen.getByLabelText('Senność') as HTMLSelectElement).value).toBe('2');
+	expect(screen.queryByText('Change history')).toBeNull();
+	expect(screen.queryByText('unavailable')).toBeNull();
+	expect(rated('Sleepiness')).toBe(2);
 });
 
 it.each(['preview', 'correction'])('clears an optional duration from a %s', async (mode) => {
@@ -191,18 +204,16 @@ it.each(['preview', 'correction'])('clears an optional duration from a %s', asyn
 	};
 	await setup(true, mode === 'correction' ? [entry] : []);
 	if (mode === 'correction') {
-		await fireEvent.click(await screen.findByText('Correct'));
+		await choose(/^Entry options: Nap/, 'Correct');
 	} else {
-		const input = await screen.findByLabelText('Describe one event in Polish');
-		await fireEvent.input(input, { target: { value: 'Drzemka o 14:30 przez 20 minut' } });
-		await fireEvent.click(button('Preview entry'));
+		await describe('Drzemka o 14:30 przez 20 minut');
 	}
 	const duration = screen.getByLabelText(/Duration in minutes/) as HTMLInputElement;
 	expect(duration.value).toBe('20');
 	await fireEvent.input(duration, { target: { value: '' } });
 	vi.mocked(api.post).mockResolvedValueOnce({ day: '2026-07-14' });
-	await fireEvent.click(button('Confirm entry'));
-	await screen.findByText('Entry saved.');
+	await fireEvent.click(button('Save entry'));
+	await announced();
 	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 		account_id: 7,
 		entry: {
@@ -218,7 +229,6 @@ it.each(['preview', 'correction'])('clears an optional duration from a %s', asyn
 
 it('waits for Enter or blur before loading a keyboard-entered date', async () => {
 	await setup();
-	await screen.findByText('Add entry');
 	const input = screen.getByLabelText('Journal day') as HTMLInputElement;
 	input.focus();
 	vi.mocked(api.get).mockClear();
@@ -234,8 +244,10 @@ it('waits for Enter or blur before loading a keyboard-entered date', async () =>
 		})
 	);
 	expect(api.get).toHaveBeenCalledTimes(2);
-	await fireEvent.click(button('Add entry'));
-	expect((screen.getByLabelText('Local start') as HTMLInputElement).value).toMatch(/^2025-10-24T/);
+	await add('How I feel');
+	expect((screen.getByLabelText('Date and time') as HTMLInputElement).value).toMatch(
+		/^2025-10-24T/
+	);
 });
 
 it.each([
@@ -257,15 +269,14 @@ it.each([
 			timezone
 		};
 		await setup(true, [entry]);
-		await screen.findByText('Correct');
-		await fireEvent.click(button('Correct'));
+		await choose(/^Entry options/, 'Correct');
 		const duration = screen.getByLabelText(/Duration in minutes/) as HTMLInputElement;
 		expect(duration.checkValidity()).toBe(true);
-		await fireEvent.input(screen.getByLabelText(/Activity or detail/), {
+		await fireEvent.input(screen.getByLabelText(/What exactly/), {
 			target: { value: 'Drawing' }
 		});
 		vi.mocked(api.post).mockResolvedValueOnce(entry);
-		await fireEvent.click(button('Confirm entry'));
+		await fireEvent.click(button('Save entry'));
 		expect(api.post).toHaveBeenCalledWith('/api/journal', {
 			account_id: 7,
 			entry: { ...entry, activity: 'Drawing', revision: 2 }
@@ -307,31 +318,36 @@ it('fails closed on ambiguous, invalid or unsupported text', () => {
 });
 it('previews locally and discards without writing', async () => {
 	await setup();
-	const input = await screen.findByLabelText('Describe one event in Polish');
-	await fireEvent.input(input, { target: { value: 'Energia 3 o 10:20' } });
-	await fireEvent.click(button('Preview entry'));
-	expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('3');
-	expect(screen.queryByLabelText('Libido')).toBeNull();
-	await fireEvent.click(button('Discard'));
+	await describe('Energia 3 o 10:20');
+	expect(rated('Energy')).toBe(3);
+	expect(screen.queryByRole('radiogroup', { name: 'Libido' })).toBeNull();
+	await fireEvent.click(button('Cancel'));
+	await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 	expect(api.post).not.toHaveBeenCalled();
-	expect((screen.getByLabelText('Describe one event in Polish') as HTMLTextAreaElement).value).toBe(
-		''
+	expect((screen.getByLabelText(phraseField) as HTMLInputElement).value).toBe('');
+});
+it('explains an unreadable phrase and keeps it for editing', async () => {
+	await setup();
+	await describe('Drzemka po obiedzie');
+	await screen.findByText(/Write one event with its exact time/);
+	expect(screen.queryByRole('dialog')).toBeNull();
+	expect((screen.getByLabelText(phraseField) as HTMLInputElement).value).toBe(
+		'Drzemka po obiedzie'
 	);
+	expect(api.post).not.toHaveBeenCalled();
 });
 it('requires explicit confirmation and retains the edited time and duration across retries', async () => {
 	await setup();
-	const input = await screen.findByLabelText('Describe one event in Polish');
-	await fireEvent.input(input, { target: { value: 'Drzemka o 14:30 przez 20 minut' } });
-	await fireEvent.click(button('Preview entry'));
+	await describe('Drzemka o 14:30 przez 20 minut');
 	await fireEvent.input(screen.getByLabelText(/Duration in minutes/), { target: { value: '25' } });
-	await fireEvent.input(screen.getByLabelText('Local start'), {
+	await fireEvent.input(screen.getByLabelText('Date and time'), {
 		target: { value: '2026-07-14T23:55' }
 	});
 	await fireEvent.input(screen.getByLabelText('UTC offset'), { target: { value: '+01:30' } });
 	expect(api.post).not.toHaveBeenCalled();
 	vi.mocked(api.post).mockRejectedValueOnce(new Error('private content'));
-	await fireEvent.click(button('Confirm entry'));
-	await screen.findByText(/Save unavailable/);
+	await fireEvent.click(button('Save entry'));
+	await screen.findByText(/The save is not confirmed/);
 	expect(screen.queryByText('private content')).toBeNull();
 	const payload = vi.mocked(api.post).mock.calls[0][1];
 	expect(payload).toEqual({
@@ -347,50 +363,150 @@ it('requires explicit confirmation and retains the edited time and duration acro
 		}
 	});
 	vi.mocked(api.post).mockResolvedValueOnce({ day: '2026-07-14' });
-	await fireEvent.click(button('Confirm entry'));
-	await screen.findByText('Entry saved.');
+	await fireEvent.click(button('Save entry'));
+	await announced();
 	expect(api.post).toHaveBeenLastCalledWith('/api/journal', payload);
 });
-it('requires opt-in and binds the change to the displayed account', async () => {
-	await setup(false);
-	await screen.findByText(/Grant Doctorine journal access/);
+it('follows the clock of the chosen date unless the offset was typed', async () => {
+	vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {
+		return this.getUTCMonth() === 6 ? -120 : -60;
+	});
+	await setup();
+	await describe('Drzemka o 14:30 przez 20 minut');
+	const clock = screen.getByLabelText('Date and time');
+	const offset = screen.getByLabelText('UTC offset') as HTMLInputElement;
+	const move = async (value: string) => {
+		await fireEvent.input(clock, { target: { value } });
+		await fireEvent.change(clock);
+	};
+	await move('2026-07-14T10:00');
+	expect(offset.value).toBe('+02:00');
+	await move('2026-01-14T10:00');
+	expect(offset.value).toBe('+01:00');
+	await fireEvent.input(offset, { target: { value: '+05:45' } });
+	await move('2026-07-14T10:00');
+	expect(offset.value).toBe('+05:45');
+});
+it('speaks Polish by default, from the invitation to a saved day', async () => {
+	document.documentElement.lang = 'pl';
+	await setup(false, [
+		{
+			source: 'device',
+			client_id: 'dose',
+			revision: 1,
+			kind: 'supplement',
+			observed_at: '2026-07-14T09:00:00Z',
+			amount: 2,
+			unit: 'dose'
+		}
+	]);
+	await screen.findByText('Dziennik jest wyłączony');
+	expect(button('Włącz dziennik')).toBeTruthy();
+	const row = (await screen.findByText('Suplement przyjęty')).closest('li');
+	expect(row?.textContent).toMatch(/09:00.*2 porcje.*urządzenie/s);
+	const [correct] = (await acts(/^Opcje wpisu/)).items;
+	expect(correct.name).toMatch(/^Popraw\s*Najpierw włącz dziennik/);
+});
+it('invites once, turns on only the journal and binds the change to the displayed account', async () => {
+	vi.mocked(api.get).mockImplementation(async (path) =>
+		path === '/api/consents'
+			? [
+					{ source: 'open_meteo', purpose: 'weather', granted: false, revision: 0 },
+					{ ...consent, source: 'telegram', granted: false, revision: 0 },
+					{ ...consent, granted: false, revision: 0 }
+				]
+			: []
+	);
+	render(Journal, { account: 7 });
+	await screen.findByText(off);
 	expect(screen.queryByRole('button', { name: 'Add entry' })).toBeNull();
-	await fireEvent.click(button('Grant Doctorine · Journal entries'));
-	expect(api.post).toHaveBeenCalledWith('/api/consents', {
+	expect(screen.queryByLabelText('Journal day')).toBeNull();
+	expect(
+		screen.getByRole('link', { name: 'Other sources and consents' }).getAttribute('href')
+	).toBe('/settings/privacy');
+	await fireEvent.click(button('Turn on the journal'));
+	await waitFor(() => expect(api.get).toHaveBeenCalledTimes(4));
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/consents', {
 		...consent,
 		account_id: 7,
-		revision: 2
-	});
-});
-it.each([
-	['context', 'Garmin · Sleep and activity clocks'],
-	['extended', 'Garmin · Stress, recovery and training']
-])('grants and revokes Garmin %s independently of journal entries', async (purpose, label) => {
-	const scope = { source: 'garmin-personal', purpose };
-	vi.mocked(api.get)
-		.mockResolvedValueOnce([{ ...scope, granted: false, revision: 0 }])
-		.mockResolvedValueOnce([])
-		.mockResolvedValueOnce([{ ...scope, granted: true, revision: 1 }])
-		.mockResolvedValueOnce([])
-		.mockResolvedValueOnce([{ ...scope, granted: false, revision: 2 }])
-		.mockResolvedValueOnce([]);
-	render(Journal, { account: 7 });
-	await fireEvent.click(await screen.findByRole('button', { name: 'Grant ' + label }));
-	expect(api.post).toHaveBeenLastCalledWith('/api/consents', {
-		...scope,
-		account_id: 7,
-		granted: true,
 		revision: 1
 	});
-	await fireEvent.click(await screen.findByRole('button', { name: 'Revoke ' + label }));
-	expect(api.post).toHaveBeenLastCalledWith('/api/consents', {
-		...scope,
-		account_id: 7,
-		granted: false,
-		revision: 2
+});
+it('says when turning the journal on is not confirmed and reads the state again', async () => {
+	await setup(false);
+	await screen.findByText(off);
+	vi.mocked(api.get).mockClear();
+	vi.mocked(api.post).mockRejectedValueOnce(new Error('private content'));
+	await fireEvent.click(button('Turn on the journal'));
+	await screen.findByText(/The change is not confirmed/);
+	expect(screen.queryByText('private content')).toBeNull();
+	expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
+		'/api/consents',
+		'/api/journal'
+	]);
+});
+it('never calls a failed load an empty or switched off journal', async () => {
+	vi.mocked(api.get).mockRejectedValueOnce(new Error('internal detail'));
+	render(Journal, { account: 7 });
+	await screen.findByText('The journal could not load');
+	expect(screen.queryByText(off)).toBeNull();
+	expect(screen.queryByText('internal detail')).toBeNull();
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === '/api/consents') return [{ ...consent, granted: false }];
+		throw new Error('internal detail');
 	});
-	await screen.findByRole('button', { name: 'Grant ' + label });
-	expect(screen.queryByRole('button', { name: 'Add entry' })).toBeNull();
+	await fireEvent.click(button('Try again'));
+	await screen.findByText('Entries could not load');
+	expect(screen.queryByText('No entries for this day')).toBeNull();
+});
+it('steps between days and never shows a late day', async () => {
+	await setup();
+	const input = screen.getByLabelText('Journal day') as HTMLInputElement;
+	const start = input.value;
+	const late = Promise.withResolvers<Entry[]>();
+	vi.mocked(api.get)
+		.mockResolvedValueOnce([{ ...consent }])
+		.mockReturnValueOnce(late.promise);
+	await fireEvent.click(button('Previous day'));
+	await waitFor(() => expect(input.value).not.toBe(start));
+	await fireEvent.click(button('Today'));
+	await screen.findByText('No entries for this day');
+	expect(input.value).toBe(start);
+	late.resolve([
+		{
+			source: 'doctorine',
+			client_id: 'late',
+			revision: 1,
+			kind: 'nap',
+			observed_at: '2026-07-14T14:30:00Z'
+		}
+	]);
+	await late.promise;
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(screen.queryByRole('heading', { name: 'Nap' })).toBeNull();
+	expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+});
+it('keeps versions out of the day and groups them on request', async () => {
+	const nap = {
+		source: 'doctorine',
+		client_id: 'nap',
+		kind: 'nap',
+		observed_at: '2026-07-14T14:30:00Z'
+	};
+	await setup(true, [
+		{ ...nap, revision: 2, withdrawn: true, observed_at: undefined, kind: undefined } as never,
+		{ ...nap, revision: 1 }
+	]);
+	expect(screen.queryByText(/version/i)).toBeNull();
+	await fireEvent.click(button('Change history'));
+	await waitFor(() =>
+		expect(api.get).toHaveBeenLastCalledWith('/api/journal', {
+			query: expect.objectContaining({ history: 'true' })
+		})
+	);
+	expect((await screen.findByText('version 1')).closest('li')?.textContent).toContain('Nap');
+	expect(screen.getByText('version 2').closest('li')?.textContent).toContain('Entry withdrawn');
+	expect(screen.queryByRole('button', { name: /^Entry options/ })).toBeNull();
 });
 
 it('withdraws with a new revision even when collection is off', async () => {
@@ -403,80 +519,33 @@ it('withdraws with a new revision even when collection is off', async () => {
 			observed_at: '2026-07-14T11:10:00Z'
 		}
 	]);
-	vi.spyOn(window, 'confirm').mockReturnValue(true);
-	await screen.findByText('Withdraw');
-	await fireEvent.click(button('Withdraw'));
+	await choose(/^Entry options/, 'Withdraw');
+	expect(api.post).not.toHaveBeenCalled();
+	await fireEvent.click(button('Withdraw entry'));
 	await waitFor(() =>
-		expect(api.post).toHaveBeenCalledWith('/api/journal', {
+		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 			account_id: 7,
 			entry: { source: 'doctorine', client_id: 'offline', revision: 3, withdrawn: true }
 		})
 	);
 });
 
-it('pairs, requests a safe menu and disconnects without sending journal text', async () => {
-	let status = 'disconnected';
-	vi.mocked(api.get).mockImplementation(async (path) => {
-		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
-		if (path === '/api/journal/telegram') return { status };
-		return [];
-	});
-	render(Journal, { account: 7 });
-	await skipCheckIn();
-	await screen.findByText('Send pairing button');
-	await fireEvent.input(screen.getByLabelText('Describe one event in Polish'), {
-		target: { value: 'discard-me' }
-	});
-	vi.mocked(api.post).mockResolvedValueOnce({ status: 'pending' });
-	await fireEvent.click(button('Send pairing button'));
-	await screen.findByText(/Tap Połącz/);
-	expect(screen.queryByText('Send energy menu')).toBeNull();
-	status = 'paired';
-	await fireEvent.click(button('Refresh connection and entries'));
-	await screen.findByText('Send energy menu');
-	vi.mocked(api.post).mockResolvedValueOnce({ status: 'paired' });
-	await fireEvent.click(button('Send energy menu'));
-	await screen.findByText(/Cofnij ocenę/);
-	vi.mocked(api.post).mockResolvedValueOnce({ status: 'disconnected' });
-	await fireEvent.click(button('Disconnect Telegram'));
-	await screen.findByText('Send pairing button');
-	expect(vi.mocked(api.post).mock.calls).toEqual(
-		['pair', 'menu', 'disconnect'].map((action) => [
-			'/api/journal/telegram',
-			{ account_id: 7, action }
-		])
-	);
-});
-
-it.each([
-	['pair', 'disconnected', 'Send pairing button', 'pending'],
-	['menu', 'paired', 'Send energy menu', 'paired']
-])('disconnects while a Telegram %s request is stalled', async (request, status, label, late) => {
-	vi.mocked(api.get).mockImplementation(async (path) => {
-		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
-		if (path === '/api/journal/telegram') return { status };
-		return [];
-	});
-	const send = Promise.withResolvers<{ status: string }>();
-	vi.mocked(api.post)
-		.mockReturnValueOnce(send.promise)
-		.mockResolvedValueOnce({ status: 'disconnected' });
-	render(Journal, { account: 7 });
-	await skipCheckIn();
-	(await screen.findByRole('button', { name: label })).click();
-	await tick();
-	button('Disconnect Telegram').click();
-	await tick();
-	expect(vi.mocked(api.post).mock.calls).toEqual(
-		[request, 'disconnect'].map((action) => ['/api/journal/telegram', { account_id: 7, action }])
-	);
-	await screen.findByText(/Pair the dedicated bot/);
-	send.resolve({ status: late });
-	await send.promise;
-	await tick();
-	expect(screen.getByText(/Pair the dedicated bot/)).toBeTruthy();
-	expect(button('Send pairing button').hasAttribute('disabled')).toBe(false);
-	expect(screen.queryByText(/Menu sent|Tap Połącz|Disconnect Telegram/)).toBeNull();
+it('asks again after an unconfirmed withdrawal instead of calling it unchanged', async () => {
+	await setup(true, [
+		{
+			source: 'doctorine',
+			client_id: 'nap',
+			revision: 1,
+			kind: 'nap',
+			observed_at: '2026-07-14T14:30:00Z'
+		}
+	]);
+	await choose(/^Entry options/, 'Withdraw');
+	vi.mocked(api.post).mockRejectedValueOnce(new Error('private content'));
+	await fireEvent.click(button('Withdraw entry'));
+	await screen.findByText(/The withdrawal is not confirmed/);
+	expect(screen.queryByText('private content')).toBeNull();
+	expect(toast).not.toHaveBeenCalled();
 });
 
 it('limits Telegram entries to withdrawal in Doctorine', async () => {
@@ -490,88 +559,17 @@ it('limits Telegram entries to withdrawal in Doctorine', async () => {
 			observed_at: '2026-01-01T10:00:00Z'
 		}
 	]);
-	await screen.findByText('Withdraw');
-	expect(screen.queryByText('Correct')).toBeNull();
-	expect(screen.queryByText('Send pairing button')).toBeNull();
-	vi.spyOn(window, 'confirm').mockReturnValue(true);
-	await fireEvent.click(button('Withdraw'));
-	await screen.findByText('Entry withdrawn.');
+	expect((await screen.findByText('Telegram')).closest('li')?.textContent).toContain('Energy');
+	expect((await acts(/^Entry options/)).items.map(({ name }) => name)).toEqual([
+		'Details',
+		'Withdraw'
+	]);
+	await choose(/^Entry options/, 'Withdraw');
+	await fireEvent.click(button('Withdraw entry'));
+	await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: 'Entry withdrawn' }));
 	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
 		account_id: 7,
 		entry: { source: 'telegram', client_id: 'sample', revision: 2, withdrawn: true }
-	});
-});
-
-it('saves an explicit private interview schedule and can disable the persistent menu', async () => {
-	const schedule = {
-		morning: '',
-		daytime: 0,
-		evening: '',
-		quiet_start: '',
-		quiet_end: '',
-		paused: false
-	};
-	const state = { status: 'paired', timezone: 'UTC', revision: 2, shortcut: true, schedule };
-	vi.mocked(api.get).mockImplementation(async (path) => {
-		if (path === '/api/consents') return [consent, { ...consent, source: 'telegram' }];
-		if (path === '/api/journal/telegram') return state;
-		return [];
-	});
-	render(Journal, { account: 7 });
-	await skipCheckIn();
-	await fireEvent.click(await screen.findByText(/Optional schedule/));
-	expect(vi.mocked(api.post)).not.toHaveBeenCalled();
-	await fireEvent.input(screen.getByLabelText('Morning before 11:00'), {
-		target: { value: '08:15' }
-	});
-	await fireEvent.change(screen.getByLabelText(/Daytime interviews/), { target: { value: '2' } });
-	await fireEvent.input(screen.getByLabelText('Evening from 18:00'), {
-		target: { value: '19:45' }
-	});
-	const selected = {
-		morning: '08:15',
-		daytime: 2,
-		evening: '19:45',
-		quiet_start: '22:00',
-		quiet_end: '07:00',
-		paused: false
-	};
-	vi.mocked(api.post).mockResolvedValueOnce({ ...state, revision: 3, schedule: selected });
-	await fireEvent.click(button('Save schedule'));
-	await screen.findByText('Schedule saved.');
-	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal/telegram', {
-		account_id: 7,
-		action: 'schedule',
-		revision: 2,
-		schedule: selected
-	});
-	vi.mocked(api.post).mockResolvedValueOnce({
-		...state,
-		revision: 4,
-		schedule: selected,
-		shortcut: false
-	});
-	await fireEvent.click(button('Disable quick shortcut'));
-	await screen.findByText('Quick shortcut disabled.');
-	expect(api.post).toHaveBeenLastCalledWith('/api/journal/telegram', {
-		account_id: 7,
-		action: 'hide',
-		revision: 3
-	});
-	expect(screen.queryByText('Disable quick shortcut')).toBeNull();
-	await fireEvent.click(screen.getByLabelText('Pause interviews and quick shortcut'));
-	vi.mocked(api.post).mockResolvedValueOnce({
-		...state,
-		revision: 5,
-		schedule: { ...selected, paused: true }
-	});
-	await fireEvent.click(button('Save schedule'));
-	await screen.findByText('Automatic prompts paused.');
-	expect(api.post).toHaveBeenLastCalledWith('/api/journal/telegram', {
-		account_id: 7,
-		action: 'schedule',
-		revision: 4,
-		schedule: { ...selected, paused: true }
 	});
 });
 
@@ -597,20 +595,18 @@ it.each([true, false])(
 			return [{ day, metric: 'sleep', definition: 'total', unit: 'min', value: 420 }];
 		});
 		render(Journal, { account: 7 });
-		await screen.findByText('Krótki wpis na dziś');
+		await screen.findByText('How do you feel right now?');
 		expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
-		expect(screen.queryByText('Show device summary')).toBeNull();
-		expect(screen.queryByText('Show all revisions')).toBeNull();
+		expect(screen.queryByText('Show sleep from your watch')).toBeNull();
+		expect(screen.queryByText('Change history')).toBeNull();
 		await skipCheckIn();
-		const show = await screen.findByText('Show device summary');
+		const show = await screen.findByText('Show sleep from your watch');
 		expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
 			'/api/consents',
 			'/api/journal'
 		]);
 		await fireEvent.click(show);
-		await screen.findByText(
-			available ? 'Sleep duration · 420 min' : 'No device summary available for this day.'
-		);
+		await screen.findByText(available ? 'Sleep 7 h' : 'Your watch has no sleep for this night');
 		expect(api.get).toHaveBeenLastCalledWith('/api/measurements/daily', {
 			query: { from: day, to: day, metrics: 'sleep,sleep_score' }
 		});

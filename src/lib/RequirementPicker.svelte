@@ -58,7 +58,7 @@
 				commit();
 			}}
 		/>
-		<Button type="button" onclick={() => commit()}>{tr('Dodaj', 'Add')}</Button>
+		<Button type="button" class="flex-none" onclick={() => commit()}>{tr('Dodaj', 'Add')}</Button>
 	</div>
 	<datalist id={`${uid}-names`}>
 		{#each Object.entries(names) as [key, name] (key)}<option value={name}></option>{/each}

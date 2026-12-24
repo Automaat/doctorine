@@ -110,8 +110,12 @@ export function areaAt(path: string): Area | undefined {
 	);
 }
 
+/** Pages whose address predates the tab they now belong to. */
+const adopted: Record<string, string> = { '/settings/calendar': '/settings/connections' };
+
 /** The most specific tab a path stands on, so a detail page keeps its list's tab. */
 export function tabAt(area: Area, path: string): string | undefined {
+	if (adopted[path]) return adopted[path];
 	return area.tabs
 		?.map(({ href }) => href)
 		.filter((href) => holds(href, path))

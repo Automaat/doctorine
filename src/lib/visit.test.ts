@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { PageSizes, PDFDocument } from 'pdf-lib';
-import { visitSections, selectedSections, type VisitData } from './visit';
+import { sectionName, visitSections, selectedSections, type VisitData } from './visit';
 import { visitPdf } from './visitPdf';
 
 const font = new Uint8Array(readFileSync('node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf'));
@@ -113,4 +113,27 @@ it('blocks dense histories, overlong words and missing glyphs instead of clippin
 	).rejects.toThrow('exceeds one A4');
 	await expect(visitPdf(from, to, choose([], ['x'.repeat(200)]), font)).rejects.toThrow('wider');
 	await expect(visitPdf(from, to, choose([], ['🧪']), font)).rejects.toThrow('character');
+});
+
+it('names records on screen in the reader’s language while the PDF text stays Polish', () => {
+	const label = (id: string) => {
+		const section = choose().find((s) => s.id === id)!;
+		return [sectionName(id), section.title, section.rows[0].label, section.rows[0].note];
+	};
+	expect(label('results')).toEqual([
+		'Lab results',
+		'Potwierdzone wyniki',
+		'Żelazo 15,50 µg/dl',
+		'31 Mar 2026, range <16'
+	]);
+	expect(label('changes').slice(2)).toEqual(['Żelazo: 0 → 15,50 µg/dl', '1 Mar – 31 Mar 2026']);
+	expect(label('events').slice(2)).toEqual(['Change: Przykład', '31 Mar 2026, Po posiłku']);
+	expect(label('orders').slice(2)).toEqual(['Kontrola', 'no date']);
+	const english = choose().map((s) => s.rows.map((r) => r.text));
+	document.documentElement.lang = 'pl';
+	expect(label('pressure').slice(2)).toEqual([
+		'Średnia 120,3 / 70 mmHg',
+		'3 pomiary, dni z pomiarem: 2 z 31'
+	]);
+	expect(choose().map((s) => s.rows.map((r) => r.text))).toEqual(english);
 });

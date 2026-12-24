@@ -41,6 +41,16 @@
 
 	const kilograms = (value: number) => `${formatNumber(value, { maximumFractionDigits: 1 })} kg`;
 
+	/** A failed refresh must not read as a failed save, which would invite a second entry. */
+	async function refresh(title: string) {
+		toast({ title });
+		await invalidateAll().catch(() =>
+			toast({
+				title: tr('Odśwież stronę, aby zobaczyć zmianę', 'Reload the page to see the change')
+			})
+		);
+	}
+
 	async function add(form: FormData) {
 		const weight = Number(String(form.get('weight_kg')).replace(',', '.'));
 		if (!Number.isFinite(weight) || weight <= 0 || weight >= 1000)
@@ -50,15 +60,13 @@
 			weight_kg: weight,
 			notes: String(form.get('notes') ?? '').trim() || null
 		});
-		await invalidateAll();
-		toast({ title: tr('Pomiar zapisany', 'Measurement saved') });
+		await refresh(tr('Pomiar zapisany', 'Measurement saved'));
 	}
 
 	async function remove() {
 		if (!removing) return;
 		await api.del(`/api/weights/${removing.id}`);
-		await invalidateAll();
-		toast({ title: tr('Pomiar usunięty', 'Measurement deleted') });
+		await refresh(tr('Pomiar usunięty', 'Measurement deleted'));
 	}
 </script>
 

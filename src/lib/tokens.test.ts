@@ -74,16 +74,28 @@ describe('display helpers', () => {
 
 	it('renders expiry labels', () => {
 		const now = new Date('2026-06-23T00:00:00Z');
-		expect(expiryLabel(token({ expires_at: null }), now)).toBe('Never');
-		expect(expiryLabel(token({ expires_at: '2026-12-01T23:59:59Z' }), now)).toBe('2026-12-01');
+		expect(expiryLabel(token({ expires_at: null }), now)).toBe('Never expires');
+		expect(expiryLabel(token({ expires_at: '2026-12-01T23:59:59Z' }), now)).toBe(
+			'Valid until 1 Dec 2026'
+		);
 		expect(expiryLabel(token({ expires_at: '2026-01-01T23:59:59Z' }), now)).toBe(
-			'2026-01-01 (expired)'
+			'Expired on 1 Jan 2026'
 		);
 	});
 
 	it('renders last-used labels', () => {
 		expect(lastUsedLabel(token({ last_used_at: null }))).toBe('Never used');
-		expect(lastUsedLabel(token({ last_used_at: '2026-06-20T08:00:00Z' }))).toBe('2026-06-20');
+		expect(lastUsedLabel(token({ last_used_at: '2026-06-20T08:00:00Z' }))).toBe(
+			'Last used 20 Jun 2026'
+		);
+	});
+
+	it('speaks Polish', () => {
+		document.documentElement.lang = 'pl';
+		expect(scopeLabel('read')).toBe('Tylko odczyt');
+		expect(expiryLabel(token())).toBe('Nie wygasa');
+		expect(lastUsedLabel(token())).toBe('Jeszcze nieużywany');
+		expect(buildCreatePayload(form({ name: '' })).error).toBe('Podaj nazwę');
 	});
 });
 

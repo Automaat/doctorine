@@ -32,6 +32,7 @@ export function formatDate(value: string | null | undefined, style: DateStyle = 
 
 /** Prints a period without repeating the year, such as "18 gru – 24 gru 2026". */
 export function formatRange(from: string, to: string): string {
+	if (from === to) return formatDate(to);
 	const sameYear = from.slice(0, 4) === to.slice(0, 4);
 	return `${formatDate(from, sameYear ? 'day' : 'date')} – ${formatDate(to)}`;
 }

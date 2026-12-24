@@ -1,4 +1,6 @@
 import { api } from '$lib/apiClient';
+import { formatDate } from '$lib/format';
+import { tr } from '$lib/i18n';
 import type { CreatedToken, PersonalToken, TokenScope } from '$lib/types';
 
 export interface CreateTokenPayload {
@@ -14,14 +16,15 @@ export interface BuildResult {
 
 const SCOPES: TokenScope[] = ['full', 'read'];
 
-/** buildCreatePayload validates a token-creation form into a request body. */
+/** Validates the form of a new API key into a request body. */
 export function buildCreatePayload(form: FormData): BuildResult {
 	const name = String(form.get('name') ?? '').trim();
-	if (name === '') return { error: 'Name is required' };
-	if (name.length > 120) return { error: 'Name is too long' };
+	if (name === '') return { error: tr('Podaj nazwę', 'Name is required') };
+	if (name.length > 120) return { error: tr('Nazwa jest za długa', 'Name is too long') };
 
 	const rawScope = String(form.get('scope') ?? 'full').trim();
-	if (!SCOPES.includes(rawScope as TokenScope)) return { error: 'Invalid scope' };
+	if (!SCOPES.includes(rawScope as TokenScope))
+		return { error: tr('Wybierz dostęp', 'Invalid scope') };
 
 	const rawExpiry = String(form.get('expires_at') ?? '').trim();
 	return {
@@ -45,7 +48,7 @@ export function revokeToken(id: number, fetchFn?: typeof globalThis.fetch): Prom
 }
 
 export function scopeLabel(scope: string): string {
-	return scope === 'read' ? 'Read-only' : 'Full access';
+	return scope === 'read' ? tr('Tylko odczyt', 'Read-only') : tr('Pełny dostęp', 'Full access');
 }
 
 export function isExpired(token: PersonalToken, now: Date = new Date()): boolean {
@@ -55,18 +58,17 @@ export function isExpired(token: PersonalToken, now: Date = new Date()): boolean
 	return expiry.getTime() <= now.getTime();
 }
 
-/** dateOnly extracts the YYYY-MM-DD portion of an RFC3339 timestamp. */
-function dateOnly(value: string): string {
-	return value.slice(0, 10);
-}
-
-/** expiryLabel renders a token's expiry for display, marking lapsed tokens. */
+/** Says how long an API key works, and whether it already stopped. */
 export function expiryLabel(token: PersonalToken, now: Date = new Date()): string {
-	if (!token.expires_at) return 'Never';
-	const label = dateOnly(token.expires_at);
-	return isExpired(token, now) ? `${label} (expired)` : label;
+	if (!token.expires_at) return tr('Nie wygasa', 'Never expires');
+	const date = formatDate(token.expires_at);
+	return isExpired(token, now)
+		? `${tr('Wygasł', 'Expired on')} ${date}`
+		: `${tr('Ważny do', 'Valid until')} ${date}`;
 }
 
 export function lastUsedLabel(token: PersonalToken): string {
-	return token.last_used_at ? dateOnly(token.last_used_at) : 'Never used';
+	return token.last_used_at
+		? `${tr('Ostatnio użyty', 'Last used')} ${formatDate(token.last_used_at)}`
+		: tr('Jeszcze nieużywany', 'Never used');
 }

@@ -1,5 +1,6 @@
 import { formatDate } from '$lib/format';
 import { tr } from '$lib/i18n';
+import { markerKey } from '$lib/markers';
 import type { TestOrder } from '$lib/types';
 
 /**
@@ -79,13 +80,7 @@ export function testName(key: string, names: TestNames = {}): string {
 export function testKey(text: string, names: TestNames = {}): string {
 	const wanted = text.trim().toLocaleLowerCase('pl');
 	const known = Object.entries(names).find(([, name]) => name.toLocaleLowerCase('pl') === wanted);
-	if (known) return known[0];
-	return wanted
-		.replaceAll('ł', 'l')
-		.normalize('NFD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/[^a-z0-9]+/g, '_')
-		.replace(/^_+|_+$/g, '');
+	return known ? known[0] : markerKey(text);
 }
 
 export function parseRequirements(value: string) {

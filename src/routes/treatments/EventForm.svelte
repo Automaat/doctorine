@@ -1,75 +1,88 @@
 <script lang="ts">
-	import { Button, TextInput, Checkbox, FormError, Textarea } from '@smykla-skalski/sui';
+	import { Checkbox, Disclosure, Field, SegmentedControl, Textarea } from '@smykla-skalski/sui';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/apiClient';
+	import { tr } from '$lib/i18n';
 	import type { TreatmentEvent } from '$lib/types';
+	import FormModal from '$lib/ui/FormModal.svelte';
+	import { kindName } from './events';
 
 	let {
 		original,
 		documents,
-		close
+		saved
 	}: {
 		original?: TreatmentEvent;
 		documents: { id: number; title: string }[];
-		close: (saved?: TreatmentEvent) => void;
+		/** Runs once the server has stored the event. */
+		saved: (event: TreatmentEvent) => void | Promise<void>;
 	} = $props();
 
+	let open = $state(true);
+	let kind = $state<string | null>(untrack(() => original?.kind ?? 'start'));
 	let unknownDate = $state(untrack(() => original?.effective_on === null));
-	let error = $state('');
-	let saving = $state(false);
 
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
-		if (saving) return;
-		const form = new FormData(event.currentTarget as HTMLFormElement);
-		saving = true;
-		error = '';
+	async function save(form: FormData) {
+		const path = original
+			? `/api/treatment-events/${original.id}/corrections`
+			: '/api/treatment-events';
+		let stored: TreatmentEvent;
 		try {
-			const path = original
-				? `/api/treatment-events/${original.id}/corrections`
-				: '/api/treatment-events';
-			const saved = await api.post<TreatmentEvent>(path, {
+			stored = await api.post<TreatmentEvent>(path, {
 				revision: original?.revision,
 				name: form.get('name'),
-				kind: form.get('kind'),
+				kind,
 				effective_on: unknownDate ? null : form.get('effective_on'),
 				instructions: form.get('instructions'),
 				document_id: form.get('document_id') ? Number(form.get('document_id')) : null
 			});
-			close(saved);
-		} catch (err) {
-			error =
-				err instanceof ApiError
-					? err.message
-					: 'Could not save event. Check the timeline before retrying.';
-		} finally {
-			saving = false;
+		} catch (error) {
+			if (error instanceof ApiError) throw error;
+			throw new Error(
+				tr(
+					'Nie udało się zapisać. Sprawdź listę, zanim spróbujesz ponownie',
+					'Could not save event. Check the timeline before retrying.'
+				),
+				{ cause: error }
+			);
 		}
+		void saved(stored);
 	}
 </script>
 
-<form
-	class="grid gap-4 rounded-md border border-line bg-surface p-4 sm:grid-cols-2"
-	onsubmit={save}
+<FormModal
+	bind:open
+	title={original ? tr('Popraw wpis', 'Correct event') : tr('Nowy wpis', 'New event')}
+	description={original
+		? tr('Poprzednia wersja zostaje w historii', 'The previous version stays in the history')
+		: tr(
+				'Każda zmiana leczenia to nowy wpis. Pomyłkę popraw w istniejącym wpisie.',
+				'Add a new event for each change. Use corrections for mistakes.'
+			)}
+	submitLabel={original
+		? tr('Zapisz poprawkę', 'Save correction')
+		: tr('Zapisz wpis', 'Save event')}
+	{save}
 >
-	<h2 class="font-semibold sm:col-span-2">
-		{original ? `Correct version ${original.revision}` : 'New event'}
-	</h2>
-	<label class="field-label">
-		<span>Treatment name</span>
-		<TextInput name="name" value={original?.name ?? ''} required maxlength={200} />
-	</label>
-	<label class="field-label">
-		<span>Event type</span>
-		<select class="native-field" name="kind" value={original?.kind ?? 'start'}>
-			<option value="start">Start</option>
-			<option value="change">Change</option>
-			<option value="stop">Stop</option>
-		</select>
-	</label>
-	<div class="space-y-2">
+	<Field
+		label={tr('Nazwa leku lub leczenia', 'Treatment name')}
+		name="name"
+		value={original?.name ?? ''}
+		maxlength={200}
+		autocomplete="off"
+		required
+	/>
+	<SegmentedControl
+		label={tr('Co się stało', 'Event type')}
+		bind:value={kind}
+		options={(['start', 'change', 'stop'] as const).map((value) => ({
+			value,
+			label: kindName(value)
+		}))}
+	/>
+	<div class="grid gap-2">
 		<label class="field-label">
-			<span>Effective date</span>
+			<span>{tr('Od kiedy', 'Effective date')}</span>
 			<input
 				class="native-field"
 				type="date"
@@ -79,32 +92,34 @@
 				disabled={unknownDate}
 			/>
 		</label>
-		<Checkbox bind:checked={unknownDate}>Date unknown</Checkbox>
+		<Checkbox bind:checked={unknownDate} label={tr('Nie znam daty', 'Date unknown')} />
 	</div>
 	<label class="field-label">
-		<span>Linked document (optional)</span>
-		<select class="native-field" name="document_id" value={original?.document_id ?? ''}>
-			<option value="">None</option>
-			{#each documents as document}
-				<option value={document.id}>{document.title} (#{document.id})</option>
-			{/each}
-		</select>
-	</label>
-	<label class="field-label sm:col-span-2">
-		<span>Recorded instructions</span>
+		<span>{tr('Zalecenia', 'Recorded instructions')}</span>
 		<Textarea
 			name="instructions"
 			value={original?.instructions ?? ''}
+			placeholder={tr('np. 1 tabletka rano, na czczo', 'e.g. 1 tablet in the morning')}
 			required
 			maxlength={4000}
 			rows={3}
 		/>
 	</label>
-	<div class="flex flex-wrap items-center gap-3 sm:col-span-2">
-		<Button type="submit" disabled={saving} tone="signal"
-			>{original ? 'Save correction' : 'Save event'}</Button
+	{#if documents.length}
+		<Disclosure
+			summary={tr('Dokument', 'Document')}
+			hint={tr('opcjonalnie', 'optional')}
+			open={untrack(() => !!original?.document_id)}
 		>
-		<Button type="button" disabled={saving} onclick={() => close()}>Cancel</Button>
-		{#if error}<FormError message={error} />{/if}
-	</div>
-</form>
+			<label class="field-label">
+				<span>{tr('Powiązany dokument', 'Linked document')}</span>
+				<select class="native-field" name="document_id" value={original?.document_id ?? ''}>
+					<option value="">{tr('Bez dokumentu', 'None')}</option>
+					{#each documents as document (document.id)}
+						<option value={document.id}>{document.title}</option>
+					{/each}
+				</select>
+			</label>
+		</Disclosure>
+	{/if}
+</FormModal>

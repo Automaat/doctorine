@@ -10,7 +10,8 @@ describe('places', () => {
 		['/weights', '/measurements', '/weights'],
 		['/treatments', '/supplements', '/treatments'],
 		['/journal/timeline', '/journal', '/journal/timeline'],
-		['/settings/calendar', '/settings', '/settings']
+		['/settings/calendar', '/settings', '/settings/connections'],
+		['/settings/connections/garmin', '/settings', '/settings/connections']
 	])('%s stands in %s', (path, area, tab) => {
 		const found = areaAt(path);
 		expect(found?.href).toBe(area);

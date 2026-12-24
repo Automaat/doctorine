@@ -1,10 +1,12 @@
-import { afterEach, it, expect, vi } from 'vitest';
+import { afterEach, beforeAll, it, expect, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/svelte';
 import { api } from '$lib/apiClient';
+import { stubDialogs } from '$lib/testDialogs';
 import Calendar from './Calendar.svelte';
 import synthetic from './synthetic.json';
 
 vi.mock('$lib/apiClient', () => ({ api: { post: vi.fn(), get: vi.fn() } }));
+beforeAll(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
@@ -29,11 +31,19 @@ it('shows only dedicated clients for this owner and the active calendar grant', 
 			{ ...client, id: 7, revoked_at: '2026-03-01' }
 		]);
 	render(Calendar, { account: 7 });
-	await click('Show active calendar-only clients');
-	await screen.findByText(
-		/Client #3 · Consent revision 4 · Cursor 0 · Expires 2099-01-01T10:00:00Z/
-	);
-	expect(screen.getAllByText(/Client #/)).toHaveLength(1);
+	await click('Show the numbers for the Mac');
+	await screen.findByText('2099-01-01T10:00:00Z');
+	const facts = [...document.querySelectorAll('dl > div')].map((fact) => [
+		fact.querySelector('dt')!.textContent,
+		fact.querySelector('dd')!.textContent.trim()
+	]);
+	expect(facts).toEqual([
+		['Account number', '7'],
+		['Device number', '3'],
+		['Consent version', '4'],
+		['Position', '0'],
+		['Key expires (UTC)', '2099-01-01T10:00:00Z']
+	]);
 });
 
 it('reviews the Mac adapter fixture on demand, distinguishes unknown from zero and confirms a withdrawal', async () => {
@@ -46,17 +56,17 @@ it('reviews the Mac adapter fixture on demand, distinguishes unknown from zero a
 	expect(api.get).not.toHaveBeenCalled();
 	await fireEvent.input(screen.getByLabelText('From'), { target: { value: '2026-03-08' } });
 	await fireEvent.input(screen.getByLabelText('Through'), { target: { value: '2026-03-09' } });
-	await click('Review totals');
-	await screen.findByText(/Meetings 2 · Busy seconds 7200/);
+	await click('Show days');
+	await screen.findByText('2 meetings, busy time: 2 h');
 	expect(api.get).toHaveBeenCalledWith('/api/sync/aggregates', {
 		query: { family: 'calendar', from: '2026-03-08', to: '2026-03-09' }
 	});
-	expect(screen.getByText(/Meetings 0 · Busy seconds 3600/)).toBeTruthy();
-	expect(screen.getByText('Leave No · Workday Yes')).toBeTruthy();
-	expect(screen.getByText('Leave Unknown · Workday Unknown')).toBeTruthy();
-	await click('Withdraw 2026-03-08');
+	expect(screen.getByText('0 meetings, busy time: 1 h')).toBeTruthy();
+	expect(screen.getByText('Day off: no, workday: yes')).toBeTruthy();
+	expect(screen.getByText('Day off: unknown, workday: unknown')).toBeTruthy();
+	await click('Withdraw 8 Mar 2026');
 	expect(api.post).not.toHaveBeenCalled();
-	await click('Confirm withdrawal');
+	await click('Withdraw day');
 	await screen.findByText('Withdrawn');
 	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/sync/aggregates', {
 		account_id: 7,
@@ -71,10 +81,10 @@ it('hides data across owner changes and distinguishes empty dates from an unavai
 		.mockResolvedValueOnce(synthetic)
 		.mockResolvedValueOnce({ id: 8 });
 	render(Calendar, { account: 7 });
-	await click('Review totals');
-	await screen.findByText(/No saved calendar totals/);
-	await click('Review totals');
+	await click('Show days');
+	await screen.findByText(/No saved days/);
+	await click('Show days');
 	await screen.findByText(/Calendar update unconfirmed/);
-	expect(screen.queryByText(/Meetings 2/)).toBeNull();
-	expect(screen.queryByText(/No saved calendar totals/)).toBeNull();
+	expect(screen.queryByText(/2 meetings/)).toBeNull();
+	expect(screen.queryByText(/No saved days/)).toBeNull();
 });

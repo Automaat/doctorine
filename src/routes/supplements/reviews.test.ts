@@ -67,9 +67,11 @@ const review: TestOrder = {
 
 it('shows elapsed calendar days and only relevant confirmed context, with digest off by default', async () => {
 	render(Review, { props });
-	expect(screen.getByText(/29 days since 2026-03-01/)).toBeTruthy();
+	expect(screen.getByText(/29 days since 1 Mar 2026/)).toBeTruthy();
 	expect(screen.getByText(/Purpose · Synthetic purpose/)).toBeTruthy();
-	expect(screen.getByText(/Historical/).getAttribute('href')).toBe('/examinations/7');
+	expect(screen.getByRole('link', { name: 'Historical, 20 Feb 2026' }).getAttribute('href')).toBe(
+		'/examinations/7'
+	);
 	expect(screen.queryByText(/Unrelated/)).toBeNull();
 	await fireEvent.click(screen.getByText('Plan a review'));
 	await fireEvent.change(screen.getByLabelText('Review timing'), { target: { selectedIndex: 1 } });
@@ -109,7 +111,7 @@ it('separates missing evidence from prior context and keeps snoozed results out 
 it('requires explicit selection before combining candidates and never changes the dose', async () => {
 	const candidates = [...review.candidates, { id: 23, date: '2026-03-30', keys: ['second'] }];
 	render(Review, { props: { ...props, review: { ...review, candidates } } });
-	await fireEvent.click(screen.getByLabelText(/30 Mar 2026 · Marker/));
+	await fireEvent.click(screen.getByLabelText(/30 Mar 2026 · Historical/));
 	expect(screen.queryByText('Combine and complete')).toBeNull();
 	await fireEvent.click(screen.getByLabelText(/30 Mar 2026 · Second/));
 	await fireEvent.click(screen.getByText('Combine and complete'));

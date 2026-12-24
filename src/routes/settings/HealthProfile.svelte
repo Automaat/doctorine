@@ -1,184 +1,255 @@
 <script lang="ts">
-	import { Button, Link, Section } from '@smykla-skalski/sui';
+	import {
+		Button,
+		CheckList,
+		ConfirmDialog,
+		ErrorState,
+		FormError,
+		Section,
+		Select,
+		Skeleton,
+		toast
+	} from '@smykla-skalski/sui';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/apiClient';
+	import { tr } from '$lib/i18n';
 
 	const endpoint = '/api/account/profile';
-	const choices = {
-		diet: [
-			'Diet',
-			{
-				unrestricted: 'No specific diet',
-				vegetarian: 'Vegetarian',
-				vegan: 'Vegan',
-				pescatarian: 'Pescatarian'
-			}
-		],
-		alcohol: [
-			'Alcohol',
-			{ abstinent: 'I do not drink', limit: 'I limit alcohol', no_preference: 'No preference' }
-		],
-		activity: [
-			'Usual activity',
-			{ sedentary: 'Mostly sitting', light: 'Light', moderate: 'Moderate', intense: 'Intense' }
-		],
-		mobility: [
-			'Movement needs',
-			{ unrestricted: 'No restrictions', low_impact: 'Low impact only', seated: 'Seated only' }
-		]
-	} as const;
-	const groups = {
-		exclusions: [
-			'Foods and drinks to exclude',
-			{
-				meat: 'Meat',
-				fish: 'Fish',
-				dairy: 'Dairy',
-				eggs: 'Eggs',
-				gluten: 'Gluten',
-				nuts: 'Nuts',
-				caffeine: 'Caffeine'
-			}
-		],
-		goals: [
-			'Training goals',
-			{
-				walking: 'Walking',
-				strength: 'Strength',
-				endurance: 'Endurance',
-				mobility: 'Mobility',
-				recovery: 'Recovery'
-			}
-		],
-		devices: [
-			'Available devices and equipment',
-			{
-				step_counter: 'Step counter',
-				heart_rate: 'Heart rate monitor',
-				sleep_tracker: 'Sleep tracker',
-				co2_monitor: 'CO₂ monitor',
-				weights: 'Weights',
-				bike: 'Bicycle'
-			}
-		]
-	} as const;
-	type Group = keyof typeof groups;
-	type Profile = Record<keyof typeof choices, string> & Record<Group, string[] | null>;
+	const nothing = 'none';
+
+	type Choice = 'diet' | 'alcohol' | 'activity' | 'mobility';
+	type Group = 'exclusions' | 'goals' | 'devices';
+	type Option = { value: string; label: string };
+	type Question = { label: string; options: Option[] };
+	type Profile = Record<Choice, string> & Record<Group, string[] | null>;
 	type Settings = { id: number; profile: Profile };
-	const fields = Object.keys(choices) as (keyof typeof choices)[];
-	const lists = Object.keys(groups) as Group[];
+
+	const choices = $derived<[Choice, Question][]>([
+		[
+			'diet',
+			{
+				label: tr('Dieta', 'Diet'),
+				options: [
+					{ value: 'unrestricted', label: tr('Zwykła', 'No specific diet') },
+					{ value: 'vegetarian', label: tr('Wegetariańska', 'Vegetarian') },
+					{ value: 'vegan', label: tr('Wegańska', 'Vegan') },
+					{ value: 'pescatarian', label: tr('Bez mięsa, z rybami', 'Pescatarian') }
+				]
+			}
+		],
+		[
+			'alcohol',
+			{
+				label: tr('Alkohol', 'Alcohol'),
+				options: [
+					{ value: 'abstinent', label: tr('Nie piję', 'I do not drink') },
+					{ value: 'limit', label: tr('Ograniczam alkohol', 'I limit alcohol') },
+					{ value: 'no_preference', label: tr('Bez znaczenia', 'No preference') }
+				]
+			}
+		],
+		[
+			'activity',
+			{
+				label: tr('Codzienny ruch', 'Usual activity'),
+				options: [
+					{ value: 'sedentary', label: tr('Głównie siedzę', 'Mostly sitting') },
+					{ value: 'light', label: tr('Lekki', 'Light') },
+					{ value: 'moderate', label: tr('Umiarkowany', 'Moderate') },
+					{ value: 'intense', label: tr('Intensywny', 'Intense') }
+				]
+			}
+		],
+		[
+			'mobility',
+			{
+				label: tr('Ograniczenia ruchu', 'Movement needs'),
+				options: [
+					{ value: 'unrestricted', label: tr('Brak ograniczeń', 'No restrictions') },
+					{ value: 'low_impact', label: tr('Bez skoków i biegania', 'Low impact only') },
+					{ value: 'seated', label: tr('Tylko na siedząco', 'Seated only') }
+				]
+			}
+		]
+	]);
+	const groups = $derived<[Group, Question][]>([
+		[
+			'exclusions',
+			{
+				label: tr('Czego nie jesz i nie pijesz?', 'What do you avoid eating and drinking?'),
+				options: [
+					{ value: 'meat', label: tr('Mięso', 'Meat') },
+					{ value: 'fish', label: tr('Ryby', 'Fish') },
+					{ value: 'dairy', label: tr('Nabiał', 'Dairy') },
+					{ value: 'eggs', label: tr('Jajka', 'Eggs') },
+					{ value: 'gluten', label: 'Gluten' },
+					{ value: 'nuts', label: tr('Orzechy', 'Nuts') },
+					{ value: 'caffeine', label: tr('Kofeina', 'Caffeine') },
+					{ value: nothing, label: tr('Jem i piję wszystko', 'Nothing to avoid') }
+				]
+			}
+		],
+		[
+			'goals',
+			{
+				label: tr('Jakie masz cele treningowe?', 'What are your training goals?'),
+				options: [
+					{ value: 'walking', label: tr('Spacery', 'Walking') },
+					{ value: 'strength', label: tr('Siła', 'Strength') },
+					{ value: 'endurance', label: tr('Wytrzymałość', 'Endurance') },
+					{ value: 'mobility', label: tr('Mobilność', 'Mobility') },
+					{ value: 'recovery', label: tr('Regeneracja', 'Recovery') },
+					{ value: nothing, label: tr('Nie mam celów', 'No goals') }
+				]
+			}
+		],
+		[
+			'devices',
+			{
+				label: tr('Jaki masz sprzęt?', 'What equipment do you have?'),
+				options: [
+					{ value: 'step_counter', label: tr('Licznik kroków', 'Step counter') },
+					{ value: 'heart_rate', label: tr('Pulsometr', 'Heart rate monitor') },
+					{ value: 'sleep_tracker', label: tr('Pomiar snu', 'Sleep tracker') },
+					{ value: 'co2_monitor', label: tr('Czujnik CO₂', 'CO₂ monitor') },
+					{ value: 'weights', label: tr('Ciężarki', 'Weights') },
+					{ value: 'bike', label: tr('Rower', 'Bicycle') },
+					{ value: nothing, label: tr('Nie mam sprzętu', 'No equipment') }
+				]
+			}
+		]
+	]);
 
 	let { userId }: { userId: number } = $props();
 	let profile = $state<Profile>();
+	let loading = $state(true);
 	let saving = $state(false);
-	let message = $state('');
+	let clearing = $state(false);
+	let error = $state('');
 
-	onMount(async () => {
+	async function load() {
+		loading = true;
 		try {
 			const result = await api.get<Settings>(endpoint);
-			if (result.id !== userId) throw new Error();
-			profile = result.profile;
+			if (result.id === userId) profile = result.profile;
 		} catch {
-			message = 'Cannot load your profile. Reload settings to try again.';
+			profile = undefined;
+		} finally {
+			loading = false;
 		}
-	});
-
-	function pressed(selected: string[] | null, value: string) {
-		if (value === 'unknown') return selected === null;
-		if (value === 'none') return selected?.length === 0;
-		return selected?.includes(value) ?? false;
 	}
+	onMount(load);
 
-	function toggle(group: Group, value: string) {
+	/** No answer is null and "none of these" is an empty list, which the server keeps apart. */
+	const ticked = (saved: string[] | null) => (saved?.length === 0 ? [nothing] : (saved ?? []));
+
+	function answer(group: Group, next: string[]) {
 		if (!profile) return;
-		message = '';
-		const selected = profile[group] ?? [];
-		if (value === 'unknown') profile[group] = null;
-		else if (value === 'none') profile[group] = [];
-		else if (!selected.includes(value)) profile[group] = [...selected, value];
-		else {
-			const remaining = selected.filter((item) => item !== value);
-			profile[group] = remaining.length ? remaining : null;
-		}
+		const cleared = profile[group]?.length === 0;
+		const items = next.filter((value) => value !== nothing);
+		if (next.includes(nothing) && !(cleared && items.length)) profile[group] = [];
+		else profile[group] = items.length ? items : null;
 	}
 
-	async function save(clear = false) {
+	async function send(body: Profile | Record<string, never>) {
+		const result = await api.post<Settings>(endpoint, { id: userId, profile: body });
+		profile = result.profile;
+	}
+
+	const failed = () =>
+		tr(
+			'Nie udało się zapisać profilu. Sprawdź, czy sesja trwa, i spróbuj ponownie.',
+			'Could not save your profile. Check your session and try again.'
+		);
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
 		if (!profile || saving) return;
-		if (
-			clear &&
-			!window.confirm('Clear all profile preferences? Your medical records will stay unchanged.')
-		)
-			return;
 		saving = true;
-		message = '';
+		error = '';
 		try {
-			const result = await api.post<Settings>(endpoint, {
-				id: userId,
-				profile: clear ? {} : profile
-			});
-			profile = result.profile;
-			message = clear ? 'Profile cleared.' : 'Profile saved.';
+			await send(profile);
+			toast({ title: tr('Profil zapisany', 'Profile saved') });
 		} catch {
-			message = 'Could not save your profile. Check your session and try again.';
+			error = failed();
 		} finally {
 			saving = false;
 		}
 	}
+
+	async function clear() {
+		error = '';
+		await send({});
+		toast({ title: tr('Profil wyczyszczony', 'Profile cleared') });
+	}
 </script>
 
-<Section title="Health profile"
-	><div class="space-y-4">
-		<p class="text-sm text-secondary">
-			These optional preferences describe which habits fit your routine. Leave an answer unspecified
-			if you are unsure. Manage <Link href="/illnesses">conditions</Link>,
-			<Link href="/treatments">treatments</Link> and
-			<Link href="/history">confirmed history</Link> separately.
-		</p>
-		{#if profile}
-			<form
-				autocomplete="off"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void save();
-				}}
-			>
-				<fieldset disabled={saving} class="min-w-0 space-y-5" onchange={() => (message = '')}>
-					<div class="grid gap-4 sm:grid-cols-2">
-						{#each fields as field}
-							<label class="field-label min-w-0">
-								<span class="text-sm font-semibold">{choices[field][0]}</span>
-								<select class="native-field w-full" bind:value={profile[field]}>
-									<option value="">Not specified</option>
-									{#each Object.entries(choices[field][1]) as [value, label]}
-										<option {value}>{label}</option>
-									{/each}
-								</select>
-							</label>
-						{/each}
-					</div>
-					{#each lists as group}
-						<fieldset class="min-w-0">
-							<legend class="text-sm font-semibold">{groups[group][0]}</legend>
-							<div class="mt-2 flex flex-wrap gap-2">
-								{#each [['unknown', 'Not specified'], ['none', 'None'], ...Object.entries(groups[group][1])] as [value, label]}
-									<Button
-										type="button"
-										aria-pressed={pressed(profile[group], value)}
-										onclick={() => toggle(group, value)}
-										tone={pressed(profile[group], value) ? 'signal' : 'default'}>{label}</Button
-									>
-								{/each}
-							</div>
-						</fieldset>
-					{/each}
-					<div class="flex flex-wrap gap-2">
-						<Button type="submit" tone="signal">{saving ? 'Saving…' : 'Save profile'}</Button>
-						<Button type="button" onclick={() => save(true)} tone="stop-quiet">Clear profile</Button
-						>
-					</div>
-				</fieldset>
-			</form>
-		{/if}
-		<p class="text-sm" role="status">{message || (profile ? '' : 'Loading profile…')}</p>
-	</div></Section
+<Section
+	title={tr('Profil zdrowotny', 'Health profile')}
+	description={tr(
+		'Dopasowuje propozycje nawyków. Możesz pominąć każde pytanie',
+		'Fits the habits you are offered. You can skip any question'
+	)}
 >
+	{#if profile}
+		<form class="max-w-3xl" autocomplete="off" onsubmit={save} aria-busy={saving}>
+			<div class="grid gap-4 pt-1 sm:grid-cols-2">
+				{#each choices as [field, question] (field)}
+					<label class="field-label"
+						><span>{question.label}</span>
+						<Select
+							disabled={saving}
+							options={[{ value: '', label: tr('Bez odpowiedzi', 'Not specified') }].concat(
+								question.options
+							)}
+							bind:value={profile![field]}
+						/>
+					</label>
+				{/each}
+			</div>
+			<div class="mt-6 grid gap-6">
+				{#each groups as [group, question] (group)}
+					<CheckList
+						label={question.label}
+						options={question.options}
+						disabled={saving}
+						bind:value={() => ticked(profile![group]), (next) => answer(group, next)}
+					/>
+				{/each}
+			</div>
+			<div class="mt-6 flex flex-wrap items-center gap-2">
+				<Button type="submit" tone="signal" loading={saving}
+					>{tr('Zapisz profil', 'Save profile')}</Button
+				>
+				<Button tone="ghost" disabled={saving} onclick={() => (clearing = true)}
+					>{tr('Wyczyść profil', 'Clear profile')}</Button
+				>
+			</div>
+			{#if error}<div class="mt-3"><FormError message={error} /></div>{/if}
+		</form>
+	{:else if loading}
+		<Skeleton rows={4} bars={false} label={tr('Wczytuję profil…', 'Loading profile…')} />
+	{:else}
+		<ErrorState
+			title={tr('Nie udało się wczytać profilu', 'Cannot load your profile')}
+			description={tr(
+				'Sprawdź, czy sesja trwa, i spróbuj ponownie',
+				'Check that you are still signed in and try again'
+			)}
+			onretry={load}
+		/>
+	{/if}
+</Section>
+
+<ConfirmDialog
+	bind:open={clearing}
+	title={tr('Wyczyścić profil?', 'Clear your profile?')}
+	consequence={tr(
+		'Znikną wszystkie odpowiedzi z profilu. Dokumentacja medyczna się nie zmieni.',
+		'All profile answers go away. Your medical records stay unchanged.'
+	)}
+	confirmLabel={tr('Wyczyść odpowiedzi', 'Clear answers')}
+	failedLabel={failed}
+	tone="stop"
+	onconfirm={clear}
+/>

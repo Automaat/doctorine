@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { attempts, scales, type Entry } from './journal';
+	import { untrack, type Snippet } from 'svelte';
+	import { Disclosure, Select } from '@smykla-skalski/sui';
+	import { tr } from '$lib/i18n';
+	import { attempts, scales, type Attempt, type Entry } from './journal';
 	import Rating from './Rating.svelte';
 
 	let {
@@ -7,13 +10,14 @@
 		sensitive,
 		scores = $bindable(),
 		attempt = $bindable(),
-		compact = false
+		children
 	}: {
 		seed: Entry;
 		sensitive: boolean;
 		scores: Record<string, number | undefined>;
 		attempt: Entry['activity_attempt'];
-		compact?: boolean;
+		/** Another disclosure that belongs under the questions. */
+		children?: Snippet;
 	} = $props();
 
 	const core = ['energy', 'sleepiness', 'mood'];
@@ -21,54 +25,79 @@
 	const general = $derived(
 		!seed.provenance && !seed.activity_attempt && seed.scores?.pleasure !== undefined && !attempt
 	);
+	const more = $derived(
+		Object.keys(scales()).filter(
+			(field) =>
+				!core.includes(field) &&
+				field !== 'pleasure' &&
+				(field !== 'libido' || (owner && sensitive)) &&
+				(field !== 'desire_to_act' || owner)
+		)
+	);
+	let open = $state(
+		untrack(
+			() =>
+				!!seed.activity_attempt ||
+				Object.keys(seed.scores ?? {}).some((field) => !core.includes(field))
+		)
+	);
 </script>
 
-<fieldset class="space-y-3">
-	<legend class="mb-2 text-sm"
-		>Każde pytanie możesz pominąć. Im wyższa ocena, tym więcej danej cechy lub lepsza ocena dnia czy
-		nastroju.</legend
-	>
-	<div class="grid gap-3 sm:grid-cols-3">
-		{#each core as field}
-			<Rating {field} bind:value={scores[field]} />
-		{/each}
-	</div>
-	<details open={!compact}>
-		<summary class="cursor-pointer">Więcej pytań (opcjonalnie)</summary>
-		<div class="mt-3 grid gap-3 sm:grid-cols-2">
-			{#each Object.keys(scales) as field}
-				{#if !core.includes(field) && field !== 'pleasure' && (field !== 'libido' || (owner && sensitive)) && (field !== 'desire_to_act' || owner)}
-					<Rating {field} bind:value={scores[field]} />
-				{/if}
+<div class="core">
+	{#each core as field (field)}
+		<Rating {field} bind:value={scores[field]} />
+	{/each}
+</div>
+<div>
+	<Disclosure summary={tr('Więcej pytań', 'More questions')} bind:open>
+		<div class="more">
+			{#each more as field (field)}
+				<Rating {field} bind:value={scores[field]} />
 			{/each}
-		</div>
-		<div class="mt-3 grid gap-3 sm:grid-cols-2">
 			{#if owner}
 				<label class="field-label"
-					>Czy udało się zacząć czynność?
-					<select
-						class="native-field"
-						bind:value={attempt}
-						onchange={() => {
+					><span
+						>{tr(
+							'Czy udało się zacząć jakąś czynność?',
+							'Did you manage to start an activity?'
+						)}</span
+					>
+					<Select
+						value={attempt ?? ''}
+						options={[
+							{ value: '', label: tr('Bez odpowiedzi', 'No answer') },
+							...Object.entries(attempts()).map(([value, label]) => ({ value, label }))
+						]}
+						onchange={(event) => {
+							attempt = (event.currentTarget.value || undefined) as Attempt | undefined;
 							scores.pleasure = undefined;
 						}}
-					>
-						<option value={undefined}>Pomiń</option>
-						{#each Object.entries(attempts) as [key, label]}
-							<option value={key}>{label}</option>
-						{/each}
-					</select>
+					/>
 				</label>
 			{/if}
 			{#if attempt === 'attempted'}
-				<Rating field="pleasure" label="Przyjemność po rozpoczęciu" bind:value={scores.pleasure} />
+				<Rating
+					field="pleasure"
+					label={tr('Przyjemność po rozpoczęciu', 'Enjoyment after starting')}
+					bind:value={scores.pleasure}
+				/>
 			{:else if general || !owner}
 				<Rating
 					field="pleasure"
-					label="Ogólna przyjemność (wcześniejsza skala)"
+					label={tr('Ogólna przyjemność (starsza skala)', 'General enjoyment (older scale)')}
 					bind:value={scores.pleasure}
 				/>
 			{/if}
 		</div>
-	</details>
-</fieldset>
+	</Disclosure>
+	{@render children?.()}
+</div>
+
+<style>
+	.core,
+	.more {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+		gap: var(--sui-space-5) var(--sui-space-8);
+	}
+</style>

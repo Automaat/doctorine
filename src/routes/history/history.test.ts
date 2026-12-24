@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import History from './+page.svelte';
 
+vi.mock('$app/state', () => ({ page: { url: new URL('https://example.test/history') } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 
 afterEach(() => {
@@ -37,16 +38,20 @@ it('runs only explicit local questions, cites the records and renders imported t
 	vi.stubGlobal('fetch', fetch);
 	const { container } = render(History);
 	expect(fetch).not.toHaveBeenCalled();
-	await fireEvent.click(screen.getByText('Choose a test'));
-	const select = await screen.findByLabelText('Confirmed test');
+	await fireEvent.click(screen.getByText('Ask about a result'));
+	const select = await screen.findByLabelText('Marker');
 	await fireEvent.change(select, { target: { value: 'marker' } });
 	await fireEvent.click(screen.getByText(/last two results/));
 	await screen.findByText('Not comparable.');
 	expect(screen.getByText(injection).tagName).toBe('BDI');
 	expect(container.querySelector('img')).toBeNull();
-	screen.getByText(/2026-03-01 · <0/);
-	screen.getByText(/Exam #7 · Result #21 · Document #5, page 2/);
-	screen.getByText(/Exam #3 · Result #20 · No source page recorded/);
+	screen.getByText('<0 u');
+	const link = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+	expect(link('Exam of 1 Mar 2026')).toBe('/examinations/7');
+	expect(link('PDF, page 2')).toBe('/api/documents/5/download');
+	expect(link('Exam of 1 Feb 2026')).toBe('/examinations/3');
+	expect(link('See the full marker history')).toBe('/results/marker');
+	expect(screen.getAllByRole('link', { name: /PDF/ })).toHaveLength(1);
 	expect(fetch).toHaveBeenCalledTimes(2);
 	expect(fetch).toHaveBeenLastCalledWith(
 		'/api/history/query',
@@ -59,7 +64,7 @@ it('runs only explicit local questions, cites the records and renders imported t
 	expect(screen.queryByText(injection)).toBeNull();
 	await fireEvent.click(screen.getByText(/latest result/));
 	await screen.findByText(/ownership cannot be verified/);
-	expect(screen.queryByText('marker')).toBeNull();
+	expect(screen.queryByRole('combobox')).toBeNull();
 	expect(screen.queryByText('internal')).toBeNull();
 });
 
@@ -81,9 +86,12 @@ it('distinguishes an unknown effective date from the revision date', async () =>
 	);
 	vi.stubGlobal('fetch', fetch);
 	render(History);
-	await fireEvent.click(screen.getByText(/treatment events/));
-	await screen.findByText(/Effective date unknown/);
-	screen.getByText(/Event #1 · Revision 2 · Recorded 2026-03-01 UTC/);
+	await fireEvent.click(screen.getByText(/changed in my treatment/));
+	await screen.findByText('Date unknown');
+	screen.getByText('corrected 1 Mar 2026');
+	expect(screen.getByRole('link', { name: 'Open in treatment history' }).getAttribute('href')).toBe(
+		'/treatments#event-1'
+	);
 	expect(screen.getByText(injection).tagName).toBe('BDI');
 	expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -94,8 +102,48 @@ it('reports missing records without implying a treatment history', async () => {
 		vi.fn().mockResolvedValueOnce(Response.json({ message: 'No confirmed results recorded.' }))
 	);
 	render(History);
-	await fireEvent.click(screen.getByText('Choose a test'));
+	await fireEvent.click(screen.getByText('Ask about a result'));
 	await screen.findByText('No confirmed results recorded.');
-	screen.getByRole('heading', { name: 'Confirmed tests' });
+	screen.getByRole('heading', { name: 'Lab results' });
 	expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+it('groups the markers and answers in Polish', async () => {
+	document.documentElement.lang = 'pl';
+	vi.stubGlobal(
+		'fetch',
+		vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ keys: ['zelazo', 'crp', 'tsh'] }))
+			.mockResolvedValueOnce(
+				Response.json({
+					message: 'Latest confirmed result.',
+					results: [
+						{
+							date: '2026-03-01',
+							id: 1,
+							exam_id: 2,
+							number: 0.051,
+							prefix: '',
+							text: '0,0510',
+							unit: 'mg/l'
+						}
+					]
+				})
+			)
+	);
+	render(History);
+	await fireEvent.click(screen.getByText('Zapytaj o wynik'));
+	const select = await screen.findByLabelText('Wskaźnik');
+	expect(Array.from(select.querySelectorAll('optgroup'), (group) => group.label)).toEqual([
+		'Tarczyca',
+		'Witaminy i minerały',
+		'Stan zapalny'
+	]);
+	expect((select as HTMLSelectElement).value).toBe('tsh');
+	await fireEvent.click(screen.getByText('Jaki był ostatni wynik?'));
+	await screen.findByText('Najnowszy potwierdzony wynik.');
+	screen.getByText('0,051 mg/l');
+	screen.getByText('0,0510');
+	screen.getByRole('link', { name: 'Badanie z 1 mar 2026' });
 });

@@ -1,22 +1,28 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import Page from '../+page.svelte';
+import { stubDialogs } from '$lib/testDialogs';
+import { choose } from '../testing';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
+vi.mock('$app/state', () => ({
+	page: { url: new URL('http://localhost/journal'), data: {} }
+}));
 
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
 });
 
 const user = { id: 8, username: 'test', name: 'Test', isAdmin: false };
-const assistant = () => screen.queryByRole('link', { name: 'Asystent dziennika' });
+const assistant = () => screen.queryByRole('link', { name: 'Assistant' })?.getAttribute('href');
 
-it('keeps the assistant behind the signed-in check-in, loading and editor states', async () => {
+it('starts nothing for the assistant through check-in, loading and editing', async () => {
 	const entries = Promise.withResolvers<never[]>();
 	vi.mocked(api.get)
 		.mockResolvedValueOnce([
@@ -24,22 +30,16 @@ it('keeps the assistant behind the signed-in check-in, loading and editor states
 		])
 		.mockReturnValueOnce(entries.promise);
 	const { rerender } = render(Page, { data: { user: null } });
-	expect(assistant()).toBeNull();
+	expect(assistant()).toBeUndefined();
 	expect(api.get).not.toHaveBeenCalled();
 	await rerender({ data: { user } });
-	const skip = await screen.findByText('Pomiń wpis');
-	expect(assistant()).toBeNull();
-	await fireEvent.click(skip);
-	await screen.findByText('Loading journal…');
-	expect(assistant()).toBeNull();
+	await fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+	await screen.findByText('Loading the journal…');
 	entries.resolve([]);
-	await screen.findByText('No entries for this day.');
-	expect(assistant()?.getAttribute('href')).toBe('/journal/assistant');
-	expect(screen.getByRole('link', { name: 'Porównania' }).getAttribute('href')).toBe(
-		'/journal/comparisons'
-	);
-	await fireEvent.click(screen.getByText('Add entry'));
-	expect(assistant()).toBeNull();
+	await screen.findByText('No entries for this day');
+	expect(assistant()).toBe('/journal/assistant');
+	expect(screen.queryByText('Turn on the assistant')).toBeNull();
+	await choose('Add entry', 'How I feel');
 	expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
 		'/api/consents',
 		'/api/journal'
@@ -47,14 +47,12 @@ it('keeps the assistant behind the signed-in check-in, loading and editor states
 	expect(api.post).not.toHaveBeenCalled();
 });
 
-it('leaves journal access off and mounts only the link alongside the existing panels', async () => {
+it('leaves journal access off and mounts only the link', async () => {
 	vi.mocked(api.get).mockResolvedValue([]);
 	render(Page, { data: { user } });
-	await screen.findByText('Grant Doctorine journal access to add entries.');
-	expect(assistant()?.getAttribute('href')).toBe('/journal/assistant');
-	expect(screen.getByText('Consent settings')).toBeTruthy();
-	expect(screen.getByText('Travel and daily context')).toBeTruthy();
-	expect(screen.queryByText('Włącz asystenta na ten widok')).toBeNull();
+	await screen.findByText('The journal is off');
+	expect(assistant()).toBe('/journal/assistant');
+	expect(screen.queryByText('Turn on the assistant')).toBeNull();
 	expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual([
 		'/api/consents',
 		'/api/journal'

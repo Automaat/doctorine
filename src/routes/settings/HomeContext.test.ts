@@ -40,6 +40,16 @@ const history = {
 		}
 	]
 };
+const refreshPresence = 'Refresh, presence at home';
+/** The daily switch, once it is ready and shows the server's setting. */
+const daily = (checked: boolean) =>
+	waitFor(() => {
+		const control = screen.getByRole<HTMLInputElement>('switch', {
+			name: 'Refresh daily, presence at home'
+		});
+		expect([control.checked, control.disabled]).toEqual([checked, false]);
+		return control;
+	});
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
@@ -58,28 +68,28 @@ describe('Optional home context', () => {
 			]
 		});
 		render(HomeContext, props);
-		await screen.findByText('Presence · Source 2');
-		screen.getByText('Presence · Source 1');
-		expect(screen.getAllByText('Home 60 min · Away 0 min')).toHaveLength(2);
-		expect(screen.getAllByText('Home 0 min · Away 60 min')).toHaveLength(2);
-		expect(screen.getAllByText('Transitions 0')).toHaveLength(4);
-		screen.getByText('Refresh presence');
-		screen.getByText('Stop daily presence');
+		await screen.findByText('Presence at home, sensor 2');
+		screen.getByText('Presence at home, sensor 1');
+		expect(screen.getAllByText('Home 1 h, away 0 min')).toHaveLength(2);
+		expect(screen.getAllByText('Home 0 min, away 1 h')).toHaveLength(2);
+		expect(screen.getAllByText('0 departures and returns')).toHaveLength(4);
+		screen.getByRole('button', { name: refreshPresence });
+		expect(screen.getAllByRole<HTMLInputElement>('switch').map((s) => s.checked)).toEqual([true]);
 		screen.getByText(/Saved history/);
 	});
 	it('distinguishes gaps and unavailable sleep from observed time and guards each action', async () => {
 		vi.mocked(api.get).mockResolvedValue(history);
 		render(HomeContext, props);
 		await screen.findByText('Presence unknown');
-		screen.getByText('Home 3 min · Away 2 min');
-		screen.getByText('Transitions 1');
-		screen.getByText('5 min covered · 10 min gap');
+		screen.getByText('Home 3 min, away 2 min');
+		screen.getByText('1 departure or return');
+		screen.getByText('5 min covered, 10 min of gaps');
 		screen.getByText('Average 19.5 °C');
-		screen.getByText('Consent off');
-		expect(screen.queryByText('Refresh temperature')).toBeNull();
-		expect(screen.getAllByText(/Fallback · 22:00–07:00/)).toHaveLength(2);
+		screen.getByText(/^Consent off/);
+		expect(screen.queryByRole('button', { name: 'Refresh, temperature' })).toBeNull();
+		expect(screen.getAllByText(/Assumed night 22:00–07:00/)).toHaveLength(2);
 		expect(api.post).not.toHaveBeenCalled();
-		await fireEvent.click(screen.getByText('Refresh presence'));
+		await fireEvent.click(screen.getByRole('button', { name: refreshPresence }));
 		await waitFor(() =>
 			expect(api.post).toHaveBeenCalledWith('/api/home-assistant/context/sync', {
 				account_id: 7,
@@ -89,8 +99,8 @@ describe('Optional home context', () => {
 			})
 		);
 		vi.mocked(api.get).mockResolvedValue({ ...history, types: [{ ...presence, daily: true }] });
-		await fireEvent.click(screen.getByText('Enable daily presence'));
-		await screen.findByText('Stop daily presence');
+		await fireEvent.click(await daily(false));
+		await daily(true);
 		expect(api.post).toHaveBeenLastCalledWith('/api/home-assistant/context/schedule', {
 			account_id: 7,
 			purpose: 'presence',
@@ -103,14 +113,14 @@ describe('Optional home context', () => {
 			.mockResolvedValueOnce(history)
 			.mockRejectedValueOnce(new Error('unavailable'));
 		render(HomeContext, props);
-		await screen.findByText('Refresh presence');
+		await screen.findByRole('button', { name: refreshPresence });
 		await fireEvent.input(screen.getByLabelText('Local day'), { target: { value: '2026-01-01' } });
 		await fireEvent.click(screen.getByText('Load day'));
 		await screen.findByText(/Cannot confirm/);
 		expect(api.get).toHaveBeenLastCalledWith('/api/home-assistant/context', {
 			query: { day: '2026-01-01' }
 		});
-		expect(screen.queryByText('Refresh presence')).toBeNull();
+		expect(screen.queryByRole('button', { name: refreshPresence })).toBeNull();
 		expect(api.post).not.toHaveBeenCalled();
 	});
 });

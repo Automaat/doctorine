@@ -4,6 +4,7 @@ import type { Comparison } from '$lib/comparisons';
 import Result from './Result.svelte';
 
 vi.mock('$lib/api', () => ({ resolveApiUrl: () => '' }));
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 afterEach(cleanup);
 
 const coverage = {
@@ -38,16 +39,20 @@ const question: Comparison = {
 
 it('separates input dates, observed zero, exclusions and matching windows', () => {
 	render(Result, { props: { q: { ...question, source_coverage: coverage } } });
-	expect(screen.getByText(/Pomiar aktywności na komputerze · pełne dni 8\/15/)).toBeTruthy();
-	expect(screen.getByText(/z wartością zero 2 · Częściowe 3 · Brak danych 4/)).toBeTruthy();
-	expect(
-		screen.getByText(/Wykluczone z pełnych dni 5 · Zmiany przesunięcia UTC w źródle 1/)
-	).toBeTruthy();
-	expect(screen.getByText(/Pokrycie 2\/6/)).toBeTruthy();
-	expect(screen.getByText(/Eksploracyjne · Dni 2–7/)).toBeTruthy();
-	expect(screen.getByText(/trzy kolejne dni/)).toBeTruthy();
-	expect(screen.getByText(/bez własnej średniej snu/)).toBeTruthy();
-	expect(screen.queryByText(/^Różnica/)).toBeNull();
+	expect(screen.getByRole('heading', { name: 'Computer work' })).toBeTruthy();
+	expect(fact('Full days')).toBe('8/15');
+	expect(fact('of them zero')).toBe('2');
+	expect(fact('Partial')).toBe('3');
+	expect(fact('No data')).toBe('4');
+	expect(fact('Full days left out')).toBe('5');
+	expect(fact('Time zone changes')).toBe('1');
+	expect(fact('Periods with an outcome')).toBe('2 of 6');
+	expect(screen.getByText('exploratory')).toBeTruthy();
+	expect(fact('When the outcome counts')).toBe('Days 2–7, usually next day');
+	expect(screen.getByText(/three consecutive days/)).toBeTruthy();
+	expect(screen.getByText(/without your own sleep average/)).toBeTruthy();
+	expect(screen.queryByText(/on average/)).toBeNull();
+	expect(screen.queryByText('Standard error')).toBeNull();
 });
 
 it('keeps partial movie durations out of complete dates and hides coverage on withdrawal', async () => {
@@ -64,10 +69,39 @@ it('keeps partial movie durations out of complete dates and hides coverage on wi
 		}
 	};
 	const view = render(Result, { props: { q } });
-	expect(screen.getByText(/Czas oglądania · pełne dni 0\/7/)).toBeTruthy();
-	expect(screen.getByText(/Liczba odtworzeń/)).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'Viewing time' })).toBeTruthy();
+	expect(fact('Full days')).toBe('0/7');
+	expect(screen.getByText(/number of plays/)).toBeTruthy();
 	await view.rerender({ q: { ...q, readiness: 'locked' } });
-	expect(screen.queryByText(/pełne dni/)).toBeNull();
+	expect(screen.queryByText('Full days')).toBeNull();
 	await view.rerender({ q: { ...q, private: true } });
-	expect(screen.queryByText(/pełne dni/)).toBeNull();
+	expect(screen.queryByText('Full days')).toBeNull();
+});
+
+it('shows a measured zero difference with its error and the days that count', () => {
+	render(Result, {
+		props: {
+			q: {
+				...question,
+				readiness: 'ready',
+				exploratory: false,
+				lag: 'next',
+				difference: 0,
+				uncertainty: 0.25,
+				pairs: [
+					{
+						exposed: '2026-01-01',
+						exposure_dates: ['2026-01-02'],
+						reference: '2026-01-05',
+						reference_dates: ['2026-01-05']
+					}
+				]
+			}
+		}
+	});
+	expect(screen.getByText('No difference on average')).toBeTruthy();
+	expect(fact('Standard error')).toBe('0.25 pts');
+	const [day] = screen.getAllByRole('listitem');
+	expect(day.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Jan → 2 Jan and 5 Jan');
+	expect(screen.queryByText('not enough data')).toBeNull();
 });

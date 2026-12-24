@@ -11,10 +11,7 @@ export function digestPeriods(end: string, today: string, weeks: number) {
 	};
 }
 
-const groups = [
-	['ready', 'Gotowe'],
-	['insufficient', 'za mało danych']
-] as const;
+const groups = ['ready', 'insufficient'] as const;
 
 function comparable(a: Comparison, b: Comparison) {
 	return (
@@ -53,8 +50,8 @@ export async function readDigest(
 	const report = await publicComparisonPeriods(account, from, to, signal);
 	const current = summarize(report, periods.current);
 	const previous = summarize(report.previous, periods.previous);
-	const rows = groups.map(([state, title]) => ({
-		title,
+	const rows = groups.map((state) => ({
+		state,
 		items: current.questions
 			.filter((q) => q.readiness === state)
 			.map((q) => ({

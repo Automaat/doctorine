@@ -1,6 +1,19 @@
 <script lang="ts">
-	import { Button, FormError, Section } from '@smykla-skalski/sui';
+	import {
+		ActionMenu,
+		Button,
+		ConfirmDialog,
+		Disclosure,
+		ErrorState,
+		FactList,
+		Section,
+		SegmentedControl,
+		type ActionMenuItem
+	} from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
+	import { formatDate, formatNumber, formatRange } from '$lib/format';
+	import { tr } from '$lib/i18n';
+	import FormModal from '$lib/ui/FormModal.svelte';
 	import { before, duration, week, type MusicRow, type MusicTotal } from './music';
 	import type { Consent } from './journal';
 
@@ -27,10 +40,11 @@
 			generation++;
 		};
 	});
-	let seconds = $state<number>();
+	let asking = $state(false);
+	let length = $state<number>();
 	let plays = $state<number>();
 	let skips = $state<number>();
-	let coverage = $state<MusicTotal['coverage']>('partial');
+	let coverage = $state<string | null>('partial');
 	const selected = $derived(rows?.find((row) => row.day === day));
 	const row = $derived(selected && 'values' in selected ? selected : undefined);
 	const recent = $derived(week(rows ?? [], before(day, 6), day));
@@ -40,6 +54,27 @@
 			? recent.seconds - prior.seconds
 			: undefined
 	);
+
+	const count = (value?: number) => (value === undefined ? null : formatNumber(value));
+	const figures = (period: typeof recent) =>
+		period.seconds === undefined
+			? tr('brak danych', 'no data')
+			: `${duration(period.seconds)} · ${tr('dni ze słuchaniem', 'listening days')} ${period.active}/${period.measured}${
+					period.partial
+						? ` · ${tr('zapisane częściowo', 'partly recorded')} ${period.partial}`
+						: ''
+				}`;
+	const items = $derived<ActionMenuItem[]>([
+		...(granted
+			? [{ label: tr('Popraw', 'Correct'), icon: 'editor' as const, onselect: edit }]
+			: []),
+		{
+			label: tr('Wycofaj', 'Withdraw'),
+			icon: 'trash',
+			tone: 'stop',
+			onselect: () => (asking = true)
+		}
+	]);
 
 	async function load() {
 		const request = ++generation;
@@ -55,15 +90,25 @@
 			if (generation === request) rows = totals;
 		} catch {
 			if (generation !== request) return;
-			error = 'Listening totals unavailable. Try again.';
+			error = tr('Nie udało się wczytać czasu słuchania', 'Listening totals could not load');
 		} finally {
 			if (generation === request) busy = false;
 		}
 	}
 
+	const inMinutes = (total?: number) =>
+		total === undefined ? undefined : Math.round(total / 0.6) / 100;
+
+	/** Keeps the exact seconds unless the reader typed another number of minutes. */
+	function seconds() {
+		const saved = row?.values.listening_seconds;
+		if (length == null) return undefined;
+		return length === inMinutes(saved) ? saved : Math.round(length * 60);
+	}
+
 	function edit() {
 		if (!row) return;
-		seconds = row.values.listening_seconds;
+		length = inMinutes(row.values.listening_seconds);
 		plays = row.values.plays;
 		skips = row.values.skips;
 		coverage = row.coverage;
@@ -72,8 +117,6 @@
 
 	async function change(withdraw: boolean) {
 		if (!row || busy || (!withdraw && !granted)) return;
-		if (withdraw && !window.confirm('Withdraw this day permanently? No client can replace it.'))
-			return;
 		const request = ++generation;
 		const identity = { family: 'music', day, revision: row.revision + 1 };
 		const aggregate = withdraw
@@ -81,9 +124,9 @@
 			: {
 					...identity,
 					offset_minutes: row.offset_minutes,
-					coverage,
+					coverage: coverage as MusicTotal['coverage'],
 					values: {
-						listening_seconds: seconds ?? undefined,
+						listening_seconds: seconds(),
 						plays: plays ?? undefined,
 						skips: skips ?? undefined
 					}
@@ -99,109 +142,134 @@
 			if (generation !== request) return;
 			rows = undefined;
 			editing = false;
-			error = 'Change unconfirmed. Refresh and check the day before trying again.';
+			error = tr(
+				'Nie wiadomo, czy zmiana się zapisała. Wczytaj dane i sprawdź ten dzień',
+				'The change is not confirmed. Load the day again and check it'
+			);
 		} finally {
 			if (generation === request) busy = false;
 		}
 	}
 </script>
 
-<Section title="Apple Music">
-	<div class="space-y-3">
-		<p class="text-sm text-secondary">
-			Only daily totals from a paired client. Partial days cover observed playback only. Missing
-			time stays unknown. Journal comparisons use complete days with known listening time.
-		</p>
-		{#if !granted}<p>Music access is off. You can still review or withdraw saved totals.</p>{/if}
-		<Button disabled={busy} onclick={load}
-			>{rows || error ? 'Refresh listening totals' : 'Show listening totals'}</Button
+{#snippet options()}
+	<ActionMenu
+		icon="more"
+		align="end"
+		label={tr('Opcje czasu słuchania', 'Listening options')}
+		disabled={busy}
+		{items}
+	/>
+{/snippet}
+
+<Section
+	title="Apple Music"
+	description={granted
+		? undefined
+		: tr('Zgoda jest wyłączona, historia zostaje', 'The consent is off, saved history stays')}
+	actions={row ? options : undefined}
+>
+	{#if error}
+		<ErrorState
+			title={error}
+			description={tr('Spróbuj wczytać dane jeszcze raz', 'Try loading the data again')}
+			onretry={load}
+			{busy}
+		/>
+	{:else if !rows}
+		<Button loading={busy} onclick={load}
+			>{tr('Pokaż czas słuchania', 'Show listening time')}</Button
 		>
-		{#if error}<FormError message={error} />{/if}
-		{#if rows}
-			<h3 class="font-semibold">{day}</h3>
-			{#if row}
-				<p>
-					{duration(row.values.listening_seconds)} · {row.coverage} · Plays: {row.values.plays ??
-						'Unknown'} · Skips: {row.values.skips ?? 'Unknown'}
-				</p>
-				{#if editing && granted}
-					<form
-						class="space-y-3"
-						onsubmit={(e) => {
-							e.preventDefault();
-							void change(false);
-						}}
-					>
-						<p class="text-sm">
-							Leave unknown values blank. After a correction only you can edit this day in
-							Doctorine.
-						</p>
-						<div class="grid gap-3 md:grid-cols-4">
-							<label class="field-label"
-								>Listening seconds<input
-									class="native-field"
-									type="number"
-									min="0"
-									max="90000"
-									bind:value={seconds}
-								/></label
-							>
-							<label class="field-label"
-								>Plays<input
-									class="native-field"
-									type="number"
-									min="0"
-									max="10000"
-									bind:value={plays}
-								/></label
-							>
-							<label class="field-label"
-								>Skips<input
-									class="native-field"
-									type="number"
-									min="0"
-									max="10000"
-									bind:value={skips}
-								/></label
-							>
-							<label class="field-label"
-								>Coverage<select class="native-field" bind:value={coverage}
-									><option value="partial">Partial</option><option value="complete">Complete</option
-									></select
-								></label
-							>
-						</div>
-						<Button
-							type="submit"
-							disabled={busy || (seconds == null && plays == null && skips == null)}
-							>Save correction</Button
-						>
-						<Button type="button" disabled={busy} onclick={() => (editing = false)}>Cancel</Button>
-					</form>
-				{:else}
-					{#if granted}<Button disabled={busy} onclick={edit}>Correct listening totals</Button>{/if}
-					<Button disabled={busy} onclick={() => change(true)}>Withdraw listening totals</Button>
-				{/if}
-			{:else}
-				<p>{selected ? 'Listening totals withdrawn.' : 'No listening totals for this day.'}</p>
-			{/if}
-			<div class="grid gap-3 md:grid-cols-2">
-				{#each [recent, prior] as period}
-					<div class="rounded-md border border-line bg-surface p-3">
-						<p class="text-sm text-secondary">{period.from} – {period.to}</p>
-						<p>
-							{duration(period.seconds)} · Listening days: {period.active} / {period.measured} timed ·
-							Partial days: {period.partial}
-						</p>
-					</div>
-				{/each}
-			</div>
-			<p class="text-sm">
-				Change in recorded time: {delta === undefined
-					? 'Unknown'
-					: (delta > 0 ? '+' : delta < 0 ? '−' : '') + duration(Math.abs(delta))}. Coverage can
-				differ between weeks.
+	{:else if row}
+		<FactList
+			missingLabel={tr('brak danych', 'no data')}
+			facts={[
+				{ label: tr('Słuchanie', 'Listening'), value: duration(row.values.listening_seconds) },
+				{ label: tr('Odtworzenia', 'Plays'), value: count(row.values.plays) },
+				{ label: tr('Pominięcia', 'Skips'), value: count(row.values.skips) }
+			]}
+		/>
+		{#if row.coverage === 'partial'}
+			<p class="mt-3 text-sm text-secondary">
+				{tr('Zapisano tylko część dnia', 'Only part of the day was recorded')}
 			</p>
 		{/if}
-	</div>
+	{:else}
+		<p class="text-secondary">
+			{selected
+				? tr('Dane z tego dnia są wycofane', 'Totals for this day are withdrawn')
+				: tr('Brak danych z tego dnia', 'No listening totals for this day')}
+		</p>
+	{/if}
+	{#if rows}
+		<div class="mt-3">
+			<Disclosure
+				summary={tr('Tydzień do tygodnia', 'Week by week')}
+				hint={delta === undefined
+					? undefined
+					: `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${duration(Math.abs(delta))}`}
+			>
+				<div class="grid max-w-prose gap-4">
+					<FactList
+						layout="rows"
+						facts={[recent, prior].map((period) => ({
+							label: formatRange(period.from, period.to),
+							value: figures(period)
+						}))}
+					/>
+					<p class="text-sm text-secondary">
+						{tr(
+							'Sumy dzienne pochodzą z połączonego urządzenia. Brakujący czas zostaje nieznany, a oba tygodnie mogą mieć inną liczbę pełnych dni.',
+							'Daily totals come from a paired device. Missing time stays unknown, and the two weeks can hold a different number of full days.'
+						)}
+					</p>
+				</div>
+			</Disclosure>
+		</div>
+	{/if}
 </Section>
+
+<FormModal
+	bind:open={editing}
+	title={tr('Popraw czas słuchania', 'Correct listening time')}
+	description={`${formatDate(day)}. ${tr('Po poprawce ten dzień zmienisz już tylko w Doctorine', 'After a correction, only you can change this day, in Doctorine')}`}
+	submitLabel={tr('Zapisz poprawkę', 'Save correction')}
+	save={async () => {
+		if (length == null && plays == null && skips == null)
+			throw new Error(tr('Podaj choć jedną wartość', 'Enter at least one value'));
+		await change(false);
+	}}
+>
+	<label class="field-label"
+		><span>{tr('Słuchanie w minutach', 'Listening in minutes')}</span>
+		<input class="native-field" type="number" min="0" max="1500" step="any" bind:value={length} />
+	</label>
+	<label class="field-label"
+		><span>{tr('Odtworzenia', 'Plays')}</span>
+		<input class="native-field" type="number" min="0" max="10000" bind:value={plays} />
+	</label>
+	<label class="field-label"
+		><span>{tr('Pominięcia', 'Skips')}</span>
+		<input class="native-field" type="number" min="0" max="10000" bind:value={skips} />
+	</label>
+	<SegmentedControl
+		label={tr('Zapis dnia', 'Day recorded')}
+		bind:value={coverage}
+		options={[
+			{ value: 'partial', label: tr('Częściowy', 'Partly') },
+			{ value: 'complete', label: tr('Pełny', 'Fully') }
+		]}
+	/>
+	<p class="text-sm text-secondary">
+		{tr('Puste pole oznacza brak danych', 'An empty field means no data')}
+	</p>
+</FormModal>
+
+<ConfirmDialog
+	bind:open={asking}
+	title={tr('Wycofać dane z tego dnia?', 'Withdraw the totals for this day?')}
+	consequence={`${formatDate(day)}. ${tr('Tego nie da się cofnąć, a urządzenie nie prześle ich ponownie', 'This cannot be undone and no device can send them again')}`}
+	confirmLabel={tr('Wycofaj dane', 'Withdraw totals')}
+	tone="stop"
+	onconfirm={() => change(true)}
+/>

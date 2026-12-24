@@ -37,6 +37,7 @@
 	const late = $derived([
 		...new Set(
 			(health ?? [])
+				.filter(({ state }) => state !== 'unsupported')
 				.filter((sync) => sync.state !== 'ok' || delayed(sync))
 				.map(({ metric }) => metricName(metric))
 		)
