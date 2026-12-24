@@ -1,4 +1,6 @@
+import { browser } from '$app/environment';
 import { resolveApiUrl } from '$lib/api';
+import { serverText } from '$lib/serverText';
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -54,7 +56,8 @@ async function request<T>(
 	const res = await doFetch(buildUrl(path, opts.query), init);
 	if (!res.ok) {
 		const errBody = await res.json().catch(() => null);
-		throw new ApiError(res.status, extractDetail(errBody, res.statusText));
+		const detail = extractDetail(errBody, res.statusText);
+		throw new ApiError(res.status, browser ? serverText(detail) : detail);
 	}
 	if (res.status === 204) return undefined as T;
 	const text = await res.text();

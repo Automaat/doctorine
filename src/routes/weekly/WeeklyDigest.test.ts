@@ -1,10 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { Comparison, ComparisonRequest } from '$lib/comparisons';
+import { stubDialogs } from '$lib/testDialogs';
 import WeeklyDigest from './WeeklyDigest.svelte';
 import { digestPeriods } from './digest';
 
 vi.mock('$lib/api', () => ({ resolveApiUrl: () => '' }));
+
+beforeAll(stubDialogs);
 
 afterEach(() => {
 	cleanup();
@@ -130,8 +133,8 @@ it('opens all public families on demand in readiness and catalog order, independ
 		)
 	);
 	expect(requests).toEqual([]);
-	await click('Pokaż podsumowanie');
-	await screen.findByText(/Gotowe · 2/);
+	await click('Show summary');
+	await screen.findByText(/Ready comparisons · 2/);
 	expect(requests).toEqual([
 		{
 			account_id: 11,
@@ -145,29 +148,31 @@ it('opens all public families on demand in readiness and catalog order, independ
 	expect(summaries).toMatchObject([
 		expect.stringContaining('Zmiana czasu'),
 		expect.stringContaining('Drugi kontrast'),
-		expect.stringContaining('Trening')
+		expect.stringContaining('Too little data'),
+		expect.stringContaining('Trening'),
+		expect.stringContaining('Where these numbers come from')
 	]);
 	expect(container.innerHTML).not.toMatch(
 		/Hidden|secret|question=hidden|question=other|Dodatkowe źródło|Brak zgody/
 	);
-	expect(screen.getByText('Sprawdź zgody w dzienniku')).toBeTruthy();
+	expect(screen.getByText('Review consents')).toBeTruthy();
 	expect(container.querySelector('a[href="/journal/comparisons?question=adapter"]')).toBeTruthy();
 	expect(
-		screen.getByText(/Dni rutynowe 18 · Spontaniczne 3 · Nieznane pochodzenie 2/)
+		screen.getByText(/^days with a routine rating 18 · spontaneous 3 · unknown 2/)
 	).toBeTruthy();
 	expect(
 		screen.getByText(
-			/Różnica 0 ms · Błąd standardowy 0,25 ms · Pokrycie 42\/90 · Niezależne pary 5/
+			/^difference 0 ms ± 0.25 · days with an outcome 42 of 90 · independent pairs 5/
 		)
 	).toBeTruthy();
-	expect(screen.getByText(/Poprzednio · Różnica -2 ms .*Pokrycie 31\/90/)).toBeTruthy();
-	expect(screen.getByText(/Wybrany okres · Zmiany przesunięcia UTC — 2026-03-29/)).toBeTruthy();
 	expect(
-		screen.getByText(/Poprzednio · Zmiany przesunięcia UTC — 2025-11-02 .*zakłóceniami 2/)
+		screen.getByText(/Before · difference −2 ms .*days with an outcome 31 of 90/)
 	).toBeTruthy();
-	expect(screen.getByText(/Zmiana vs stałe przesunięcie → HRV · Następny dzień/)).toBeTruthy();
+	expect(screen.getByText(/^clock changes: 29 Mar 2026/)).toBeTruthy();
+	expect(screen.getByText(/^Before · clock changes: 2 Nov 2025 .*disturbance 2/)).toBeTruthy();
+	expect(screen.getByText(/Zmiana vs stałe przesunięcie → HRV · Next day/)).toBeTruthy();
 	expect(screen.getByText(/Brak obserwacji w obu grupach/)).toBeTruthy();
-	await click('Wyłącz podsumowanie');
+	await click('Hide summary');
 	expect(container.textContent).not.toContain('Drugi kontrast');
 	expect(requests).toHaveLength(1);
 });
@@ -177,20 +182,20 @@ it('keeps the existing tab pause per account and clears old results before switc
 	const { rerender, requests } = fixture((request) =>
 		response(request, [request.account_id === 11 ? ready : sparse])
 	);
-	await click('Pokaż podsumowanie');
-	await screen.findByText(/Gotowe · 1/);
-	await click('Wznów plan');
+	await click('Show summary');
+	await screen.findByText(/Ready comparisons · 1/);
+	await click('Resume');
 	expect(sessionStorage.getItem('doctorine-plan-paused-11')).toBeNull();
-	await click('Wstrzymaj plan');
+	await click('Pause');
 	expect(sessionStorage.getItem('doctorine-plan-paused-11')).toBe('1');
-	expect(screen.queryByText('Otwórz dziennik')).toBeNull();
+	expect(screen.queryByText('Open journal')).toBeNull();
 	await rerender({ ...props, account: 12 });
-	expect(screen.queryByText(/Gotowe/)).toBeNull();
+	expect(screen.queryByText(/Ready comparisons/)).toBeNull();
 	expect(requests).toHaveLength(1);
-	await click('Pokaż podsumowanie');
-	await screen.findByText(/za mało danych · 1/);
-	expect(screen.getByText('Otwórz dziennik')).toBeTruthy();
-	expect(screen.queryByText(/Różnica 0 ms/)).toBeNull();
+	await click('Show summary');
+	await screen.findByText('Too little data');
+	expect(screen.getByText('Open journal')).toBeTruthy();
+	expect(screen.queryByText(/difference 0 ms/)).toBeNull();
 	expect(requests.map((r) => r.account_id)).toEqual([11, 12]);
 });
 
@@ -198,18 +203,18 @@ it('retries a sparse week once without backfilling gaps or duplicating results',
 	const { requests, container } = fixture((r, n) =>
 		n === 1 ? new Response(null, { status: 503 }) : response(r, [sparse])
 	);
-	await fireEvent.change(screen.getByLabelText('Pełne tygodnie'), { target: { value: '1' } });
-	await click('Pokaż podsumowanie');
+	await fireEvent.change(screen.getByLabelText('Period'), { target: { value: '1' } });
+	await click('Show summary');
 	await screen.findByRole('alert');
-	await click('Spróbuj ponownie');
-	await screen.findByText(/za mało danych · 1/);
+	await click('Try again');
+	await screen.findByText('Too little data');
 	expect(requests.map(({ from, to }) => [from, to])).toEqual([
 		['2026-03-23', '2026-03-29'],
 		['2026-03-23', '2026-03-29']
 	]);
-	expect(container.querySelectorAll('summary')).toHaveLength(1);
-	expect(screen.getByText(/^Dni rutynowe 0/)).toBeTruthy();
-	await fireEvent.change(screen.getByLabelText('Pełne tygodnie'), { target: { value: '4' } });
+	expect(screen.getAllByText('Trening', { selector: 'summary *' })).toHaveLength(1);
+	expect(screen.getByText(/^days with a routine rating 0/)).toBeTruthy();
+	await fireEvent.change(screen.getByLabelText('Period'), { target: { value: '4' } });
 	expect(container.querySelectorAll('summary')).toHaveLength(0);
 	expect(requests).toHaveLength(2);
 });
@@ -225,18 +230,18 @@ it('rejects a partial response without falling back to separate reads', async ()
 			context_days: []
 		})
 	);
-	await click('Pokaż podsumowanie');
+	await click('Show summary');
 	await screen.findByRole('alert');
 	expect(requests).toHaveLength(1);
-	expect(screen.queryByText(/Różnica 0 ms/)).toBeNull();
+	expect(screen.queryByText(/difference 0 ms/)).toBeNull();
 });
 
 it('does not show previously available evidence after withdrawal', async () => {
 	const { container } = fixture((r) => response(r, [], 19, [ready]));
-	await click('Pokaż podsumowanie');
-	await screen.findByText(/Wymaga zgody/);
+	await click('Show summary');
+	await screen.findByText(/need your consent/);
 	expect(container.textContent).not.toMatch(
-		/Poprzednio|Dni rutynowe|Różnica 0 ms|Zmiana czasu|Brak zgody/
+		/Before|routine rating|difference 0 ms|Zmiana czasu|Brak zgody/
 	);
 });
 
@@ -245,17 +250,17 @@ it('cancels a pending read and ignores a late response even if the request compl
 	const { requests, signals } = fixture((r, n) =>
 		n === 1 ? pending.promise : response(r, [sparse])
 	);
-	await click('Pokaż podsumowanie');
+	await click('Show summary');
 	await waitFor(() => expect(requests).toHaveLength(1));
-	await click('Wyłącz podsumowanie');
+	await click('Hide summary');
 	expect(signals[0].aborted).toBe(true);
-	await click('Pokaż podsumowanie');
-	await screen.findByText(/za mało danych · 1/);
+	await click('Show summary');
+	await screen.findByText('Too little data');
 	pending.resolve(response(requests[0], [ready]));
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	expect(screen.queryByText(/Gotowe/)).toBeNull();
+	expect(screen.queryByText(/Ready comparisons/)).toBeNull();
 	await fireEvent(window, new Event('pagehide'));
-	expect(screen.queryByText(/za mało danych/)).toBeNull();
+	expect(screen.queryByText('Too little data')).toBeNull();
 	expect(requests).toHaveLength(2);
 });
 
@@ -264,4 +269,24 @@ it('keeps matching weekdays across a clock change and a skipped week', () => {
 		current: { from: '2026-10-19', to: '2026-10-25' },
 		previous: { from: '2026-10-12', to: '2026-10-18' }
 	});
+});
+
+it('reads in Polish by default and prints server texts in the reader’s language', async () => {
+	document.documentElement.lang = 'pl';
+	const question = {
+		...ready,
+		title: 'Zmiana czasu i HRV',
+		next: 'Kontynuuj w porównywalnych porach'
+	};
+	fixture((r) => response(r, [question], 4));
+	await click('Pokaż podsumowanie');
+	await screen.findByText('Gotowe porównania · 1');
+	expect(screen.getByText('Zmiana czasu i HRV', { selector: 'summary *' })).toBeTruthy();
+	expect(screen.getByText('Kontynuuj w porównywalnych porach')).toBeTruthy();
+	cleanup();
+	document.documentElement.lang = 'en';
+	fixture((r) => response(r, [question], 4));
+	await click('Show summary');
+	await screen.findByText('Clock changes and HRV', { selector: 'summary *' });
+	expect(screen.getByText('Keep going at comparable times')).toBeTruthy();
 });

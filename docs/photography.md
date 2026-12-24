@@ -8,9 +8,9 @@ new port or server credential. Lightroom cloud, mobile and web are unsupported.
 
 ## Pair on a trusted Mac
 
-1. Enable **Device · Lightroom totals** under **Journal → Consent settings**.
-   In **Settings → Device sync**, approve a fresh client with **Lightroom
-   totals** alone. Use a separate client from the work collector.
+1. Turn on **Lightroom** under **Settings → Consents**. In
+   **Settings → Connections → Phone and computer**, connect a fresh client
+   with **Lightroom** alone. Use a separate client from the work collector.
 2. Build the client with `swift build --package-path macos --product DoctorinePhotography`.
    In a private interactive terminal, run
    `macos/.build/debug/DoctorinePhotography pair`. Enter the trusted bare
@@ -101,7 +101,7 @@ review the saved day in Doctorine and use owner correction.
 - **409 conflict.** The client pauses without advancing the cursor. Run
   `macos/.build/debug/DoctorinePhotography reconcile` to see the pending
   batch. Sign in at the displayed origin, review the latest photography
-  revision for that day and refresh **Settings → Device sync**. Check
+  revision for that day and refresh **Settings → Connections → Phone and computer**. Check
   that the original client and photography consent are still active.
   Enter the confirmed account, client, consent revision and server cursor.
   Type `RECONCILE` only after verifying all four. This local command does

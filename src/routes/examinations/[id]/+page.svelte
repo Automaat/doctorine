@@ -1,165 +1,145 @@
 <script lang="ts">
-	import { BackLink, Button, FormError, Link, PageHeader } from '@smykla-skalski/sui';
+	import {
+		BackLink,
+		Button,
+		ConfirmDialog,
+		Disclosure,
+		FactList,
+		Link,
+		Pill,
+		Section,
+		toast
+	} from '@smykla-skalski/sui';
 	import { goto } from '$app/navigation';
+	import { api } from '$lib/apiClient';
 	import { formatDate } from '$lib/format';
-	import type { ExaminationResult } from '$lib/types';
-	import { Trash2 } from 'lucide-svelte';
+	import { tr } from '$lib/i18n';
+	import { groupName } from '$lib/markers';
+	import Page from '$lib/ui/Page.svelte';
+	import {
+		categoryName,
+		examName,
+		flaggedText,
+		ownTitle,
+		readingOrder,
+		resultCount,
+		sources,
+		statusName
+	} from '../exam';
 	import type { PageData } from './$types';
+	import ResultRow from './ResultRow.svelte';
 
 	let { data }: { data: PageData } = $props();
-	let deleting = $state(false);
-	let error = $state('');
-	const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 });
+	let asking = $state(false);
 
-	async function removeExamination() {
-		if (!window.confirm(`Remove examination "${data.examination.title}"?`)) return;
-		error = '';
-		deleting = true;
-		const response = await fetch(`/api/examinations/${data.examination.id}`, { method: 'DELETE' });
-		deleting = false;
-		if (!response.ok) {
-			const body = (await response.json().catch(() => null)) as { detail?: string } | null;
-			error = body?.detail ?? 'Delete failed';
-			return;
-		}
+	const exam = $derived(data.examination);
+	const order = $derived(readingOrder(exam));
+	const read = $derived(sources(exam));
+	const facts = $derived(
+		[
+			{ label: tr('Nazwa', 'Title'), value: ownTitle(exam) ? null : exam.title },
+			{ label: tr('Placówka', 'Facility'), value: exam.facility },
+			{ label: tr('Rodzaj badania', 'Category'), value: categoryName(exam.category) },
+			{
+				label: tr('Ocena całego badania', 'Overall result'),
+				value: statusName(exam.result_status)
+			},
+			{ label: tr('Podsumowanie', 'Summary'), value: exam.summary }
+		].filter(({ value }) => value)
+	);
+
+	async function remove() {
+		await api.del(`/api/examinations/${exam.id}`);
+		toast({ title: tr('Badanie usunięte', 'Exam deleted') });
 		await goto('/examinations');
-	}
-
-	function resultValue(result: ExaminationResult): string {
-		if (result.value_text) return result.value_text;
-		if (result.value_numeric === null) return '-';
-		return `${result.value_prefix ?? ''}${numberFormat.format(result.value_numeric)}`;
-	}
-
-	function resultFlag(result: ExaminationResult): string | null {
-		if (result.source_page) return result.flag;
-		if (result.flag) return result.flag;
-		if (result.value_numeric === null) return null;
-		if (result.reference_min !== null && result.value_numeric < result.reference_min) return 'L';
-		if (result.reference_max !== null && result.value_numeric > result.reference_max) return 'H';
-		if (
-			(result.value_prefix === '<' || result.value_prefix === '<=') &&
-			result.reference_min !== null &&
-			result.value_numeric <= result.reference_min
-		) {
-			return 'L';
-		}
-		if (
-			(result.value_prefix === '>' || result.value_prefix === '>=') &&
-			result.reference_max !== null &&
-			result.value_numeric >= result.reference_max
-		) {
-			return 'H';
-		}
-		return null;
-	}
-
-	function resultRange(result: ExaminationResult): string {
-		if (result.source_reference) return result.source_reference;
-		if (result.reference_min === null && result.reference_max === null) return '-';
-		if (result.reference_min === null)
-			return `<= ${numberFormat.format(result.reference_max ?? 0)}`;
-		if (result.reference_max === null) return `>= ${numberFormat.format(result.reference_min)}`;
-		return `${numberFormat.format(result.reference_min)}-${numberFormat.format(result.reference_max)}`;
-	}
-
-	function isBeyondNorm(result: ExaminationResult): boolean {
-		return resultFlag(result) !== null;
 	}
 </script>
 
-<section class="space-y-6">
-	<PageHeader title={data.examination.title} description={data.examination.summary ?? undefined}
-		>{#snippet kicker()}<BackLink
-				href="/examinations"
-				label="Back"
-			/>{/snippet}{#snippet actions()}<Button
-				type="button"
-				disabled={deleting}
-				onclick={removeExamination}
-				tone="stop-quiet"
-			>
-				{#snippet icon()}<Trash2 size={18} />{/snippet}
-				<span>{deleting ? 'Removing...' : 'Remove'}</span>
-			</Button>{/snippet}</PageHeader
-	>
-
-	{#if error}
-		<FormError message={error} />
-	{/if}
-
-	<div class="grid gap-4 rounded-md border border-line bg-surface p-4 md:grid-cols-4">
-		<div>
-			<div class="text-xs font-semibold uppercase text-secondary">Date</div>
-			<div>{formatDate(data.examination.exam_date)}</div>
-		</div>
-		<div>
-			<div class="text-xs font-semibold uppercase text-secondary">Status</div>
-			<div>{data.examination.result_status}</div>
-		</div>
-		<div>
-			<div class="text-xs font-semibold uppercase text-secondary">Category</div>
-			<div>{data.examination.category}</div>
-		</div>
-		<div>
-			<div class="text-xs font-semibold uppercase text-secondary">Facility</div>
-			<div>{data.examination.facility ?? '-'}</div>
-		</div>
-		{#if data.examination.notes}
-			<div class="md:col-span-4">
-				<div class="text-xs font-semibold uppercase text-secondary">Notes</div>
-				<div class="whitespace-pre-wrap">{data.examination.notes}</div>
-			</div>
-		{/if}
-	</div>
-
-	<div class="overflow-x-auto rounded-md border border-line bg-surface">
-		<div
-			class="grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] bg-canvas text-sm font-semibold"
+<Page
+	title={examName(exam)}
+	description={[
+		ownTitle(exam) ? formatDate(exam.exam_date) : null,
+		exam.results.length ? resultCount(exam.results.length) : null
+	]
+		.filter(Boolean)
+		.join(' · ') || undefined}
+>
+	{#snippet kicker()}<BackLink
+			href="/examinations"
+			label={tr('Wszystkie badania', 'All exams')}
+		/>{/snippet}
+	{#snippet status()}{#if order.outside.length}<Pill tone="danger"
+				>{flaggedText(order.outside.length)}</Pill
+			>{/if}{/snippet}
+	{#snippet actions()}
+		<Button type="button" tone="stop-quiet" onclick={() => (asking = true)}
+			>{tr('Usuń badanie', 'Delete exam')}</Button
 		>
-			<div class="px-3 py-2">Result</div>
-			<div class="px-3 py-2">Value</div>
-			<div class="px-3 py-2">Unit</div>
-			<div class="px-3 py-2">Range</div>
-			<div class="px-3 py-2">Flag</div>
-		</div>
-		{#if data.examination.results.length === 0}
-			<div class="px-3 py-2 text-sm text-secondary">No structured results.</div>
-		{:else}
-			{#each data.examination.results as result}
-				<div
-					class={[
-						'grid min-w-[40rem] grid-cols-[minmax(12rem,1fr)_7rem_7rem_9rem_4rem] border-t border-line text-sm',
-						isBeyondNorm(result) ? 'result-row-abnormal' : ''
-					]}
-				>
-					<div class="px-3 py-2">
-						{result.name}
-						{#if result.source_page}
-							<div class="text-xs text-secondary">
-								{#if result.source_document_id}
-									<Link href={`/api/documents/${result.source_document_id}/download`}
-										>Original PDF</Link
-									>
-								{:else}
-									Removed PDF {result.source_sha256?.slice(0, 10)}
-								{/if}
-								· page {result.source_page}
-							</div>
-						{/if}
-					</div>
-					<div class="px-3 py-2 font-semibold">{resultValue(result)}</div>
-					<div class="px-3 py-2">{result.unit ?? '-'}</div>
-					<div class="px-3 py-2">{resultRange(result)}</div>
-					<div class="px-3 py-2">
-						{#if resultFlag(result)}
-							<span class="result-flag-abnormal">{resultFlag(result)}</span>
-						{:else}
-							-
-						{/if}
-					</div>
+	{/snippet}
+
+	{#if !exam.results.length}
+		<p class="text-secondary">
+			{tr('To badanie nie ma zapisanych wartości', 'This exam has no saved values')}
+		</p>
+	{/if}
+	{#if order.outside.length}
+		<Section title={tr('Poza normą', 'Out of range')} count={order.outside.length}>
+			<ul class="marker-list" role="list">
+				{#each order.outside as item (item.result.id)}<ResultRow {...item} />{/each}
+			</ul>
+		</Section>
+	{/if}
+	{#each order.groups as { group, items } (group)}
+		<Section title={groupName(group)} count={items.length}>
+			<ul class="marker-list" role="list">
+				{#each items as item (item.result.id)}<ResultRow {...item} />{/each}
+			</ul>
+		</Section>
+	{/each}
+
+	{#if facts.length || exam.notes || read.length}
+		<Section title={tr('O tym badaniu', 'About this exam')}>
+			{#if facts.length}<FactList layout="rows" {facts} />{/if}
+			{#if exam.notes}
+				<p class="mt-4 max-w-prose whitespace-pre-wrap">{exam.notes}</p>
+			{/if}
+			{#if read.length}
+				<div class="mt-4">
+					<Disclosure
+						summary={tr('Skąd są te wartości', 'Where these values come from')}
+						hint="PDF"
+					>
+						<ul role="list" class="grid gap-3 text-sm">
+							{#each read as source (`${source.documentId ?? source.digest}:${source.page}`)}
+								<li>
+									{#if source.documentId}
+										<Link href={`/api/documents/${source.documentId}/download`}
+											>{tr('Oryginalny PDF', 'Original PDF')}</Link
+										>
+									{:else}
+										{tr('Usunięty PDF', 'Removed PDF')} {source.digest}
+									{/if}
+									· {tr('strona', 'page')}
+									{source.page}
+									<p class="text-secondary">{source.names.join(', ')}</p>
+								</li>
+							{/each}
+						</ul>
+					</Disclosure>
 				</div>
-			{/each}
-		{/if}
-	</div>
-</section>
+			{/if}
+		</Section>
+	{/if}
+</Page>
+
+<ConfirmDialog
+	bind:open={asking}
+	title={tr('Usunąć to badanie?', 'Delete this exam?')}
+	consequence={tr(
+		`${examName(exam)}: zniknie razem z wynikami (${exam.results.length}). Tego nie da się cofnąć`,
+		`${examName(exam)}: its results (${exam.results.length}) go too. This cannot be undone`
+	)}
+	confirmLabel={tr('Usuń badanie', 'Delete exam')}
+	tone="stop"
+	onconfirm={remove}
+/>

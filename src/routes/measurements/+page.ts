@@ -1,24 +1,47 @@
 import { getLocalTimeZone, today } from '@internationalized/date';
 import { api } from '$lib/apiClient';
-import { monthRange, scaleMetrics, series, sessionMetrics, type Sample } from './history';
+import {
+	measurements,
+	monthRange,
+	recentDays,
+	scaleMetrics,
+	sessionMetrics,
+	type Sample
+} from './history';
 import type { PageLoad } from './$types';
 
 export const ssr = false;
 
+const overviewDays = 30;
+
 export const load: PageLoad = async ({ fetch, url, depends }) => {
 	depends('app:measurements');
-	const range = monthRange(url.searchParams.get('month'), today(getLocalTimeZone()));
+	const now = today(getLocalTimeZone());
 	const metric = url.searchParams.get('metric');
-	const selected = series.find(([key]) => key === metric) ?? series[0];
-	const scale = selected[0] === 'weight';
-	const sessions = selected[0] === 'session';
-	const dates = { from: range.from, to: range.to };
-	const metrics = scale ? scaleMetrics : sessions ? sessionMetrics : selected[0];
-	const rows = await api
-		.get<Sample[]>(scale ? '/api/measurements' : '/api/measurements/daily', {
-			fetch,
-			query: { ...dates, metrics }
-		})
-		.catch(() => null);
-	return { range, selected, rows };
+	const selected = measurements.find(([key]) => key === metric);
+	const read = (path: string, { from, to }: { from: string; to: string }, metrics: string) =>
+		api.get<Sample[]>(path, { fetch, query: { from, to, metrics } }).catch(() => null);
+
+	if (!selected) {
+		const range = recentDays(now, overviewDays);
+		const metrics = measurements.map(([key]) => key).join(',');
+		return {
+			view: 'all' as const,
+			today: now.toString(),
+			range,
+			rows: await read('/api/measurements/daily', range, metrics)
+		};
+	}
+
+	const range = monthRange(url.searchParams.get('month'), now);
+	const [key] = selected;
+	const metrics = key === 'weight' ? scaleMetrics : key === 'session' ? sessionMetrics : key;
+	const path = key === 'weight' ? '/api/measurements' : '/api/measurements/daily';
+	return {
+		view: 'one' as const,
+		today: now.toString(),
+		range,
+		selected,
+		rows: await read(path, range, metrics)
+	};
 };

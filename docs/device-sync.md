@@ -8,17 +8,17 @@ proxy with `PROTOCOL_HEADER=x-forwarded-proto` behind a trusted TLS terminator
 that **overwrites** that header, blocks direct access and never logs headers
 or bodies. Pairing and uploads through the frontend require forwarded HTTPS.
 
-1. In **Journal → Consent settings**, enable Doctorine journal access for
+1. In **Settings → Consents**, turn on **Journal entries** for
    structured events, individual device totals or [monitor pressure readings](#local-blood-pressure-monitor-export).
    Each purpose has a separate grant. Consent alone gives no client access.
-2. Open **Settings → Device sync**, select only the purposes needed and choose
-   **Approve client**. Use one client per installation. Transfer the account
+2. Open **Settings → Connections → Phone and computer**, choose **Connect a
+   device**, select only the purposes needed and choose **Create key**. Use one client per installation. Transfer the account
    number and one-time display of the device key directly to that client.
    Hide the key. Keep it in protected local storage, separate from the queue.
    Never put keys, records or request bodies in logs, URLs or messages.
-3. **Refresh** shows client numbers, approval times, scopes, last successful
-   upload, cursor, expiry and revocation. Select **Revoke** to disconnect one
-   client. Stop local collection and securely erase its key and queue.
+3. **Refresh the list** shows device numbers, scopes, last data, expiry and
+   disconnection. Consent versions and the cursor are under **Technical
+   details**. Select **Disconnect** to stop one client. Stop local collection and securely erase its key and queue.
    Expiry is 30 days after approval. Revoke a lost key and pair again.
 4. To stop one purpose across clients, revoke its consent. Even after enabling
    it again the old client grant for that purpose stays invalid. Other scopes
@@ -303,7 +303,7 @@ and all rows unchanged. Treat 401 and 403 as terminal for the affected request.
 
 A signed-in owner can correct or withdraw an existing device record without
 re-pairing. New values require current purpose consent. Withdrawal needs no
-collection consent. Use **Journal → Correct** or **Withdraw** for device entries
+collection consent. Use **Correct** or **Withdraw** in the entry's menu in **Journal**
 or `POST /api/journal` with the original source and ID. For totals use the
 session API below. The latest revision includes a tombstone if withdrawn.
 

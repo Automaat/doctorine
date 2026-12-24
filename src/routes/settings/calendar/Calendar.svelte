@@ -1,9 +1,20 @@
 <script lang="ts">
 	import { getLocalTimeZone, today } from '@internationalized/date';
 	import { onMount } from 'svelte';
-	import { Button, Link, FormError, Section, PageHeader } from '@smykla-skalski/sui';
+	import {
+		Button,
+		ConfirmDialog,
+		Disclosure,
+		FactList,
+		FormError,
+		Link,
+		Pill,
+		Section
+	} from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
 	import { clientStatus, enabledScopes, type Client } from '$lib/deviceSync';
+	import { formatDate, formatMinutes } from '$lib/format';
+	import { count, tr } from '$lib/i18n';
 
 	interface Day {
 		day: string;
@@ -18,8 +29,10 @@
 	let to = $state('');
 	let days = $state<Day[]>();
 	let pending = $state<Day>();
+	let asking = $state(false);
 	let busy = $state(false);
 	let error = $state('');
+	let problem = $state('');
 	let clients = $state<Client[]>();
 
 	onMount(() => {
@@ -28,14 +41,28 @@
 		to = now.toString();
 	});
 
+	const unknown = () => tr('nie wiadomo', 'unknown');
+
 	function flag(value?: number) {
-		return value === 1 ? 'Yes' : value === 0 ? 'No' : 'Unknown';
+		return value === 1 ? tr('tak', 'yes') : value === 0 ? tr('nie', 'no') : unknown();
+	}
+
+	function meetings({ values }: Day) {
+		return values?.meetings === undefined
+			? `${tr('Spotkania', 'Meetings')}: ${unknown()}`
+			: count(values.meetings, ['spotkanie', 'spotkania', 'spotkań'], ['meeting', 'meetings']);
+	}
+
+	function busyTime({ values }: Day) {
+		return `${tr('zajęty czas', 'busy time')}: ${
+			values?.busy_seconds === undefined ? unknown() : formatMinutes(values.busy_seconds / 60)
+		}`;
 	}
 
 	async function pairings() {
 		busy = true;
 		clients = undefined;
-		error = '';
+		problem = '';
 		try {
 			const revision = enabledScopes(await api.get('/api/consents')).calendar;
 			const list = await api.get<Client[]>('/api/sync/clients');
@@ -45,10 +72,13 @@
 					revision &&
 					client.scopes.calendar === revision &&
 					Object.keys(client.scopes).length === 1 &&
-					clientStatus(client, Date.now()) === 'Paired'
+					clientStatus(client, Date.now()) === 'paired'
 			);
 		} catch {
-			error = 'Cannot check calendar clients. Verify the signed-in account and refresh.';
+			problem = tr(
+				'Nie udało się sprawdzić połączonych Maców. Upewnij się, że to Twoje konto, i spróbuj ponownie.',
+				'Cannot check calendar clients. Verify the signed-in account and refresh.'
+			);
 		} finally {
 			busy = false;
 		}
@@ -79,102 +109,202 @@
 			if (owner.id !== account) throw new Error();
 			days = totals;
 		} catch {
-			error =
-				'Calendar update unconfirmed. Verify the signed-in account and refresh before retrying.';
+			error = tr(
+				'Nie udało się potwierdzić zmiany w kalendarzu. Upewnij się, że to Twoje konto, i odśwież stronę przed kolejną próbą.',
+				'Calendar update unconfirmed. Verify the signed-in account and refresh before retrying.'
+			);
 		} finally {
 			busy = false;
 		}
 	}
 </script>
 
-<section class="space-y-6">
-	<PageHeader title="Google Calendar" />
-	<Section title="Connect a Mac">
-		<div class="space-y-3 text-sm">
-			<p>
-				Collection is off by default. Allow Google Calendar totals, then approve a dedicated client
-				with only that purpose. Keep its device key separate from other clients.
-			</p>
-			<div class="flex flex-wrap gap-4">
-				<Link href="/journal#consent">Manage calendar consent</Link>
-				<Link href="/settings">Pair or revoke in Device sync</Link>
-			</div>
-			<Button disabled={busy} onclick={pairings}>Show active calendar-only clients</Button>
-			{#if clients}
-				{#each clients as client (client.id)}
-					<p>
-						Account {account} · Client #{client.id} · Consent revision {client.scopes.calendar} · Cursor
-						{client.cursor} · Expires {new Date(client.expires_at).toISOString().slice(0, 19)}Z
-					</p>
-				{:else}
-					<p>No active calendar-only client with current consent.</p>
-				{/each}
-			{/if}
-			<p>
-				On your Mac, grant Google read-only access and choose calendars. Preview busy time,
-				meetings, leave and workdays before uploading. Google access and event details stay on the
-				Mac.
-			</p>
-			<p>
-				To disconnect, stop the Mac client, revoke its number in Device sync, erase its local queue
-				and remove the app in Google Account connections. Previously uploaded days stay here.
-			</p>
-		</div>
-	</Section>
-	<Section title="Saved calendar totals">
-		<div class="space-y-4">
-			<fieldset
-				disabled={busy}
-				class="flex flex-wrap items-end gap-3"
-				oninput={() => {
-					days = undefined;
-					pending = undefined;
-				}}
+<Section title={tr('Zapisane dni', 'Saved days')}>
+	<div class="grid max-w-3xl gap-4">
+		<fieldset
+			disabled={busy}
+			class="flex flex-wrap items-end gap-3"
+			oninput={() => {
+				days = undefined;
+				pending = undefined;
+			}}
+		>
+			<label class="field-label"
+				><span>{tr('Od', 'From')}</span><input
+					class="native-field"
+					type="date"
+					bind:value={from}
+				/></label
 			>
-				<label class="field-label"
-					>From<input class="native-field" type="date" bind:value={from} /></label
-				>
-				<label class="field-label"
-					>Through<input class="native-field" type="date" bind:value={to} /></label
-				>
-				<Button disabled={busy || !from || !to || from > to} onclick={() => review()}
-					>Review totals</Button
-				>
-			</fieldset>
-			{#if error}<FormError message={error} />{/if}
-			{#if days}
-				<p class="text-sm text-secondary">
-					Missing days and unknown fields have no observation. A zero is an observed value.
-				</p>
+			<label class="field-label"
+				><span>{tr('Do', 'Through')}</span><input
+					class="native-field"
+					type="date"
+					bind:value={to}
+				/></label
+			>
+			<Button disabled={busy || !from || !to || from > to} onclick={() => review()}
+				>{tr('Pokaż dni', 'Show days')}</Button
+			>
+		</fieldset>
+		{#if error}<FormError message={error} />{/if}
+		{#if days?.length}
+			<ul role="list" class="days">
 				{#each days as day (day.day)}
-					<div class="space-y-2 border-t border-line pt-3 text-sm">
-						<h3 class="font-semibold">{day.day} · Revision {day.revision}</h3>
-						{#if day.withdrawn}<p>Withdrawn</p>
-						{:else}
-							<p>
-								{day.coverage === 'complete' ? 'Complete' : 'Partial'} · Meetings {day.values
-									?.meetings ?? 'Unknown'} · Busy seconds {day.values?.busy_seconds ?? 'Unknown'}
-							</p>
-							<p>Leave {flag(day.values?.leave)} · Workday {flag(day.values?.workday)}</p>
-							{#if pending === day}
-								<p>
-									Withdrawal is final for this day. Previous revisions remain in account export.
-								</p>
-								<Button onclick={() => review(day)}>Confirm withdrawal</Button>
-								<Button onclick={() => (pending = undefined)}>Cancel</Button>
+					<li>
+						<div>
+							<h3 class="font-semibold">{formatDate(day.day, 'weekday')}</h3>
+							{#if day.withdrawn}
+								<p class="text-sm text-secondary">{tr('Wycofany', 'Withdrawn')}</p>
 							{:else}
+								<p>{meetings(day)}, {busyTime(day)}</p>
+								<p class="text-sm text-secondary">
+									{tr('Dzień wolny', 'Day off')}: {flag(day.values?.leave)}, {tr(
+										'dzień roboczy',
+										'workday'
+									)}: {flag(day.values?.workday)}
+								</p>
+							{/if}
+						</div>
+						{#if !day.withdrawn}
+							<div class="flex flex-wrap items-center gap-2">
+								{#if day.coverage !== 'complete'}
+									<Pill>{tr('Niepełne dane', 'Partial data')}</Pill>
+								{/if}
 								<Button
 									disabled={busy}
-									aria-label={'Withdraw ' + day.day}
-									onclick={() => (pending = day)}>Withdraw</Button
+									aria-label={`${tr('Wycofaj', 'Withdraw')} ${formatDate(day.day)}`}
+									onclick={() => {
+										pending = day;
+										asking = true;
+									}}>{tr('Wycofaj', 'Withdraw')}</Button
 								>
-							{/if}
+							</div>
 						{/if}
-					</div>
-				{:else}
-					<p role="status">No saved calendar totals for these dates.</p>
+					</li>
 				{/each}
-			{/if}
+			</ul>
+		{:else if days}
+			<p role="status">
+				{tr('Brak zapisanych dni w tym okresie', 'No saved days in this period')}
+			</p>
+		{/if}
+	</div>
+</Section>
+
+<Section title={tr('Jak połączyć', 'How to connect')}>
+	<div class="grid max-w-3xl gap-4">
+		<ol class="list-decimal space-y-2 ps-5">
+			<li>
+				{tr('Włącz', 'Turn on the')}
+				<Link href="/settings/privacy"
+					>{tr('zgodę na Kalendarz Google', 'Google Calendar consent')}</Link
+				>.
+			</li>
+			<li>
+				<Link href="/settings/connections/devices?add">{tr('Połącz Maca', 'Connect your Mac')}</Link
+				>
+				{tr(
+					'i zaznacz tylko Kalendarz Google, bo potrzebuje osobnego klucza.',
+					'and tick only Google Calendar, because it needs its own key.'
+				)}
+			</li>
+			<li>
+				{tr(
+					'Wpisz na Macu klucz i numery. Możesz je sprawdzić przyciskiem poniżej.',
+					'Enter the key and the numbers on the Mac. The button below shows the numbers.'
+				)}
+			</li>
+			<li>
+				{tr(
+					'Pozwól na odczyt kalendarza Google, wybierz kalendarze i sprawdź podgląd przed wysłaniem.',
+					'Allow read access to Google, choose calendars and check the preview before sending.'
+				)}
+			</li>
+		</ol>
+		<p class="text-sm text-secondary">
+			{tr(
+				'Dostęp do Google i szczegóły wydarzeń zostają na Macu.',
+				'Google access and event details stay on the Mac.'
+			)}
+		</p>
+		<div>
+			<Button disabled={busy} onclick={pairings}
+				>{tr('Pokaż numery dla Maca', 'Show the numbers for the Mac')}</Button
+			>
 		</div>
-	</Section>
-</section>
+		{#if problem}<FormError message={problem} />{/if}
+		{#each clients ?? [] as client (client.id)}
+			<FactList
+				layout="rows"
+				facts={[
+					{ label: tr('Numer konta', 'Account number'), value: String(account) },
+					{ label: tr('Numer urządzenia', 'Device number'), value: String(client.id) },
+					{ label: tr('Wersja zgody', 'Consent version'), value: String(client.scopes.calendar) },
+					{ label: tr('Pozycja', 'Position'), value: String(client.cursor) },
+					{
+						label: tr('Klucz wygasa (UTC)', 'Key expires (UTC)'),
+						value: new Date(client.expires_at).toISOString().slice(0, 19) + 'Z',
+						mono: true
+					}
+				]}
+			/>
+		{/each}
+		{#if clients?.length === 0}
+			<p role="status">
+				{tr(
+					'Żaden Mac nie jest połączony tylko z Kalendarzem Google.',
+					'No Mac is connected for Google Calendar only.'
+				)}
+			</p>
+		{/if}
+		<Disclosure summary={tr('Jak odłączyć', 'How to disconnect')}>
+			<ol class="list-decimal space-y-2 ps-5">
+				<li>{tr('Zatrzymaj program na Macu.', 'Stop the program on the Mac.')}</li>
+				<li>
+					{tr('Odłącz jego numer w', 'Disconnect its number in')}
+					<Link href="/settings/connections/devices"
+						>{tr('połączonych urządzeniach', 'connected devices')}</Link
+					>.
+				</li>
+				<li>
+					{tr(
+						'Usuń dane programu z Maca i odbierz mu dostęp w ustawieniach konta Google.',
+						'Erase the program’s data on the Mac and remove its access in your Google Account.'
+					)}
+				</li>
+			</ol>
+			<p class="mt-2 text-sm text-secondary">
+				{tr('Dni wysłane wcześniej zostają w Doctorine.', 'Days sent before stay in Doctorine.')}
+			</p>
+		</Disclosure>
+	</div>
+</Section>
+
+<ConfirmDialog
+	bind:open={asking}
+	title={pending
+		? `${tr('Wycofać', 'Withdraw')} ${formatDate(pending.day)}?`
+		: tr('Wycofać ten dzień?', 'Withdraw this day?')}
+	consequence={tr(
+		'Tego dnia nie da się zapisać ponownie. Wcześniejsze wersje zostają w kopii danych konta.',
+		'This day cannot be saved again. Earlier versions stay in your account export.'
+	)}
+	confirmLabel={tr('Wycofaj dzień', 'Withdraw day')}
+	tone="stop"
+	onconfirm={() => review(pending)}
+/>
+
+<style>
+	.days li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: start;
+		justify-content: space-between;
+		gap: var(--sui-space-2) var(--sui-space-4);
+		padding-block: var(--sui-space-3);
+	}
+	.days li + li {
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+	}
+</style>

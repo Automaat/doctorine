@@ -1,7 +1,7 @@
 # Work, hobbies and sleep comparisons
 
-Open **Journal → Porównania** with the Doctorine journal grant. Select a
-question or keep **Wszystko**. The report uses the dates you choose and the
+Open **Journal → Comparisons** with the Doctorine journal grant. Select a
+question or keep **All comparisons**. The report uses the dates you choose and the
 [usual comparisons](journal-comparisons.md) for personal sleep baseline,
 reported absorption, travel and return, training, social and sensory load,
 leave and seasons. A private question still requires a separate confirmation.

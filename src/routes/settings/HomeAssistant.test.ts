@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import { homeAssistant, type Connection } from '$lib/homeAssistant';
+import { stubDialogs } from '$lib/testDialogs';
 import HomeAssistant from './HomeAssistant.svelte';
 
 vi.mock('$lib/apiClient', () => ({
@@ -19,6 +20,7 @@ const connection: Connection = {
 	health: { state: 'missing', checked_at: '2026-03-30T06:00:00Z' }
 };
 
+beforeAll(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.resetAllMocks();
@@ -77,11 +79,11 @@ describe('Home Assistant settings', () => {
 			query: { from: '2026-03-24', to: '2026-03-30' },
 			fetch: undefined
 		});
-		screen.getByText(/Coverage 25%/);
-		screen.getByText(/Fallback · 22:00–07:00/);
+		screen.getByText(/Readings for 25% of the night, 2 h/);
+		screen.getByText(/Assumed hours 22:00–07:00/);
 		screen.getByText(/Peak 812 ppm/);
-		screen.getByText(/Recorded sleep/);
-		screen.getByText(/missing or stale/);
+		screen.getByText(/Sleep hours/);
+		screen.getByText(/Some readings are missing/);
 		screen.getByText('No coverage');
 	});
 	it('keeps disconnect and confirmed removal separate', async () => {
@@ -97,8 +99,26 @@ describe('Home Assistant settings', () => {
 		expect(api.post).toHaveBeenCalledWith(homeAssistant + '/disconnect');
 		await fireEvent.click(screen.getByText('Remove imported data'));
 		expect(api.del).not.toHaveBeenCalled();
-		await fireEvent.click(screen.getByText('Confirm removal'));
+		await fireEvent.click(screen.getByText('Remove data'));
 		await waitFor(() => expect(api.del).toHaveBeenCalledWith(homeAssistant));
 		await screen.findByText('Connect');
+	});
+	it('changes the sleeping room from a chosen night on', async () => {
+		vi.mocked(api.get).mockImplementation(async (path) =>
+			path === homeAssistant ? connection : []
+		);
+		render(HomeAssistant);
+		await fireEvent.click(await screen.findByText('Change the room'));
+		await fireEvent.change(screen.getByLabelText('Sleeping room'), { target: { value: 'west' } });
+		await fireEvent.input(screen.getByLabelText('From wake date'), {
+			target: { value: '2026-03-20' }
+		});
+		await fireEvent.click(screen.getByText('Save room'));
+		await waitFor(() =>
+			expect(api.patch).toHaveBeenCalledExactlyOnceWith(homeAssistant + '/room', {
+				room_id: 'west',
+				day: '2026-03-20'
+			})
+		);
 	});
 });

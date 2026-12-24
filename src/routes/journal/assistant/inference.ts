@@ -56,9 +56,9 @@ function publicResult(q: Comparison, from: string, to: string): Comparison[] {
 		q.private !== false ||
 		q.readiness === 'locked' ||
 		q.outcome === 'libido' ||
-		!Object.hasOwn(outcomes, q.outcome) ||
-		!Object.hasOwn(lags, q.lag) ||
-		!Object.hasOwn(lags, q.primary_lag) ||
+		!Object.hasOwn(outcomes(), q.outcome) ||
+		!Object.hasOwn(lags(), q.lag) ||
+		!Object.hasOwn(lags(), q.primary_lag) ||
 		q.id.startsWith('private_') ||
 		q.id === 'treatment' ||
 		q.id === 'thyroid'

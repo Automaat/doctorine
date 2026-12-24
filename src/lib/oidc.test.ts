@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchOIDCEnabled, oidcErrorMessage } from './oidc';
+import { fetchOIDCEnabled, oidcErrorCode, oidcErrorMessage } from './oidc';
 
 describe('oidcErrorMessage', () => {
 	it.each([
@@ -7,10 +7,17 @@ describe('oidcErrorMessage', () => {
 		['oidc_no_user', /not linked to a Doctorine user/i],
 		['oidc_unavailable', /unreachable/i]
 	])('maps %s to a readable message', (code, expected) => {
+		expect(oidcErrorCode(code)).toBe(code);
 		expect(oidcErrorMessage(code)).toMatch(expected);
 	});
 
+	it('speaks Polish', () => {
+		document.documentElement.lang = 'pl';
+		expect(oidcErrorMessage('oidc_unavailable')).toMatch(/Zaloguj się hasłem/);
+	});
+
 	it.each([null, '', 'unknown_code', '<script>'])('ignores %s', (code) => {
+		expect(oidcErrorCode(code)).toBeNull();
 		expect(oidcErrorMessage(code)).toBeNull();
 	});
 });

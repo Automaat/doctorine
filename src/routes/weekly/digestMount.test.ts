@@ -8,6 +8,7 @@ import type { PageData } from './$types';
 import { reviewDays } from './review';
 
 vi.mock('$lib/apiClient', () => ({ api: { post: vi.fn() } }));
+vi.mock('$app/state', () => ({ page: { url: new URL('https://example.test/weekly') } }));
 
 afterEach(() => {
 	cleanup();
@@ -56,18 +57,18 @@ function report(body: unknown) {
 	};
 }
 
-const open = () => fireEvent.click(screen.getByText('Pokaż podsumowanie'));
+const open = () => fireEvent.click(screen.getByText('Show summary'));
 
 it('preserves weekly sections and requires a fresh opt-in after account changes', async () => {
 	vi.mocked(api.post).mockImplementation(async (_, body) => report(body));
 	const { rerender } = render(Page, { data: weekly(null) });
-	expect(screen.getByText('Daily averages')).toBeTruthy();
-	expect(screen.getByText('Daily records')).toBeTruthy();
-	expect(screen.queryByText('Pokaż podsumowanie')).toBeNull();
+	expect(screen.getByRole('heading', { name: 'The week in numbers' })).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'What is next' })).toBeTruthy();
+	expect(screen.queryByText('Show summary')).toBeNull();
 	await rerender({ data: weekly(7) });
 	expect(api.post).not.toHaveBeenCalled();
 	await open();
-	await screen.findByText(/^Dni rutynowe 7/);
+	await screen.findByText(/^days with a routine rating 7/);
 	expect(api.post).toHaveBeenLastCalledWith(
 		'/api/journal/comparisons',
 		{
@@ -80,13 +81,13 @@ it('preserves weekly sections and requires a fresh opt-in after account changes'
 		expect.anything()
 	);
 	await rerender({ data: weekly(9) });
-	expect(screen.queryByText(/Dni rutynowe 7/)).toBeNull();
+	expect(screen.queryByText(/routine rating 7/)).toBeNull();
 	expect(api.post).toHaveBeenCalledTimes(1);
 	await open();
-	await screen.findByText(/^Dni rutynowe 9/);
-	await fireEvent.click(screen.getByText('Wyłącz podsumowanie'));
-	expect(screen.queryByText(/Dni rutynowe 9/)).toBeNull();
-	expect(screen.getByText('Changes and coverage')).toBeTruthy();
+	await screen.findByText(/^days with a routine rating 9/);
+	await fireEvent.click(screen.getByText('Hide summary'));
+	expect(screen.queryByText(/routine rating 9/)).toBeNull();
+	expect(screen.getByRole('heading', { name: 'How this works' })).toBeTruthy();
 	expect(api.post).toHaveBeenCalledTimes(2);
 });
 
@@ -103,7 +104,7 @@ it('cancels the old week on navigation and never reopens it after logout', async
 	expect(signal?.aborted).toBe(true);
 	expect(post).toHaveBeenCalledTimes(1);
 	await open();
-	await screen.findByText(/^Dni rutynowe 7/);
+	await screen.findByText(/^days with a routine rating 7/);
 	expect(post.mock.calls[1][1]).toEqual({
 		account_id: 7,
 		from: '2025-12-22',
@@ -113,7 +114,7 @@ it('cancels the old week on navigation and never reopens it after logout', async
 	});
 	pending.resolve(report(post.mock.calls[0][1]));
 	await rerender({ data: weekly(null, '2026-03-22') });
-	expect(screen.queryByText(/Dni rutynowe/)).toBeNull();
-	expect(screen.queryByText('Pokaż podsumowanie')).toBeNull();
+	expect(screen.queryByText(/routine rating/)).toBeNull();
+	expect(screen.queryByText('Show summary')).toBeNull();
 	expect(post).toHaveBeenCalledTimes(2);
 });

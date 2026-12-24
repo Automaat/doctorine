@@ -1,47 +1,107 @@
-export const scales: Record<string, string> = {
-	energy: 'Energia',
-	sleepiness: 'Senność',
-	mood: 'Nastrój',
-	morning_rest: 'Poczucie wypoczęcia po przebudzeniu',
-	interest: 'Zainteresowanie',
-	desire_to_act: 'Chęć działania',
-	initiation_difficulty: 'Trudność z rozpoczęciem',
-	pleasure: 'Przyjemność',
-	focus: 'Skupienie',
-	overload: 'Przeciążenie',
-	day_rating: 'Ocena dnia',
-	libido: 'Libido'
-};
-export const attempts = {
-	attempted: 'Rozpoczęto czynność',
-	no_attempt: 'Była okazja, bez próby',
-	no_opportunity: 'Nie było okazji'
-};
-export const personalEvents = {
-	sleepiness: 'Senność w tej chwili',
-	social_load: 'Obciążenie społeczne',
-	absorption: 'Intensywne pochłonięcie czynnością',
-	rest: 'Czas odpoczynku'
-};
-export const kinds: Record<string, string> = {
-	check_in: 'Check-in',
-	energy: 'Energy',
-	focus: 'Focus',
-	nap: 'Nap',
-	caffeine: 'Caffeine',
-	meal: 'Meal',
-	supplement: 'Supplement taken',
-	supplement_missed: 'Supplement missed',
-	symptom: 'Symptom',
-	sensory_load: 'Obciążenie sensoryczne',
-	hobby: 'Hobby',
-	...personalEvents
-};
+import { formatNumber } from '$lib/format';
+import { count, tr } from '$lib/i18n';
+
+/** The rating questions in the order the forms ask them. */
+export function scales(): Record<string, string> {
+	return {
+		energy: tr('Energia', 'Energy'),
+		sleepiness: tr('Senność', 'Sleepiness'),
+		mood: tr('Nastrój', 'Mood'),
+		morning_rest: tr('Wypoczęcie po przebudzeniu', 'Rested on waking'),
+		interest: tr('Zainteresowanie', 'Interest'),
+		desire_to_act: tr('Chęć działania', 'Drive to act'),
+		initiation_difficulty: tr('Trudność z rozpoczęciem', 'Difficulty getting started'),
+		pleasure: tr('Przyjemność', 'Enjoyment'),
+		focus: tr('Skupienie', 'Focus'),
+		overload: tr('Przeciążenie', 'Overload'),
+		day_rating: tr('Ocena dnia', 'The day overall'),
+		libido: tr('Libido', 'Libido')
+	};
+}
+
+/** What 1 and 5 mean on each scale. These words are part of the measurement. */
+export function anchors(): Record<string, [string, string]> {
+	return {
+		energy: [tr('brak energii', 'no energy'), tr('bardzo dużo energii', 'a lot of energy')],
+		sleepiness: [tr('brak senności', 'not sleepy'), tr('bardzo duża senność', 'very sleepy')],
+		mood: [tr('bardzo zły', 'very bad'), tr('bardzo dobry', 'very good')],
+		morning_rest: [tr('brak wypoczęcia', 'not rested'), tr('pełne wypoczęcie', 'fully rested')],
+		interest: [tr('brak', 'none'), tr('bardzo duże', 'very high')],
+		desire_to_act: [tr('brak chęci', 'no drive'), tr('bardzo duża chęć', 'a lot of drive')],
+		initiation_difficulty: [
+			tr('bez trudności', 'no difficulty'),
+			tr('bardzo duża trudność', 'very difficult')
+		],
+		pleasure: [
+			tr('brak przyjemności', 'no enjoyment'),
+			tr('bardzo duża przyjemność', 'a lot of enjoyment')
+		],
+		focus: [tr('brak skupienia', 'no focus'), tr('pełne skupienie', 'full focus')],
+		overload: [tr('brak przeciążenia', 'no overload'), tr('bardzo duże', 'very high')],
+		day_rating: [
+			tr('bardzo zły dzień', 'a very bad day'),
+			tr('bardzo dobry dzień', 'a very good day')
+		],
+		libido: [tr('brak ochoty', 'no desire'), tr('bardzo duża ochota', 'a lot of desire')],
+		intensity: [tr('bardzo małe', 'very low'), tr('bardzo duże', 'very high')],
+		recovery: [tr('brak regeneracji', 'not restored'), tr('pełna regeneracja', 'fully restored')]
+	};
+}
+
+export type Attempt = 'attempted' | 'no_attempt' | 'no_opportunity';
+
+export function attempts(): Record<Attempt, string> {
+	return {
+		attempted: tr('Czynność zaczęta', 'Activity started'),
+		no_attempt: tr('Była okazja, bez próby', 'Had the chance, did not try'),
+		no_opportunity: tr('Nie było okazji', 'Had no chance')
+	};
+}
+
+/** Kinds only the owner can report. A paired device cannot send or correct them. */
+export const personalKinds = ['sleepiness', 'social_load', 'absorption', 'rest'];
+
+export function kinds(): Record<string, string> {
+	return {
+		check_in: tr('Samopoczucie', 'How I feel'),
+		sleepiness: tr('Senność w tej chwili', 'Sleepiness right now'),
+		nap: tr('Drzemka', 'Nap'),
+		caffeine: tr('Kofeina', 'Caffeine'),
+		meal: tr('Posiłek', 'Meal'),
+		symptom: tr('Objaw', 'Symptom'),
+		supplement: tr('Suplement przyjęty', 'Supplement taken'),
+		supplement_missed: tr('Suplement pominięty', 'Supplement missed'),
+		hobby: tr('Hobby', 'Hobby'),
+		rest: tr('Odpoczynek', 'Rest'),
+		focus: tr('Skupienie', 'Focus'),
+		energy: tr('Energia', 'Energy'),
+		absorption: tr('Pochłonięcie czynnością', 'Deep absorption'),
+		social_load: tr('Obciążenie społeczne', 'Social load'),
+		sensory_load: tr('Obciążenie bodźcami', 'Sensory load')
+	};
+}
+
+/** Names of the day labels a person sets by hand. */
+export function contexts(): Record<string, string> {
+	return {
+		workday: tr('Dzień roboczy', 'Workday'),
+		weekend: tr('Weekend', 'Weekend'),
+		leave: tr('Wolne', 'Day off'),
+		home: tr('W domu', 'At home'),
+		away: tr('Poza domem', 'Away'),
+		travel: tr('Podróż', 'Trip')
+	};
+}
+
 export const units: Record<string, string[]> = {
 	caffeine: ['mg', 'ml'],
 	meal: ['g', 'kcal'],
 	supplement: ['dose', 'mg']
 };
+
+export function unitLabel(unit: string) {
+	return unit === 'dose' ? tr('porcja', 'dose') : unit;
+}
 
 export interface Consent {
 	source: string;
@@ -62,13 +122,59 @@ export interface Entry {
 	context?: string;
 	confirmed?: boolean;
 	provenance?: 'routine' | 'spontaneous';
-	activity_attempt?: keyof typeof attempts;
+	activity_attempt?: Attempt;
 	scores?: Record<string, number>;
 	activity?: string;
 	intensity?: number;
 	recovery?: number;
 	amount?: number;
 	unit?: string;
+}
+
+/** Names an entry. The routine check-in has its own name, so later ones stay distinct. */
+export function entryTitle(entry: Entry): string {
+	if (entry.kind === 'context') return contexts()[entry.context ?? ''] ?? '';
+	if (entry.kind === 'check_in' && entry.provenance === 'routine')
+		return tr('Codzienna ocena', 'Daily check-in');
+	return kinds()[entry.kind] ?? entry.kind;
+}
+
+export function amountText(entry: Entry): string {
+	if (!entry.amount) return '';
+	if (entry.unit === 'dose')
+		return count(entry.amount, ['porcja', 'porcje', 'porcji'], ['dose', 'doses']);
+	return `${formatNumber(entry.amount)} ${entry.unit ?? ''}`.trim();
+}
+
+/** The ratings of an entry, named and in the order the form asks for them. */
+export function entryScores(entry: Entry): [string, number][] {
+	const names = scales();
+	const scores: [string, number][] = Object.keys(names)
+		.filter((field) => entry.scores?.[field])
+		.map((field) => [
+			field === 'pleasure' && entry.activity_attempt === 'attempted'
+				? tr('Przyjemność po rozpoczęciu', 'Enjoyment after starting')
+				: names[field],
+			entry.scores?.[field] ?? 0
+		]);
+	if (entry.intensity) scores.push([intensityName(entry.kind), entry.intensity]);
+	if (entry.recovery) scores.push([tr('Regeneracja', 'Recovery'), entry.recovery]);
+	return scores;
+}
+
+function intensityName(kind: string) {
+	return kind === 'sleepiness' ? tr('Senność', 'Sleepiness') : tr('Nasilenie', 'Intensity');
+}
+
+/** The reader's own offset at a local clock time such as "2026-07-14T08:15". */
+export function localOffset(clock: string): string | undefined {
+	const date = new Date(clock);
+	return Number.isFinite(date.getTime()) ? offsetOf(localTime(date)) : undefined;
+}
+
+/** The offset a timestamp was recorded with, such as "+01:00". */
+export function offsetOf(stamp: string) {
+	return stamp.endsWith('Z') ? '+00:00' : stamp.slice(-6);
 }
 
 export function localTime(date: Date) {
@@ -84,7 +190,7 @@ export function localTime(date: Date) {
 	);
 }
 
-// Date.parse truncates sub-millisecond precision accepted by the API.
+/** `Date.parse` truncates the sub-millisecond precision the API accepts. */
 function subMillisecond(stamp: string) {
 	return Number((stamp.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3));
 }
@@ -107,7 +213,10 @@ export function minutes(entry: Entry) {
 	);
 }
 
-// Accept one complete observation. Never guess which of several times or events was intended.
+/**
+ * Reads one complete Polish phrase, such as "Kawa o 10:00 80 mg". It never guesses which of several
+ * times or events was meant.
+ */
 export function propose(text: string, day: string): Partial<Entry> | null {
 	const phrase = text.toLocaleLowerCase('pl').trim().replace(/\s+/g, ' ');
 	const rating =

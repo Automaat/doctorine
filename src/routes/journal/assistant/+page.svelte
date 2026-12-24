@@ -1,19 +1,20 @@
 <script lang="ts">
-	import { PageHeader, Button } from '@smykla-skalski/sui';
-	import Assistant from './Assistant.svelte';
+	import { tr } from '$lib/i18n';
+	import Page from '$lib/ui/Page.svelte';
 	import type { PageData } from './$types';
+	import Assistant from './Assistant.svelte';
 
 	let { data }: { data: PageData } = $props();
 </script>
 
-<svelte:head><title>Asystent dziennika · Doctorine</title></svelte:head>
-<section class="space-y-5">
-	<PageHeader
-		title="Asystent dziennika"
-		description="Jedno opcjonalne pytanie i porównania z Twojego dziennika."
-	/>
-	<Button href="/journal">Dziennik i zgody</Button>
+<Page
+	title={tr('Asystent', 'Assistant')}
+	description={tr(
+		'Jedno krótkie pytanie dziennie i przegląd Twoich porównań',
+		'One short question a day and a look at your comparisons'
+	)}
+>
 	{#if data.user}
 		{#key data.user.id}<Assistant account={data.user.id} />{/key}
 	{/if}
-</section>
+</Page>

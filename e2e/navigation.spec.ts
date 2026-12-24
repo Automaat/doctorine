@@ -1,44 +1,62 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const pages = [
-	['/', 'Dashboard'],
+	['/', 'Today'],
 	['/weekly', 'Weekly review'],
-	['/measurements', 'Measurement history'],
-	['/history', 'Ask about your history'],
+	['/journal', 'Journal'],
+	['/journal/timeline', 'Travel and days'],
+	['/journal/comparisons', 'Comparisons'],
+	['/journal/assistant', 'Assistant'],
+	['/results', 'Lab results'],
+	['/examinations', 'Exams'],
 	['/documents', 'Documents'],
-	['/examinations', 'Examinations'],
-	['/visit', 'Visit summary'],
-	['/illnesses', 'Illnesses'],
-	['/supplements', 'Supplements'],
-	['/treatments', 'Treatment history'],
+	['/history', 'Ask about your history'],
+	['/measurements', 'Measurements'],
 	['/weights', 'Weight'],
 	['/blood-pressure', 'Blood pressure'],
+	['/supplements', 'Supplements'],
+	['/treatments', 'Treatment history'],
+	['/illnesses', 'Conditions'],
+	['/visit', 'Doctor visit'],
 	['/experiments', 'Habit experiments'],
-	['/settings', 'Settings']
+	['/settings', 'Settings'],
+	['/settings/privacy', 'Consents'],
+	['/settings/connections', 'Connections'],
+	['/settings/account', 'Account and access']
 ];
 
-test('phone drawer returns focus and closes after navigation', async ({ page }) => {
+test('phone bar opens the drawer, returns focus and follows navigation', async ({ page }) => {
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.goto('/');
-	const menu = page.getByRole('button', { name: 'Menu', exact: true });
-	await menu.click();
-	const drawer = page.getByRole('dialog');
-	await expect(drawer.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+	const bar = page.getByRole('navigation', { name: 'Main places' });
+	await expect(bar.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+	await bar.getByRole('link', { name: 'Results' }).click();
+	await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Lab results');
+	await expect(bar.getByRole('link', { name: 'Results' })).toHaveAttribute('aria-current', 'page');
+
+	const more = bar.getByRole('button', { name: 'More' });
+	await more.click();
+	const drawer = page.getByRole('dialog', { name: 'Navigation' });
+	await expect(drawer.getByRole('link', { name: 'Results' })).toHaveAttribute(
 		'aria-current',
 		'page'
 	);
 	await page.keyboard.press('Escape');
-	await expect(menu).toBeFocused();
-	await menu.click();
-	await drawer.getByRole('link', { name: 'Treatments' }).click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Treatment history');
+	await expect(more).toBeFocused();
+	await more.click();
+	await drawer.getByRole('link', { name: 'Medicines' }).click();
+	await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Supplements');
 	await expect(drawer).toBeHidden();
-	await menu.click();
-	await expect(drawer.getByRole('link', { name: 'Treatments' })).toHaveAttribute(
+	await page.getByRole('main').getByRole('link', { name: 'Treatment history' }).click();
+	await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(
+		'Treatment history'
+	);
+	await more.click();
+	await expect(drawer.getByRole('link', { name: 'Medicines' })).toHaveAttribute(
 		'aria-current',
 		'page'
 	);
-	await expect(drawer.getByRole('button', { name: 'Logout' })).toBeVisible();
+	await expect(drawer.getByRole('button', { name: 'Log out' })).toBeVisible();
 });
 
 test('keyboard users can skip the navigation and fold the sidebar', async ({ page }) => {
@@ -48,13 +66,11 @@ test('keyboard users can skip the navigation and fold the sidebar', async ({ pag
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('main')).toBeFocused();
 	await page.getByRole('button', { name: 'Collapse' }).click();
-	await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible();
-	await page.getByRole('link', { name: 'Exams', exact: true }).click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examinations');
-	await expect(page.getByRole('link', { name: 'Exams', exact: true })).toHaveAttribute(
-		'aria-current',
-		'page'
-	);
+	await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+	const results = page.getByRole('link', { name: 'Results', exact: true });
+	await results.click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lab results');
+	await expect(results).toHaveAttribute('aria-current', 'page');
 });
 
 async function checkWords(labels: Locator, width: number) {
@@ -91,7 +107,7 @@ async function checkLayout(page: Page, width: number, colorScheme: 'light' | 'da
 			)
 		);
 	expect.soft(overflow, `${width}px, ${colorScheme}`).toBeLessThanOrEqual(1);
-	await checkWords(page.locator('.data-table th:visible'), width);
+	await checkWords(page.getByRole('main').locator('th:visible, button:visible'), width);
 }
 
 for (const [path, title] of pages) {
@@ -105,52 +121,46 @@ for (const [path, title] of pages) {
 	});
 }
 
-async function checkTableLabels(page: Page) {
-	const table = page.locator('.table-cards');
-	async function checkWidth(width: number) {
-		await checkLayout(page, width, 'light');
-		await checkWords(table.locator('td'), width);
-		const overflow = await table.evaluate((el) => el.scrollWidth - el.clientWidth);
-		expect.soft(overflow, `Table overflow at ${width}px`).toBeLessThanOrEqual(1);
-	}
-	await checkWidth(550);
-	await checkWidth(600);
-	await checkWidth(610);
-	await checkWidth(640);
-	await checkWidth(800);
-	await checkWidth(860);
-	await checkWidth(900);
-}
-
-test('illness status stays readable with and without the sidebar', async ({ page }) => {
-	await page.goto('/illnesses');
-	await page.getByLabel('Title').fill('Synthetic thyroid monitoring');
-	await page.getByLabel('Status').selectOption('monitoring');
-	await page.getByLabel('Diagnosed on').fill('2026-03-10');
-	await page.getByLabel('Clinician').fill('Demo Endocrinology');
-	await page.getByLabel('Notes').fill('Synthetic record for testing reminders.');
-	await page.getByRole('button', { name: 'Add illness' }).click();
-	await expect(page.locator('td[data-label="Status"]').first()).toHaveText('monitoring');
-	await checkTableLabels(page);
+test('a condition is saved from the dialog and listed with its status', async ({ page }) => {
+	const title = 'Synthetic thyroid ' + crypto.randomUUID();
+	await page.goto('/illnesses?add');
+	const dialog = page.getByRole('dialog', { name: 'Add condition' });
+	await dialog.getByLabel('Title').fill(title);
+	await dialog.getByRole('radio', { name: 'Monitored' }).check({ force: true });
+	await dialog.getByRole('button', { name: 'Save condition' }).click();
+	await expect(dialog).toBeHidden();
+	const row = page.getByRole('main').getByRole('listitem').filter({ hasText: title });
+	await expect(row).toContainText('Monitored');
+	await checkLayout(page, 320, 'light');
+	await checkLayout(page, 900, 'light');
 });
 
-test('reading actions stay readable with and without the sidebar', async ({ page }) => {
+test('a blood pressure reading is saved from the dialog and stays readable', async ({ page }) => {
 	await page.goto('/blood-pressure');
-	await page.getByLabel(/Systolic/).fill('120.5');
-	await page.getByLabel(/Diastolic/).fill('80');
-	await page.getByRole('button', { name: 'Add reading' }).click();
-	await expect(page.getByText('Reading saved.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Delete' }).first()).toBeVisible();
-	await checkTableLabels(page);
+	await page.getByRole('button', { name: 'Add reading' }).first().click();
+	const dialog = page.getByRole('dialog', { name: 'Add blood pressure' });
+	await dialog.getByLabel(/Systolic/).fill('120.5');
+	await dialog.getByLabel(/Diastolic/).fill('80');
+	await dialog.getByRole('button', { name: 'Save reading' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('main')).toContainText('120.5/80');
+	await expect(
+		page.getByRole('button', { name: /^Options for the reading/ }).first()
+	).toBeVisible();
+	await checkLayout(page, 320, 'light');
+	await checkLayout(page, 900, 'dark');
 });
 
 test('supplement preview keeps the date label and day names readable', async ({ page }) => {
 	await page.goto('/supplements');
-	await page.getByRole('button', { name: 'Add supplement' }).click();
-	await page.getByLabel('Name', { exact: true }).fill('Synthetic ' + crypto.randomUUID());
-	await page.getByLabel('Daily servings').fill('1');
-	await page.locator('form').getByRole('button', { name: 'Add supplement' }).click();
-	const from = page.getByText('From', { exact: true });
+	await page.getByRole('button', { name: 'Add supplement' }).first().click();
+	const dialog = page.getByRole('dialog', { name: 'New supplement' });
+	await dialog.getByLabel('Name', { exact: true }).fill('Synthetic ' + crypto.randomUUID());
+	await dialog.getByLabel('Servings a day').fill('1');
+	await dialog.getByRole('button', { name: 'Add supplement' }).click();
+	await expect(dialog).toBeHidden();
+	await page.getByRole('button', { name: 'Coming days' }).click();
+	const from = page.getByText('Start from', { exact: true });
 	await expect(from).toBeVisible();
 	const days = page.getByRole('button', { name: /Today|Tomorrow/ });
 	await expect(days).toHaveCount(2);
@@ -169,13 +179,17 @@ test('a structured exam keeps its result and the parent navigation on the detail
 	page
 }) => {
 	const title = 'Synthetic exam ' + crypto.randomUUID();
-	await page.goto('/examinations');
-	await page.getByLabel('Title', { exact: true }).fill(title);
-	await page.getByLabel('Exam date').fill('2026-03-10');
-	await page.getByRole('button', { name: 'Add result' }).click();
-	await page.getByRole('combobox', { name: 'Result', exact: true }).fill('Synthetic marker');
-	await page.getByLabel('Value', { exact: true }).fill('<5,0');
-	await page.getByRole('button', { name: 'Add examination' }).click();
+	await page.goto('/examinations?add');
+	const dialog = page.getByRole('dialog', { name: 'Add an exam' });
+	await dialog.getByLabel('Title', { exact: true }).fill(title);
+	await dialog.getByLabel('Exam date').fill('2026-03-10');
+	await dialog.getByRole('combobox').first().fill('Synthetic marker');
+	await dialog
+		.getByLabel(/^Value/)
+		.first()
+		.fill('<5,0');
+	await dialog.getByRole('button', { name: 'Save exam' }).click();
+	await expect(dialog).toBeHidden();
 	await page.getByRole('link', { name: title }).click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 	await expect(page.getByRole('link', { name: 'Exams', exact: true })).toHaveAttribute(
@@ -185,6 +199,6 @@ test('a structured exam keeps its result and the parent navigation on the detail
 	await expect(page.getByText('Synthetic marker', { exact: true })).toBeVisible();
 	await expect(page.getByText('<5,0', { exact: true })).toBeVisible();
 	await checkLayout(page, 320, 'dark');
-	await page.getByRole('link', { name: 'Back' }).click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Examinations');
+	await page.getByRole('link', { name: 'All exams' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Exams');
 });

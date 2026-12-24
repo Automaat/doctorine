@@ -9,6 +9,12 @@ describe('Polish laboratory reports', () => {
 			['test_l', true]
 		]);
 	});
+	it('says why a row needs a closer look', () => {
+		const text = 'CRP 1 mg/l 0-5\nTest L 7 mg/l 0-8\nTSH 3 mIU/l wg wieku';
+		const doubts = (ocr: boolean) => parsePage(text, 1, ocr).rows.map((r) => r.doubt);
+		expect(doubts(false)).toEqual([null, 'name', 'range']);
+		expect(doubts(true)).toEqual(['scan', 'scan', 'scan']);
+	});
 	it('extracts Polish labels, qualifiers, dates, range and page as unchecked suggestions', () => {
 		const { date, rows } = parsePage(
 			'Data urodzenia: 2001-02-03\nData pobrania: 09.11.2026 10:30\nPłytki krwi   ≤ 100,25    tys/µl   120 – 350\nCRP  <0,1 mg/l 0-5',

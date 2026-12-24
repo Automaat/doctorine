@@ -1,13 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import Page from './+page.svelte';
+import { stubDialogs } from '$lib/testDialogs';
+import { choose } from './testing';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
 
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
@@ -30,17 +33,17 @@ it('waits for the check-in and journal load, then unmounts while editing', async
 		return [];
 	});
 	render(Page, { data: { user } });
-	const skip = await screen.findByText('Pomiń wpis');
+	const skip = await screen.findByRole('button', { name: 'Skip' });
 	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
 	await fireEvent.click(skip);
-	await screen.findByText('Loading journal…');
+	await screen.findByText('Loading the journal…');
 	expect(screen.queryByText('Work and hobbies')).toBeNull();
 	expect(api.get).toHaveBeenCalledTimes(2);
 	finish();
-	await screen.findByText('No device totals for this day.');
+	await screen.findByText('No totals for this day');
 	const request = vi.mocked(api.get).mock.calls.find(([path]) => path === aggregates);
 	expect(request?.[1]?.signal?.aborted).toBe(false);
-	await fireEvent.click(screen.getByText('Add entry'));
+	await choose('Add entry', 'How I feel');
 	expect(request?.[1]?.signal?.aborted).toBe(true);
 	expect(screen.queryByText('Work and hobbies')).toBeNull();
 	expect(api.post).not.toHaveBeenCalled();
@@ -58,20 +61,20 @@ it('reads retained work by source day and drops the panel on account change', as
 		return [];
 	});
 	const { rerender } = render(Page, { data: { user } });
-	await screen.findByText('No device totals for this day.');
+	await screen.findByText('No totals for this day');
 	const input = screen.getByLabelText('Journal day');
 	await fireEvent.change(input, { target: { value: day } });
 	await fireEvent.blur(input);
-	await screen.findByText('25:00:00');
+	await screen.findByText('25 h');
 	const requests = vi.mocked(api.get).mock.calls.filter(([path]) => path === aggregates);
 	expect(requests).toHaveLength(2);
 	expect(requests[0][1]?.signal?.aborted).toBe(true);
 	expect(requests[1][1]?.query).toEqual({ family: 'work', from: '2026-09-25', to: day });
 	owner = false;
 	await rerender({ data: { user: { ...user, id: 8 } } });
-	await screen.findByText('No entries for this day.');
+	await screen.findByText('The journal is off');
 	expect(requests[1][1]?.signal?.aborted).toBe(true);
-	expect(screen.queryByText('25:00:00')).toBeNull();
+	expect(screen.queryByText('25 h')).toBeNull();
 	expect(screen.queryByText('Work and hobbies')).toBeNull();
 	expect(api.post).not.toHaveBeenCalled();
 });
@@ -85,7 +88,7 @@ it('ignores other purposes, unrelated sources and an untouched work consent', as
 		])
 		.mockResolvedValue([]);
 	render(Page, { data: { user } });
-	await screen.findByText('No entries for this day.');
+	await screen.findByText('The journal is off');
 	expect(screen.queryByText('Work and hobbies')).toBeNull();
 	expect(api.get).toHaveBeenCalledTimes(2);
 });

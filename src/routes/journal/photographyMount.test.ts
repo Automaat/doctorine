@@ -1,14 +1,17 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import total from '../../../lightroom/aggregate.json';
 import Page from './+page.svelte';
+import { stubDialogs } from '$lib/testDialogs';
+import { choose } from './testing';
 
 vi.mock('$lib/apiClient', () => ({
 	api: { get: vi.fn(), post: vi.fn() },
 	ApiError: class extends Error {}
 }));
 
+beforeEach(stubDialogs);
 afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
@@ -17,6 +20,7 @@ afterEach(() => {
 
 const user = { id: 7, username: 'test', name: 'Test', isAdmin: false };
 const photography = { source: 'device', purpose: 'photography', revision: 1, granted: true };
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 const totals = () =>
 	vi.mocked(api.get).mock.calls.filter(([path]) => path === '/api/sync/aggregates');
 
@@ -32,18 +36,17 @@ it('waits for check-in and loading, coexists with Work and hides while editing',
 		.mockReturnValueOnce(entries.promise)
 		.mockResolvedValue([]);
 	render(Page, { data: { user } });
-	const skip = await screen.findByText('Pomiń wpis');
+	const skip = await screen.findByRole('button', { name: 'Skip' });
 	expect(api.get).toHaveBeenCalledExactlyOnceWith('/api/consents');
 	await fireEvent.click(skip);
-	await screen.findByText('Loading journal…');
+	await screen.findByText('Loading the journal…');
 	expect(api.get).toHaveBeenCalledTimes(2);
 	entries.resolve([]);
-	await screen.findByText(/No totals saved/);
-	await screen.findByText('No device totals for this day.');
+	await screen.findByText('No Lightroom totals for this day');
+	await screen.findByText('No totals for this day');
 	const families = totals().map(([, options]) => options?.query?.family);
 	expect(families.sort()).toEqual(['photography', 'work']);
-	screen.getByRole('link', { name: 'Asystent dziennika' });
-	await fireEvent.click(screen.getByText('Add entry'));
+	await choose('Add entry', 'How I feel');
 	expect(screen.queryByText('Photography')).toBeNull();
 	expect(api.post).not.toHaveBeenCalled();
 });
@@ -58,14 +61,14 @@ it('keeps revoked history scoped to the selected day and the signed-in owner', a
 		return [];
 	});
 	const { rerender } = render(Page, { data: { user } });
-	await screen.findByText(/No totals saved/);
-	screen.getByText(/Lightroom access is off/);
+	await screen.findByText('No Lightroom totals for this day');
+	screen.getByText(/Lightroom is off/);
 	const input = screen.getByLabelText('Journal day');
 	await fireEvent.change(input, { target: { value: total.day } });
 	await fireEvent.blur(input);
-	await screen.findByText(/Partial coverage/);
-	expect(screen.getByText('Inferred from captures').nextElementSibling?.textContent).toBe('1 min');
-	expect(screen.getByText('Observed').nextElementSibling?.textContent).toBe('Unknown');
+	await screen.findByText('Only part of the day was recorded');
+	expect(fact('Time estimated from photos')).toBe('1 min');
+	expect(fact('Measured time')).toBe('no data');
 	const requests = totals();
 	expect(requests).toHaveLength(2);
 	expect(requests[0][1]?.signal?.aborted).toBe(true);
@@ -77,7 +80,7 @@ it('keeps revoked history scoped to the selected day and the signed-in owner', a
 		{ ...photography, granted: false, revision: 0 }
 	];
 	await rerender({ data: { user: { ...user, id: 8 } } });
-	await screen.findByText('No entries for this day.');
+	await screen.findByText('The journal is off');
 	expect(requests[1][1]?.signal?.aborted).toBe(true);
 	expect(screen.queryByText('Photography')).toBeNull();
 	expect(totals()).toHaveLength(2);

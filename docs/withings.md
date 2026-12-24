@@ -24,7 +24,7 @@
 
 ## Import
 
-1. Sign in, open **Settings** and select **Connect Withings**. Approve
+1. Sign in, open **Settings → Connections → Withings** and connect the account. Approve
    `user.metrics` for the correct Withings user. One Withings profile can
    belong to only one Doctorine account. The authorization expires after
    ten minutes and can be used once. Personal tokens cannot manage connections.

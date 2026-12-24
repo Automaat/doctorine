@@ -213,7 +213,7 @@ The extension adds these fields from the Personal API
 | activities | `anaerobicTrainingEffect` | `training_anaerobic_effect` | `garmin_training_effect` | score  |
 
 1. With migrations 023 and 024 applied, the owner grants **Garmin · Stress,
-   recovery and training** in **Journal → Consent settings**
+   recovery and training** in **Settings → Consents**
    (`garmin-personal/extended`). This needs no journal or clock grant.
 2. Set `DOCTORINE_GARMIN_EXTENDED_ENABLED=true` on the personal worker only
    and restart it. The default is off. No new migration, scope, connection,

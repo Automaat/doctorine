@@ -12,6 +12,7 @@ afterEach(() => {
 });
 const day = total.day;
 const props = { account: 7, day, granted: true };
+const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 const session = {
 	source: 'doctorine',
 	kind: 'hobby',
@@ -38,14 +39,12 @@ it('renders the Classic preview after v1 handoff and unions overlapping journal 
 				]
 	);
 	render(PhotographySummary, props);
-	await screen.findByText(/Partial coverage/);
-	expect(screen.getByText('Captures').nextElementSibling?.textContent).toBe('3');
-	expect(screen.getByText('Imports').nextElementSibling?.textContent).toBe('Unknown');
-	expect(screen.getByText('Last edits').nextElementSibling?.textContent).toBe('1');
-	expect(screen.getByText('Observed in Journal').nextElementSibling?.textContent).toBe(
-		'12 min 5 s'
-	);
-	expect(screen.getByText('Inferred from captures').nextElementSibling?.textContent).toBe('1 min');
+	await screen.findByText('Only part of the day was recorded');
+	expect(fact('Photos')).toBe('3');
+	expect(fact('Imports')).toBe('no data');
+	expect(fact('Last edits')).toBe('1');
+	expect(fact('Time from the journal')).toBe('12 min');
+	expect(fact('Time estimated from photos')).toBe('1 min');
 	expect(api.get).toHaveBeenCalledWith(
 		'/api/sync/aggregates',
 		expect.objectContaining({ query: { family: 'photography', from: day, to: day } })
@@ -83,12 +82,10 @@ it('distinguishes observed zero from unavailable duration and retains history af
 		.mockResolvedValueOnce([{ ...total, values: { imports: 0 } }])
 		.mockResolvedValueOnce([]);
 	render(PhotographySummary, { ...props, granted: false });
-	await screen.findByText(/access is off/);
+	await screen.findByText(/Lightroom is off/);
 	await screen.findByText('0');
-	expect(screen.getByText('Observed').nextElementSibling?.textContent).toBe('Unknown');
-	expect(screen.getByText('Inferred from captures').nextElementSibling?.textContent).toBe(
-		'Unknown'
-	);
+	expect(fact('Measured time')).toBe('no data');
+	expect(fact('Time estimated from photos')).toBe('no data');
 });
 
 it('hides withdrawn totals and ignores other families and days', async () => {
@@ -100,15 +97,15 @@ it('hides withdrawn totals and ignores other families and days', async () => {
 		])
 		.mockResolvedValueOnce([]);
 	render(PhotographySummary, props);
-	await screen.findByText(/Totals withdrawn/);
-	expect(screen.queryByText('Captures')).toBeNull();
+	await screen.findByText('Totals for this day are withdrawn');
+	expect(screen.queryByText('Photos')).toBeNull();
 });
 
 it('keeps failures distinct from empty days and does not display raw errors', async () => {
 	vi.mocked(api.get).mockRejectedValue(new Error('internal detail'));
 	render(PhotographySummary, props);
-	await screen.findByText(/Totals unavailable/);
-	screen.getByText(/Journal sessions unavailable/);
+	await screen.findByText('Lightroom totals could not load');
+	screen.getByText('Hobby entries could not load');
 	expect(screen.queryByText(/internal detail/)).toBeNull();
 });
 
@@ -119,10 +116,10 @@ it('cancels the old account request and ignores its late response', async () => 
 	await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
 	const signal = vi.mocked(api.get).mock.calls[0][1]?.signal;
 	await rerender({ ...props, account: 9 });
-	await screen.findByText(/No totals saved/);
+	await screen.findByText('No Lightroom totals for this day');
 	expect(signal?.aborted).toBe(true);
 	old.resolve([total]);
 	await old.promise;
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	expect(screen.queryByText('Captures')).toBeNull();
+	expect(screen.queryByText('Photos')).toBeNull();
 });

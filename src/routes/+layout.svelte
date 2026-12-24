@@ -1,72 +1,52 @@
 <script lang="ts">
 	import '@smykla-skalski/sui/styles.css';
 	import '../app.css';
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
-	import {
-		AppShell,
-		Button,
-		IconButton,
-		SideNav,
-		SkipLink,
-		type NavSection
-	} from '@smykla-skalski/sui';
+	import { AppShell, Button, IconButton, SideNav, SkipLink, Toaster } from '@smykla-skalski/sui';
+	import { parseLocale, tr } from '$lib/i18n';
+	import { areaAt, sections } from '$lib/navigation';
+	import { useWords } from '$lib/suiWords';
+	import BottomNav from '$lib/ui/BottomNav.svelte';
 	import type { LayoutData } from './$types';
 
 	let { children, data }: { children: import('svelte').Snippet; data: LayoutData } = $props();
 
-	const sections: NavSection[] = [
-		{
-			items: [
-				{ href: '/', label: 'Dashboard', icon: 'gauge' },
-				{ href: '/weekly', label: 'Weekly', icon: 'calendar' },
-				{ href: '/history', label: 'History', icon: 'history' }
-			]
-		},
-		{
-			label: 'Records',
-			items: [
-				{ href: '/documents', label: 'Documents', icon: 'file' },
-				{ href: '/examinations', label: 'Exams', icon: 'file-valid' },
-				{ href: '/visit', label: 'Visit summary', short: 'Visit', icon: 'plan' },
-				{ href: '/illnesses', label: 'Illnesses', icon: 'book' }
-			]
-		},
-		{
-			label: 'Tracking',
-			items: [
-				{ href: '/journal', label: 'Journal', icon: 'book' },
-				{ href: '/supplements', label: 'Supplements', icon: 'tag' },
-				{ href: '/treatments', label: 'Treatments', icon: 'editor' },
-				{ href: '/weights', label: 'Weight', icon: 'sliders' },
-				{ href: '/measurements', label: 'Measurements', short: 'Measures', icon: 'calendar' },
-				{ href: '/blood-pressure', label: 'Pressure', icon: 'gauge' },
-				{ href: '/experiments', label: 'Habits', icon: 'check' }
-			]
-		},
-		{ items: [{ href: '/settings', label: 'Settings', icon: 'gear' }] }
-	];
-	const pages = sections.flatMap((section) => section.items);
-	const current = $derived(
-		pages.find(({ href }) => page.url.pathname === href || page.url.pathname.startsWith(href + '/'))
-	);
+	untrack(() => useWords(parseLocale(data.locale)));
+
+	const path = $derived(page.url.pathname);
+	const area = $derived(areaAt(path));
 	let collapsed = $state(false);
+	let drawerOpen = $state(false);
+	let more = $state<HTMLButtonElement | null>(null);
+
+	/** The phone hides the shell's own menu button, so focus returns to the one that opened the drawer. */
+	function returnFocus(open: boolean) {
+		if (!open && document.activeElement === document.body) more?.focus({ preventScroll: true });
+	}
 </script>
 
-{#if page.url.pathname === '/login'}
+{#if path === '/login'}
 	{@render children()}
 {:else}
 	<SkipLink href="#content" />
-	<AppShell title={current?.label ?? 'Doctorine'} landmark="none" bind:collapsed>
+	<AppShell
+		title={area?.label ?? 'Doctorine'}
+		landmark="none"
+		bind:collapsed
+		bind:drawerOpen
+		onopenchange={returnFocus}
+	>
 		{#snippet sidebar()}
-			<SideNav title="Doctorine" {sections} current={current?.href}>
+			<SideNav title="Doctorine" sections={sections()} current={area?.href}>
 				{#snippet foot()}
 					{#if data.user}
 						<form method="POST" action="/logout" class="flex items-center justify-between gap-2">
 							{#if collapsed}
-								<IconButton type="submit" icon="sign-out" label="Logout" />
+								<IconButton type="submit" icon="sign-out" label={tr('Wyloguj', 'Log out')} />
 							{:else}
 								<span class="truncate text-sm">{data.user.name || data.user.username}</span>
-								<Button type="submit" tone="ghost">Logout</Button>
+								<Button type="submit" tone="ghost">{tr('Wyloguj', 'Log out')}</Button>
 							{/if}
 						</form>
 					{/if}
@@ -77,4 +57,6 @@
 			{@render children()}
 		</main>
 	</AppShell>
+	<BottomNav {path} open={drawerOpen} bind:more onmore={() => (drawerOpen = true)} />
 {/if}
+<Toaster />

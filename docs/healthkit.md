@@ -4,8 +4,8 @@
 
 HealthKit starts off. Keep the existing journal client and its key unchanged.
 
-1. In Doctorine, grant the desired HealthKit types under Journal → Consent
-   settings. In [Device sync](device-sync.md), approve a separate client
+1. In Doctorine, grant the desired types under **Settings → Consents →
+   Phone**. In [Device sync](device-sync.md), approve a separate client
    for just those types. Journal, monitor and other device scopes cannot
    share this key. Each type is tied to its approved consent revision.
 2. In the unlocked iPhone journal, open Apple Health. Check the account and
@@ -15,7 +15,7 @@ HealthKit starts off. Keep the existing journal client and its key unchanged.
    The journal key still requires user presence.
 3. Enter each approved revision and choose **Allow read and upload** for
    that type. Review the system prompt. Check the status on the phone and
-   refresh Device sync for the server cursor and last sync for each type.
+   refresh **Phone and computer** for the server cursor and last sync for each type.
 
 The app requests read access only. The first query
 starts at midnight UTC on the opt-in day. A partial first day can include

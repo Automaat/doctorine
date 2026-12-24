@@ -1,3 +1,6 @@
+import { formatMinutes, formatNumber } from '$lib/format';
+import { tr } from '$lib/i18n';
+
 export interface WorkDay {
 	day: string;
 	coverage?: 'partial' | 'complete';
@@ -27,28 +30,38 @@ export function observedStreak(days: WorkDay[], day: string) {
 	return count;
 }
 
+/** Prints a second of the local day. A day that gains an hour runs past 24:00. */
 function clock(seconds: number) {
-	return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+	return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60]
 		.map((part) => String(part).padStart(2, '0'))
 		.join(':');
 }
 
-export function workMetrics(row: WorkDay) {
-	const labels = {
-		start_second: 'Start',
-		finish_second: 'Finish',
-		active_seconds: 'Active',
-		longest_seconds: 'Longest session',
-		breaks: 'Breaks',
-		switches: 'App switches',
-		coding_seconds: 'Coding',
-		evening_seconds: 'Evening',
-		editing_seconds: 'Photo editing',
-		hobby_seconds: 'Hobbies'
+type WorkMetric = { label: string; value: string };
+
+/** Splits a day into its headline figures and the rest, leaving out what was never measured. */
+export function workMetrics(row: WorkDay): { main: WorkMetric[]; more: WorkMetric[] } {
+	const time = (seconds: number) => formatMinutes(seconds / 60);
+	const amount = (value: number) => formatNumber(value);
+	const pick = (metrics: [string, string, (value: number) => string][]) =>
+		metrics.flatMap(([field, label, print]) => {
+			const value = row.values?.[field];
+			return value === undefined ? [] : [{ label, value: print(value) }];
+		});
+	return {
+		main: pick([
+			['active_seconds', tr('Czas aktywny', 'Active'), time],
+			['start_second', tr('Początek', 'Start'), clock],
+			['finish_second', tr('Koniec', 'Finish'), clock],
+			['breaks', tr('Przerwy', 'Breaks'), amount]
+		]),
+		more: pick([
+			['longest_seconds', tr('Najdłuższa sesja', 'Longest session'), time],
+			['switches', tr('Zmiany aplikacji', 'App switches'), amount],
+			['coding_seconds', tr('Programowanie', 'Coding'), time],
+			['evening_seconds', tr('Wieczorem', 'Evening'), time],
+			['editing_seconds', tr('Obróbka zdjęć', 'Photo editing'), time],
+			['hobby_seconds', tr('Hobby', 'Hobbies'), time]
+		])
 	};
-	return Object.entries(labels).map(([field, label]) => {
-		const value = row.values?.[field];
-		if (value === undefined) return [label, 'Unavailable'];
-		return [label, field === 'breaks' || field === 'switches' ? String(value) : clock(value)];
-	});
 }

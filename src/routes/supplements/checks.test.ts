@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
 import type { Day } from '$lib/supplements';
@@ -51,31 +51,35 @@ function preview(): Day {
 	};
 }
 
+const warning = (title: string) =>
+	screen.getByText(title, { selector: '.sui-callout-title' }).closest<HTMLElement>('.sui-callout')!;
+
 it('keeps duplicates visible with unknown coverage and shows sources and distinct daily and habitual comparisons', async () => {
 	render(Checks, { props: { day: preview() } });
-	expect(screen.getByText('Possible duplicate · Zinc')).toBeTruthy();
-	expect(screen.getByText('Blend #2')).toBeTruthy();
-	expect(screen.getByText(/500 IU.*Time unknown/)).toBeTruthy();
-	expect(screen.getByText(/Possible timing conflict · Synthroid/)).toBeTruthy();
-	expect(screen.getByText(/2026-03-29 · 08:00/)).toBeTruthy();
-	expect(screen.getByRole('link', { name: /DailyMed · Synthroid/ }).getAttribute('rel')).toContain(
+	const duplicate = within(warning('Possible duplicate · Zinc'));
+	expect(duplicate.getAllByText('Blend')).toHaveLength(2);
+	expect(duplicate.getByText(/500 IU.*time unknown/)).toBeTruthy();
+	expect(duplicate.getByRole('link', { name: /NIH ODS, supplement safety/ })).toBeTruthy();
+	const conflict = within(warning('Possible timing conflict · Synthroid'));
+	expect(conflict.getByText(/29 Mar 2026, 08:00/)).toBeTruthy();
+	expect(conflict.getByRole('link', { name: /DailyMed, Synthroid/ }).getAttribute('rel')).toContain(
 		'noreferrer'
 	);
-	expect(screen.getByRole('link', { name: /NIH ODS · Supplement safety/ })).toBeTruthy();
+	expect(screen.getByText(/No warning does not mean a combination is safe/)).toBeTruthy();
 	const population = screen.getByRole('combobox');
-	expect(screen.queryByText(/40 mg\/day · US/)).toBeNull();
+	expect(screen.queryByText(/up to 40 mg\/day/)).toBeNull();
 	await fireEvent.change(population, { target: { value: 'other' } });
-	expect(screen.queryByText(/US adult upper limit/)).toBeNull();
+	expect(screen.queryByText(/up to 40 mg\/day/)).toBeNull();
 	await fireEvent.change(population, { target: { value: 'adult' } });
-	expect(screen.getByText(/Cycle average · 40 mg\/day · comparison undetermined/)).toBeTruthy();
-	expect(screen.getByText(/Selected day · 80 mg · above daily reference/)).toBeTruthy();
-	expect(screen.getByText(/Cycle average · 400 mg\/day · above habitual limit/)).toBeTruthy();
+	expect(screen.getByText(/Average a day · 40 mg, comparison undetermined/)).toBeTruthy();
+	expect(screen.getByText(/This day · 80 mg, above the daily reference/)).toBeTruthy();
+	expect(screen.getByText(/Average a day · 400 mg, above the habitual limit/)).toBeTruthy();
 	expect(screen.getByText(/Food intake is unknown/)).toBeTruthy();
 	expect(screen.getByText(/Supplements and medicines only/)).toBeTruthy();
 	expect(screen.getByText(/Partial calculation/)).toBeTruthy();
 	for (const mineral of ['Magnesium', 'Zinc']) {
 		expect(
-			screen.getByRole('link', { name: new RegExp(mineral + ' · Table 3') }).getAttribute('href')
+			screen.getByRole('link', { name: new RegExp(mineral + ', Table 3') }).getAttribute('href')
 		).toContain('ods.od.nih.gov');
 	}
 });
@@ -117,14 +121,12 @@ it.each([true, false])(
 		}
 		render(Checks, { props: { day } });
 		await fireEvent.change(screen.getByRole('combobox'), { target: { value: 'adult' } });
-		expect(screen.getByText(/Cycle average · 39 mg\/day · comparison undetermined/)).toBeTruthy();
-		expect(screen.getByText(/Selected day · 39 mg · comparison undetermined/)).toBeTruthy();
+		expect(screen.getByText(/Average a day · 39 mg, comparison undetermined/)).toBeTruthy();
+		expect(screen.getByText(/This day · 39 mg, comparison undetermined/)).toBeTruthy();
 		expect(
-			screen.getByText(`Cycle average · ${magnesium} mg/day · comparison undetermined`)
+			screen.getByText(`Average a day · ${magnesium} mg, comparison undetermined`)
 		).toBeTruthy();
-		expect(
-			screen.getByText(`Selected day · ${magnesium} mg · comparison undetermined`)
-		).toBeTruthy();
+		expect(screen.getByText(`This day · ${magnesium} mg, comparison undetermined`)).toBeTruthy();
 	}
 );
 
@@ -165,8 +167,8 @@ it('shows missing information without asserting a conflict', () => {
 	day.levothyroxine.push({ ...day.levothyroxine[0], offset: 1, date: '2026-03-30' });
 	render(Checks, { props: { day } });
 	expect(screen.getByText(/Timing unresolved/)).toBeTruthy();
-	expect(screen.getByText(/Medication time unknown/)).toBeTruthy();
-	expect(screen.getByText(/DailyMed · Levothyroxine sodium tablets/)).toBeTruthy();
+	expect(screen.getByText(/medication time unknown/)).toBeTruthy();
+	expect(screen.getByText(/DailyMed, Levothyroxine sodium tablets/)).toBeTruthy();
 	expect(screen.queryByText(/Possible timing conflict/)).toBeNull();
 });
 
@@ -186,6 +188,6 @@ it('refreshes checks when a selected day has no active doses or applicable medic
 	await fireEvent.click(screen.getByText('Tomorrow'));
 	expect(screen.getByText(/No matching levothyroxine/)).toBeTruthy();
 	expect(screen.queryByText(/Possible timing conflict|Possible duplicate/)).toBeNull();
-	expect(screen.getByText(/Cycle average · 400 mg\/day · above habitual limit/)).toBeTruthy();
-	expect(screen.getAllByText(/Selected day · 0 mg · comparison undetermined/)).toHaveLength(2);
+	expect(screen.getByText(/Average a day · 400 mg, above the habitual limit/)).toBeTruthy();
+	expect(screen.getAllByText(/This day · 0 mg, comparison undetermined/)).toHaveLength(2);
 });

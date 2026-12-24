@@ -5,6 +5,7 @@ import {
 	type CalendarDate
 } from '@internationalized/date';
 import type { Night } from '$lib/homeAssistant';
+import { localeTag, tr } from '$lib/i18n';
 
 export interface Reading {
 	day: string;
@@ -33,9 +34,11 @@ export interface Sync {
 	lag_seconds: number | null;
 }
 
+const firstEnd = '0001-01-14';
+
 export function reviewDays(end: string | null, today: CalendarDate) {
 	let last = today;
-	if (end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= '0001-01-14' && end <= today.toString()) {
+	if (end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= firstEnd && end <= today.toString()) {
 		try {
 			last = parseDate(end);
 		} catch {
@@ -43,6 +46,17 @@ export function reviewDays(end: string | null, today: CalendarDate) {
 		}
 	}
 	return Array.from({ length: 14 }, (_, i) => last.subtract({ days: 13 - i }).toString());
+}
+
+/** The addresses of the weeks around the one shown. Null where there is no such week. */
+export function nearbyWeeks(end: string, today: string) {
+	const day = parseDate(end);
+	const before = day.subtract({ days: 7 }).toString();
+	const after = day.add({ days: 7 }).toString();
+	return {
+		previous: before >= firstEnd ? `/weekly?end=${before}` : null,
+		next: end >= today ? null : after >= today ? '/weekly' : `/weekly?end=${after}`
+	};
 }
 
 const metrics = [
@@ -72,12 +86,20 @@ export function delayed(sync: Sync) {
 	return sync.lag_seconds !== null && sync.lag_seconds >= 86400;
 }
 
-export function localStamp(row: Reading) {
-	if (!row.observed_at) return 'Date only';
-	return new Date(row.observed_at).toLocaleTimeString('en-GB', {
-		timeZone: row.timezone,
-		timeZoneName: 'shortOffset'
-	});
+/** The local time of a reading. The offset tells apart times repeated by a clock change. */
+export function localStamp(row: Reading, offset = true) {
+	if (!row.observed_at) return tr('bez godziny', 'no time');
+	const options: Intl.DateTimeFormatOptions = {
+		hour: '2-digit',
+		minute: '2-digit',
+		timeZoneName: offset ? 'shortOffset' : undefined
+	};
+	const at = new Date(row.observed_at);
+	try {
+		return at.toLocaleTimeString(localeTag(), { ...options, timeZone: row.timezone });
+	} catch {
+		return at.toLocaleTimeString(localeTag(), options);
+	}
 }
 
 function duration(row: Reading) {
@@ -121,14 +143,6 @@ export function mean(values: (number | null)[]) {
 		count: known.length,
 		value: known.length ? known.reduce((a, b) => a + b, 0) / known.length : null
 	};
-}
-
-export function format(value: number | null, unit: string) {
-	if (value === null) return '—';
-	return (
-		value.toLocaleString('en-GB', { maximumFractionDigits: 2 }) +
-		(unit === 'count' ? '' : ' ' + unit)
-	);
 }
 
 function deviceDayInProgress(day: string, timezone: string, instant: number) {
@@ -214,7 +228,18 @@ export function reviewSeries(
 					return day === today || value === null || before === null ? null : value - before;
 				})
 			);
-			return { label, metric, unit, points, periodDays, excludedDays, current, prior, change };
+			return {
+				label,
+				metric,
+				definition,
+				unit,
+				points,
+				periodDays,
+				excludedDays,
+				current,
+				prior,
+				change
+			};
 		})
 		.filter(
 			(s) =>
