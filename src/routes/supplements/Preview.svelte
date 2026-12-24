@@ -121,7 +121,7 @@
 	}
 	@media (max-width: 47.9375rem) {
 		.days {
-			grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+			grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
 		}
 	}
 </style>

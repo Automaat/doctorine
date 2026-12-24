@@ -1,21 +1,23 @@
 import { expect, test } from '@playwright/test';
 
-test('dashboard and primary pages load', async ({ page }) => {
+test('every area opens from the sidebar', async ({ page }) => {
 	await page.goto('/');
-	await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-
-	await page.getByRole('link', { name: 'Documents' }).first().click();
-	await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
-
-	await page.getByRole('link', { name: 'Exams' }).first().click();
-	await expect(page.getByRole('heading', { name: 'Examinations' })).toBeVisible();
-
-	await page.getByRole('link', { name: 'Supplements' }).first().click();
-	await expect(page.getByRole('heading', { name: 'Supplements' })).toBeVisible();
-
-	await page.getByRole('link', { name: 'Weight' }).first().click();
-	await expect(page.getByRole('heading', { name: 'Weight' })).toBeVisible();
-
-	await page.getByRole('link', { name: 'Illnesses' }).first().click();
-	await expect(page.getByRole('heading', { name: 'Illnesses' })).toBeVisible();
+	const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+	await expect(heading).toHaveText('Today');
+	const sidebar = page.getByRole('navigation', { name: 'Doctorine pages' });
+	for (const [link, title] of [
+		['Week', 'Weekly review'],
+		['Journal', 'Journal'],
+		['Results', 'Lab results'],
+		['Measurements', 'Measurements'],
+		['Medicines', 'Supplements'],
+		['Conditions', 'Conditions'],
+		['Doctor visit', 'Doctor visit'],
+		['Habits', 'Habit experiments'],
+		['Settings', 'Settings'],
+		['Today', 'Today']
+	]) {
+		await sidebar.getByRole('link', { name: link, exact: true }).click();
+		await expect(heading).toHaveText(title);
+	}
 });

@@ -1,15 +1,15 @@
 # Journal comparisons
 
-Open **Porównania** at `/journal/comparisons` in a signed-in session. The
-first report uses **Wszystko** and the last 90 completed local days. Each
-question stays in catalog order, including questions without observations.
+Open **Comparisons** at `/journal/comparisons` in a signed-in session. The
+first report uses **All comparisons** and the last 90 completed local days. Each
+question keeps its catalog order within its group, ready ones first.
 You can select one question, change the period, select isolated observations
 or runs, or inspect a different lag. The first report does not pick a winner.
 
 The daily plan suggests one routine check-in at a comparable time each day.
 Energy, sleepiness and mood are optional. Skipping an answer leaves it
 missing. A day without an opportunity, a day with no attempt, and an attempt
-with no reported enjoyment are distinct. **Wstrzymaj plan** hides the
+with no reported enjoyment are distinct. **Pause the plan** hides the
 suggestion for that account in this tab until resumed or the tab closes.
 The tab stores only a pause flag. This has no effect on recording, permissions,
 schedules, reminders, delivery or the other clients.
@@ -27,7 +27,7 @@ schedules, reminders, delivery or the other clients.
 - Select a private question separately and confirm a single read. Sensitive
   ratings also require the existing sensitive grant. Private dates and
   results stay out of query strings, notifications, Telegram, digests and
-  assistant inputs. **Wszystko** never reads a selected private comparison.
+  assistant inputs. **All comparisons** never reads a selected private comparison.
   Closing or hiding the tab, changing the choice or withdrawing clears the
   rendered result and cancels pending requests. Each new read checks current
   owner permissions and revisions.

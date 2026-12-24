@@ -1,7 +1,6 @@
 # Journal and consent
 
-Open **Journal → Consent settings**, also linked from **Settings**. Everything
-starts off. Grant Doctorine journal access to record events. The optional
+Open **Settings → Consents**. Everything starts off. Grant Doctorine journal access to record events. The optional
 libido scale also requires the separate sensitive rating grant. Revoking a
 grant stops new collection. You can still read, export and withdraw saved
 entries. A withdrawal hides the entry from current results but retains earlier
@@ -11,7 +10,7 @@ See [Device sync](device-sync.md) for pairing, structured journal uploads,
 daily aggregate schemas and owner recovery after a device is disconnected.
 
 When journal access is on, answer the [optional check-in](journal-observations.md)
-or choose **Pomiń wpis** before viewing entries. Device sleep data still
+or choose **Skip** before viewing entries. Device sleep data still
 requires a separate request after a morning rating. The check-in and **Zapisz
 senność** use the local date, time and UTC offset when the form opens, even
 when viewing history. For a past event, choose the local day, then **Add entry**.
@@ -59,11 +58,11 @@ callback queries and skips other queued updates without reading message text.
    Never share the reminder bot, configure a webhook or run a second poller.
    Keep tokens and identifiers outside the repository. Configure only the API
    through its protected environment, using the following variables.
-2. In **Journal → Consent settings**, grant **Telegram · Safe journal buttons only**.
-   This is independent of manual journal consent. Click **Send pairing button**.
-   Tap **Połącz** in the verified private chat within five minutes. Back in the
-   journal, click **Refresh connection and entries** to confirm pairing.
-3. Click **Send energy menu**. Tap **1** (low) through **5** (high) once.
+2. In **Settings → Consents**, turn on **Entries from Telegram**.
+   This is independent of manual journal consent. Click **Connect Telegram**.
+   Tap **Połącz** in the verified private chat within five minutes. Back in
+   Doctorine, click **Refresh connection** to confirm pairing.
+3. Click **Send energy question**. Tap **1** (low) through **5** (high) once.
    Tap **Cofnij ocenę** in that same menu to withdraw it. The entire menu lasts
    five minutes. A new menu invalidates the previous buttons. Refresh in
    Doctorine to see the entry. You can still withdraw it there after expiry.
@@ -116,7 +115,7 @@ again.
 ### Optional interviews and quick events
 
 Pairing leaves all interviews and the quick shortcut off. To opt in, use
-**Journal → Consent settings → Optional schedule** in the paired account.
+**Settings → Consents → Scheduled questions** in the paired account.
 Check the displayed bot time zone. Leave unwanted times blank, set the
 daytime count to Off, One or Two and choose **Save schedule**. Only this
 account can change delivery. A silent prompt still appears in Telegram.
@@ -426,9 +425,9 @@ and only for its own message. The consumer never decodes a message text field.
    Presence accepts `person` or `device_tracker`, the others require `sensor`.
    Object IDs match `[a-z0-9_]{1,200}`. Duplicate keys, repeated entities,
    additional keys and overlap with room sensors are invalid. Restart the backend.
-3. Connect Home Assistant in **Settings**. In **Journal → Consent settings**
-   grant each desired type separately. Return to **Settings → Optional context**
-   to refresh a single type or explicitly enable its daily schedule. Neither
+3. Connect Home Assistant in **Settings → Connections**. In **Settings →
+   Consents** turn on each desired type separately. Return to **Conditions at
+   home** on the Home Assistant page to refresh a single type or explicitly enable its daily schedule. Neither
    connecting nor granting consent starts a collection. A manual refresh or
    the first scheduled refresh includes the preceding eight days of history.
 
@@ -484,7 +483,7 @@ schema 025 and prior images. The down migration destroys context data.
 
 ## Outdoor context
 
-Open **Journal → Consent settings**. Weather and air have independent
+Open **Settings → Consents**. Weather and air have independent
 permissions, both off by default. Each refresh discloses a one-degree grid
 point, UTC date range, requested metrics and the server IP to Open-Meteo.
 The provider can infer a region and an interest in that date. Requests contain
@@ -645,7 +644,7 @@ PostgreSQL database using `DOCTORINE_TEST_DATABASE_URL` and
 `go test ./internal/db ./internal/journal ./internal/server` in
 `backend-go`.
 
-**To stop collection**, revoke the applicable grants in Consent settings and
+**To stop collection**, turn off the applicable consents in **Settings → Consents** and
 disable any connected collectors. For Telegram, disconnect, set
 `DOCTORINE_JOURNAL_TELEGRAM_ENABLED=false` and restart the API. Keep the
 current application and schema 029. See [Device sync](device-sync.md#extension-and-lifecycle)

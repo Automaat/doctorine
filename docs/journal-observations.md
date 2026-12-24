@@ -2,10 +2,10 @@
 
 Use the signed-in [journal](journal.md) with the existing Doctorine journal
 grant. Each answer is optional. The short check-in offers energy, sleepiness
-and mood before results. Open **Więcej pytań** for additional questions or
-choose **Pomiń wpis** to continue without saving. Skipping the entire form
+and mood before results. Open **More questions** for additional questions or
+choose **Skip** to continue without saving. Skipping the entire form
 creates no record. Individual omissions stay absent. Each scale names its
-endpoints in Polish. Higher means more of the named attribute, or a better
+endpoints in words. Higher means more of the named attribute, or a better
 mood or day. A 5 for difficulty means starting was very difficult.
 
 ## Input for #497

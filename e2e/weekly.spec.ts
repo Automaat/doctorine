@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const day = '2026-03-29';
 const weight = {
@@ -90,9 +90,32 @@ const fixtures: Record<string, unknown[]> = {
 	]
 };
 
+/** One day of the table. Its button opens the sources, gaps, bedroom air and other weigh-ins. */
+const recordOf = (page: Page, date: string) => page.locator('#day-' + date);
+
+async function open(record: Locator) {
+	await record.getByRole('button').click();
+	await expect(record.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** One measurement of an opened day. */
+const measurement = (record: Locator, name: string) =>
+	record.locator('dl > div').filter({ has: record.page().getByText(name, { exact: true }) });
+
+/** One measurement's weekly average with its change. */
+const average = (page: Page, name: string) =>
+	page
+		.getByRole('main')
+		.getByRole('listitem')
+		.filter({ has: page.getByText(name, { exact: true }) });
+
+/** Opens the table with the day counts behind each average. */
+const openMethod = (page: Page) =>
+	page.getByRole('main').getByText('Averages and comparison', { exact: true }).click();
+
 for (const [status, message] of [
-	[403, 'Follow-up ownership cannot be verified for this account.'],
-	[503, 'Could not load follow-ups. Please try again.']
+	[403, 'The follow-up plan is not available for this account'],
+	[503, 'Could not load follow-ups. Please try again']
 ] as const) {
 	test(`handles plan error ${status} without requesting legacy orders`, async ({ page }) => {
 		const paths: string[] = [];
@@ -108,15 +131,24 @@ for (const [status, message] of [
 		await expect(main).toContainText(message);
 		await expect(main).not.toContainText('Synthetic private detail');
 		await expect(main).not.toContainText('No open follow-ups');
-		await expect(page.locator('#day-' + day)).toContainText('Weight · 70 kg');
+		const record = recordOf(page, day);
+		await expect(record.getByRole('cell', { name: '70', exact: true })).toBeVisible();
+		await open(record);
+		await expect(measurement(record, 'Weight')).toContainText('70 kg');
 		expect(paths).toContain('/api/weekly/plan');
 		expect(paths).not.toContain('/api/test-orders');
+		await expect(main.getByRole('button', { name: 'Show summary' })).toBeVisible();
+		expect(paths).not.toContain('/api/journal/comparisons');
 	});
 }
 
 test.describe('browser ahead of the device', () => {
 	test.use({ timezoneId: 'Pacific/Kiritimati' });
 
+	/**
+	 * The second half drops the day's training. Before the first session sync, the steps reading
+	 * still marks this device day as open.
+	 */
 	test('keeps Warsaw records but compares only finished weekdays', async ({ page }) => {
 		await page.clock.setFixedTime(new Date('2026-03-29T11:00:00Z'));
 		const daily = [
@@ -154,30 +186,39 @@ test.describe('browser ahead of the device', () => {
 			})
 		);
 		await page.goto('/weekly');
+		const main = page.getByRole('main');
+		await expect(main).toContainText('24 Mar – 30 Mar 2026 · today is still in progress');
+		await main.getByRole('button', { name: 'Choose a date' }).click();
 		await expect(page.getByLabel('Week ending')).toHaveValue('2026-03-30');
-		await expect(page.getByRole('main')).toContainText('No open follow-ups.');
-		const card = (name: string) =>
-			page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
-		await expect(card('Steps')).toContainText('5,000 · 1/5 days');
-		await expect(card('Steps')).toContainText('Previous · 4,000 · 1/5 days');
-		await expect(card('Steps')).toContainText('Change +1,000 · 1 paired');
-		await expect(card('Training')).toContainText('30 min · 1/5 days');
-		await expect(card('Training')).toContainText('Previous · 20 min · 1/5 days');
-		await expect(card('Training')).toContainText('Change +10 min · 1 paired');
-		await expect(card('Training')).toContainText(day);
-		const record = page.locator('#day-' + day);
-		await expect(record).toContainText('Steps · 600');
-		await record.getByText(/Sources and gaps/).click();
-		await expect(record).toContainText('Training · 5 min');
+		await page.keyboard.press('Escape');
+		await expect(main).toContainText('No open follow-ups.');
+		const averages = async () => {
+			await expect(average(page, 'Steps')).toContainText('5,000');
+			await expect(average(page, 'Steps')).toContainText('change +1,000');
+			await expect(average(page, 'Training')).toContainText('30 min');
+			await expect(average(page, 'Training')).toContainText('change +10 min');
+			await openMethod(page);
+			await expect(main.getByRole('row', { name: 'Steps 1/5 4,000 (1/5) 1' })).toBeVisible();
+			await expect(main.getByRole('row', { name: 'Training 1/5 20 min (1/5) 1' })).toBeVisible();
+			await expect(main).toContainText(
+				'Steps and training skip days still in progress: Sun 29 Mar, Mon 30 Mar.'
+			);
+		};
+		await averages();
+		const record = recordOf(page, day);
+		await expect(record.getByRole('cell', { name: '600', exact: true })).toBeVisible();
+		await open(record);
+		await expect(measurement(record, 'Steps')).toContainText('600');
+		await expect(measurement(record, 'Training')).toContainText('5 min');
+		await expect(measurement(record, 'Training')).toContainText('12:15–12:20 · time in Warsaw');
 
-		// Before the first session sync, the steps reading still marks this device day as open.
 		rows = rows.filter((row) => row.sample_id !== 'training-' + day);
 		await page.reload();
-		await expect(record).toContainText('Steps · 600');
-		await expect(record).not.toContainText('Training · 5 min');
-		await expect(card('Training')).toContainText('30 min · 1/5 days');
-		await expect(card('Training')).toContainText('Previous · 20 min · 1/5 days');
-		await expect(card('Training')).toContainText('Change +10 min · 1 paired');
+		await open(record);
+		await expect(measurement(record, 'Steps')).toContainText('600');
+		await expect(measurement(record, 'Training')).toHaveCount(0);
+		await expect(record).toContainText(/No data · .*Training/);
+		await averages();
 	});
 });
 
@@ -203,11 +244,16 @@ test('preserves the plan and an explicit decision when the integration is unavai
 	});
 	await page.goto('/weekly?end=' + day);
 	const main = page.getByRole('main');
-	await expect(main).toContainText('Room history unavailable.');
-	await expect(main).toContainText('No sync history.');
-	await expect(main).toContainText('Scheduled review · Due today');
-	await expect(main).toContainText('Decision · repeat');
-	await expect(main).toContainText('0/7 days');
+	const sources = main.getByRole('group').filter({ hasText: 'Data sources' });
+	await sources.getByText('Data sources', { exact: true }).click();
+	await expect(sources.getByText('Could not load bedroom air readings')).toBeVisible();
+	await expect(sources.getByText('No device is connected')).toBeVisible();
+	const next = main.getByRole('listitem').filter({ hasText: 'Scheduled review' });
+	await expect(next).toContainText('Due today');
+	const habit = main.getByRole('listitem').filter({ hasText: 'Walk for 10 minutes after lunch' });
+	await expect(habit).toContainText('Repeat it');
+	await openMethod(page);
+	await expect(main.getByRole('row', { name: 'Weight 0/7 — (0/7) 0' })).toBeVisible();
 	await expect(main).not.toContainText('0 kg');
 });
 
@@ -230,8 +276,11 @@ test('queries the selected fourteen calendar days without treating fallback as s
 		return route.fulfill({ json: [] });
 	});
 	await page.goto('/weekly?end=' + day);
-	await expect(page.getByRole('main')).toContainText('Fallback window, no measured sleep interval');
-	await expect(page.getByRole('main')).not.toContainText('During sleep');
+	const main = page.getByRole('main');
+	await open(recordOf(page, day));
+	await expect(main).toContainText('fixed hours, as no sleep was measured');
+	await expect(main).not.toContainText('during sleep');
+	await main.getByRole('button', { name: 'Choose a date' }).click();
 	await page.getByLabel('Week ending').fill('2026-01-03');
 	const request = page.waitForRequest((req) => req.url().includes('/api/measurements/daily?'));
 	await page.getByRole('button', { name: 'Show week' }).click();
@@ -239,7 +288,10 @@ test('queries the selected fourteen calendar days without treating fallback as s
 	expect(query.get('from')).toBe('2025-12-21');
 	expect(query.get('to')).toBe('2026-01-03');
 	expect(query.get('metrics')).not.toContain('co2');
-	await expect(page.locator('#day-2026-01-03')).toContainText('Average 740 ppm');
+	await open(recordOf(page, '2026-01-03'));
+	await expect(measurement(recordOf(page, '2026-01-03'), 'Bedroom air')).toContainText(
+		'average 740 ppm'
+	);
 });
 
 for (const width of [320, 768, 1280]) {
@@ -251,28 +303,38 @@ for (const width of [320, 768, 1280]) {
 		await page.goto('/weekly?end=' + day);
 		const main = page.getByRole('main');
 		await expect(main.getByRole('heading', { name: 'Weekly review' })).toBeVisible();
-		await expect(main.getByRole('link', { name: 'Follow up · test' })).toHaveAttribute(
+		await expect(main.getByRole('link', { name: 'Scheduled review' })).toHaveAttribute(
 			'href',
 			'/#order-9'
 		);
-		await expect(main).toContainText('Scheduled review · Due today');
-		await expect(main).toContainText('Week 1 has fewer than 5 entries.');
-		await expect(main).toContainText('1/7 logged');
-		await expect(main).toContainText('Delayed (24h or more)');
+		await expect(main.getByText('Due today')).toBeVisible();
+		await expect(
+			main.getByRole('listitem').filter({ hasText: 'Walk for 10 minutes after lunch' })
+		).toContainText(/entries this week\s+1\s+of\s+7/);
+
+		const latest = recordOf(page, day);
+		await expect(latest).toContainText('6 h 51 min');
+		await expect(latest).toContainText('new source');
+		await open(latest);
+		await expect(measurement(latest, 'Sleep')).toContainText('6 h 51 min');
+		await expect(measurement(latest, 'Bedroom air')).toContainText('CO₂ no average, peak 800 ppm');
+		await expect(measurement(latest, 'Bedroom air')).toContainText('during sleep');
+		await expect(latest).toContainText('New source from this day · Weight');
+		await expect(average(page, 'Weight')).toContainText('change −1');
+		await latest.getByLabel('Weigh-in to use, in this view only').selectOption({ index: 1 });
+		await expect(average(page, 'Weight')).toContainText('change +1');
+		await expect(latest).not.toContainText(/new source/i);
+		await expect(measurement(latest, 'Weight')).toContainText('corrected');
+
+		await openMethod(page);
+		await expect(main.getByRole('row', { name: 'Weight 1/7 71 kg (1/7) 1' })).toBeVisible();
+		await main.getByText('Treatment changes', { exact: true }).click();
 		await expect(main.getByRole('link', { name: /Example/ })).toHaveAttribute(
 			'href',
 			'/treatments#event-3'
 		);
-		const latest = page.locator('#day-' + day);
-		await expect(latest).toContainText('During sleep · No average · Peak 800 ppm');
-		await expect(latest).toContainText('Sleep · 411 min');
-		await expect(latest).toContainText('Source changed · Weight');
-		await expect(main).toContainText('Change -1 kg · 1 paired');
-		await latest.getByLabel('Weigh-in for ' + day).selectOption({ index: 1 });
-		await expect(main).toContainText('Change +1 kg · 1 paired');
-		await expect(latest).not.toContainText('Source changed');
-		await latest.getByText(/Sources and gaps/).click();
-		await expect(latest).toContainText('Revision 2 (corrected)');
+		await main.getByText('Data sources', { exact: true }).click();
+		await expect(main).toContainText('Weight · no new data · last synced 27 Mar 2026');
 		expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 	});
 }

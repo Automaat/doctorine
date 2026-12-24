@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invalidate } from '$app/navigation';
+import { invalidate, onNavigate } from '$app/navigation';
 import { api } from '$lib/apiClient';
 import { stubDialogs } from '$lib/testDialogs';
 import { load } from './+page';
@@ -240,3 +240,35 @@ it('names missing training details once and lists the ones a watch sent', () => 
 	expect(screen.getByText('Aerobic effect').nextElementSibling?.textContent?.trim()).toBe('3.5');
 	expect(screen.getAllByText('Moving time and training effects are missing')).toHaveLength(1);
 });
+
+const picker = () => screen.getByRole('button', { name: /^Choose a month, now/ });
+
+it('returns focus to the month after a retry brings the readings back', async () => {
+	const { rerender } = render(Page, { props: { data: one('weight', null, '2026-02') } });
+	const retry = screen.getByRole('button', { name: 'Try again' });
+	retry.focus();
+	await fireEvent.click(retry);
+	expect(invalidate).toHaveBeenCalledExactlyOnceWith('app:measurements');
+	await rerender({
+		data: one('weight', [sample('weight', 72.5, { day: '2026-02-10' })], '2026-02')
+	});
+	await vi.waitFor(() => expect(document.activeElement).toBe(picker()));
+});
+
+it.each(['Next month', 'This month'])(
+	'returns focus to the month when following “%s” removes the link',
+	async (name) => {
+		const from = name === 'Next month' ? '2026-02' : '2026-01';
+		const { rerender } = render(Page, { props: { data: one('weight', [], from) } });
+		const link = screen.getByText(name).closest('a')!;
+		link.closest('[popover]')?.removeAttribute('popover');
+		link.focus();
+		expect(document.activeElement).toBe(link);
+		const leave = vi.mocked(onNavigate).mock.calls[0][0] as () => () => void;
+		const arrive = leave();
+		await rerender({ data: one('weight', [], '2026-03') });
+		expect(document.activeElement).toBe(document.body);
+		arrive();
+		expect(document.activeElement).toBe(picker());
+	}
+);

@@ -60,7 +60,7 @@ correction only if you can verify the entire day's coverage.
 
 ## Pair, review and sync
 
-Follow [Device sync](device-sync.md) to enable **Apple Music totals** and
+Follow [Device sync](device-sync.md) to turn on **Apple Music** and
 approve a fresh, music-only client at cursor zero. Use its HTTPS origin,
 account number, client number and music consent revision. In these examples
 replace the synthetic values with your own. Enter the key at the hidden
@@ -102,7 +102,7 @@ account. `send` uses that device key and the shared HTTPS upload route
 
 ## Check, correct and remove
 
-In **Journal → Apple Music**, select **Show listening totals**. Compare recorded
+In **Journal**, open **Listening** below the entries and select **Show listening time**. Compare recorded
 seconds and days with positive time among timed days for two adjacent weeks
 ending on the Journal date. Differences in coverage affect comparisons.
 Correct a saved day while consent is enabled. Leave unknown fields blank.
@@ -130,7 +130,7 @@ Previous revisions remain in account export until account erasure.
 
 1. Run `DoctorineMusic status 7 2`. Note the last receipt (zero before the
    first receipt), selected upload cursor if present, conflicting day and
-   pending revision. Refresh **Settings → Device sync** for this same
+   pending revision. Refresh **Settings → Connections → Phone and computer** for this same
    account and client. Check the client is still approved and music consent
    remains active. Stop if authorization expired or was revoked.
 2. Compare the day and its latest revision in the signed-in owner session

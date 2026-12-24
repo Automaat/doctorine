@@ -1,19 +1,19 @@
 # Weekly journal digest
 
-Sign in and open **Weekly review**. Choose the week ending date, then
-choose **Pełne tygodnie** and **Pokaż podsumowanie**. Opening the page
-alone does not request the digest. The initial **Wszystko** view includes
+Sign in and open **Week**. Go to the week you want, then choose the
+**Period** and **Show summary** under **Journal summary**. Opening the page
+alone does not request the digest. The initial view includes
 every unlocked public question, including unavailable sources. Locked
 questions show only a general link to journal permissions. To inspect an
-individual question, expand its row and follow **Porównanie**. The
+individual question, expand its row and follow **Open comparison**. The
 [comparison page](journal-comparisons.md) opens with its own date range
 and handles any separate, single-read private consent.
 
-**Wyłącz podsumowanie**, changing the period, leaving the page or hiding
+**Hide summary**, changing the period, leaving the page or hiding
 the tab clears the digest and cancels pending reads. Reopening checks the
-current account and grants again. **Wstrzymaj plan** hides the optional
+current account and grants again. **Pause the plan** hides the optional
 daily suggestion in both reports for this account in this tab. Choose
-**Wznów plan** to resume. Only the pause flag survives navigation.
+**Resume the plan** to resume. Only the pause flag survives navigation.
 
 ## Reading the periods
 
@@ -29,8 +29,7 @@ daily suggestion in both reports for this account in this tab. Choose
   include more than one type. Missing answers, no opportunity and no
   attempt provide no rating.
 - Within each readiness group the catalog order stays fixed. The report
-  uses the primary outcome, contrast and lag for each question. **za mało
-  danych** means the matching or coverage requirements were not met.
+  uses the primary outcome, contrast and lag for each question. **Too little data** means the matching or coverage requirements were not met.
   Even a complete week can be too short. Try a longer period.
 - Differences compare the two groups within each period. The previous
   estimate appears alongside the current one for the same contrast.

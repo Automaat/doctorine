@@ -95,7 +95,8 @@
 
 	onNavigate(() => {
 		const focused = document.activeElement;
-		const browsing = focused && navigation.contains(focused);
+		const browsing =
+			focused && (navigation.contains(focused) || monthInput?.form?.contains(focused));
 		return () => {
 			if (browsing && !focused.isConnected) trigger?.focus();
 		};
@@ -242,6 +243,7 @@
 				'Check your connection and try again'
 			)}
 			onretry={() => void invalidate('app:measurements')}
+			focusAfterRetry={() => trigger}
 		/>
 	{:else}
 		<VisuallyHidden role="status">{monthName}, {coverage}</VisuallyHidden>

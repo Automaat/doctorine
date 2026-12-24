@@ -28,9 +28,9 @@ swift test --package-path macos -Xswiftc -plugin-path -Xswiftc "$(xcode-select -
 1. Run `swift run --package-path macos DoctorineWork` to open the controls.
    The SwiftPM executable requests regular macOS window focus so the form
    can accept keyboard input. Opening it leaves collection and sync off.
-2. In Doctorine, enable **Device · Work and hobby totals** in **Journal →
-   Consent settings**. In **Settings → Device sync**, approve a fresh client
-   with only that purpose. Keep one writer for the same account and day.
+2. In Doctorine, turn on **Work and hobbies on the computer** in
+   **Settings → Consents**. In **Settings → Connections → Phone and computer**,
+   connect a fresh client with only that purpose. Keep one writer for the same account and day.
 3. Enter the trusted site's HTTPS origin without a path, account number,
    client number, work consent revision and one-time device key. Check these
    values against the approval before saving. Hide the key in Settings.
@@ -110,8 +110,8 @@ time. The Mac retains totals until wiped. Keep the queue with its pairing.
   active. Check the client cursor in Settings, enter it and explicitly allow
   retry. Starting sync replays the original request unchanged. A consent
   denial or expired key cannot be resumed this way.
-- A 409 pauses sync without advancing the cursor. Refresh **Settings → Device
-  sync**, check the client number and compare the affected day with Doctorine.
+- A 409 pauses sync without advancing the cursor. Refresh **Settings →
+  Connections → Phone and computer**, check the client number and compare the affected day with Doctorine.
   Enter the server cursor to set that day aside. Use the last receipt number
   (initially zero) or one higher if a receipt was lost. This selection survives
   restart and stays separate from the last receipt until an upload succeeds.
@@ -128,8 +128,8 @@ time. The Mac retains totals until wiped. Keep the queue with its pairing.
 
 ## Disconnect, uninstall or roll back
 
-1. Pause the app. Revoke its client in **Settings → Device sync**. Revoke
-   the work consent in **Journal** to stop every client for this purpose.
+1. Pause the app. Disconnect its client in **Settings → Connections → Phone and computer**.
+   Turn off the work consent in **Settings → Consents** to stop every client for this purpose.
 2. Review receipts and any unsent days. Choose **Wipe local data** and
    confirm. This deletes the local Keychain item and queue, including unsent
    changes. It cannot recall requests already received by the server.

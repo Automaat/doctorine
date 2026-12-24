@@ -79,7 +79,7 @@ relying on them. Never attach private screenshots or records to a test report.
   and starts with an empty queue, a new encryption key and cursor zero,
   even for the same account. Old receipts cannot acknowledge new entries.
 - For a rejected or conflicting entry, check its identity in Doctorine and
-  **Refresh** the client cursor in **Settings → Device sync**. Confirm only the displayed
+  **Refresh** the client cursor in **Settings → Connections → Phone and computer**, under **Technical details**. Confirm only the displayed
   server cursor if it matches the local cursor or is one ahead after a lost
   receipt. Choose **Retry this entry** if the cursor was stale. The event ID
   and revision stay the same. If an owner edit superseded the entry, choose

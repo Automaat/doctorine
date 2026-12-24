@@ -24,11 +24,11 @@ must overwrite `X-Forwarded-Proto` with `https` on both POST routes,
 issuing a key. A successful pairing alone cannot prove the upload route
 is configured the same way.
 
-1. In Doctorine open **Settings → Google Calendar preview and sync**. Enable
-   Google Calendar totals in consent settings. Under **Device sync**, approve
+1. In Doctorine turn on **Google Calendar** in **Settings → Consents** and open
+   **Settings → Connections → Google Calendar**. Under **Phone and computer**, connect
    a fresh client with **only** that purpose. Keep its one-time key separate
    from the work tracker. Do not copy it into chat, a file or shell arguments.
-2. Select **Show active calendar-only clients** on the calendar page. Check
+2. Select **Show the numbers for the Mac** on the calendar page. Check
    account number, client number, consent revision, cursor zero and UTC expiry.
    Use `.build/debug/DoctorineCalendar pair`. Enter the trusted bare HTTPS
    origin, those exact values and the matching one-time device key. The origin
@@ -118,7 +118,7 @@ One batch can be outstanding.
   proxy. Repairing the proxy does not resume a rejected queue. Keep the
   original Keychain item and encrypted file intact. Do not erase or rebind
   them. Use `status` to compare each pending day, revision and value with
-  **Review totals** and the client cursor in **Device sync**. Consult
+  **Show days** and the client cursor in **Phone and computer**. Consult
   account export for earlier revisions. Preserve confirmed history and
   resolve discrepancies through the [owner session](device-sync.md#owner-recovery-after-expiry-or-revocation).
   Leave unresolved dates quarantined. After reconciling and checking the
@@ -188,7 +188,7 @@ or `discard`.
 
 ## Revoke, erase or roll back
 
-Stop the command and revoke the client in **Device sync**. Withdraw calendar
+Stop the command and disconnect the client in **Phone and computer**. Withdraw calendar
 consent to stop all clients for this purpose. Remove the app separately in
 [Google Account connections](https://myaccount.google.com/connections).
 Use `.build/debug/DoctorineCalendar erase` to remove the calendar Keychain

@@ -48,6 +48,17 @@
 		}
 	}
 
+	/**
+	 * SUI fields cancel the browser's own refusal, so the browser would skip them and move focus to
+	 * the first native field instead of the first wrong one. Only the first wrong control reports.
+	 */
+	function firstOnly(event: Event & { currentTarget: HTMLFormElement }) {
+		const first = [...event.currentTarget.elements].find(
+			(control) => 'validity' in control && !(control as HTMLInputElement).validity.valid
+		);
+		if (event.target !== first) event.preventDefault();
+	}
+
 	function mayClose() {
 		return (
 			!changed ||
@@ -75,7 +86,13 @@ words when a save fails and asks before throwing typed work away.
 	}}
 >
 	{#if open}
-		<form id={uid} class="grid gap-4" onsubmit={submit} oninput={() => (changed = true)}>
+		<form
+			id={uid}
+			class="grid gap-4"
+			onsubmit={submit}
+			oninvalidcapture={firstOnly}
+			oninput={() => (changed = true)}
+		>
 			{@render children()}
 		</form>
 	{/if}
