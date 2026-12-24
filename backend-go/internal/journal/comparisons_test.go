@@ -110,6 +110,22 @@ func TestComparisonLagBoundariesAndOverlap(t *testing.T) {
 	}
 }
 
+func TestYawningCoverage(t *testing.T) {
+	days := comparisonFixture(2)
+	coverage := map[string]int{}
+	signal := Entry{Observation: Observation{Provenance: Spontaneous, Kind: "yawning", ObservedAt: "2026-01-05T07:15:00Z"}}
+	days[0].addEntries([]Entry{signal}, coverage)
+	if coverage["spontaneous_sleepiness"] != 0 {
+		t.Fatal("inferred sleepiness from yawning alone")
+	}
+	signal.ObservedAt = "2026-01-06T07:15:00Z"
+	signal.Scores = map[string]int{"sleepiness": 1}
+	days[1].addEntries([]Entry{signal}, coverage)
+	if coverage["spontaneous_sleepiness"] != 1 || coverage["routine"] != 0 || len(days[1].values) != 0 {
+		t.Fatal("the explicit score belongs only to spontaneous coverage")
+	}
+}
+
 func TestComparisonProvenance(t *testing.T) {
 	days := comparisonFixture(2)
 	coverage := map[string]int{}

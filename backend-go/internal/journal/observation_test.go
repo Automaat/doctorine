@@ -20,6 +20,9 @@ func TestObservationContract(t *testing.T) {
 		{Kind: "rest", Provenance: Spontaneous, EndedAt: end},
 		{Kind: "absorption", Provenance: Spontaneous, EndedAt: end},
 		{Kind: "sleepiness", Provenance: Spontaneous, Intensity: new(2)},
+		{Kind: "yawning", Provenance: Spontaneous},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"sleepiness": 1}},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"sleepiness": 5}},
 	} {
 		e := entry(o)
 		if !e.validManual() || e.Day != "2026-02-01" || e.ObservedAt != start || len(e.Scores) != len(o.Scores) {
@@ -67,6 +70,15 @@ func TestObservationContract(t *testing.T) {
 		{Kind: "sleepiness", Provenance: Spontaneous, Intensity: new(0)},
 		{Kind: "sleepiness", Provenance: Spontaneous},
 		{Kind: "sleepiness", Provenance: Spontaneous, Intensity: new(1), EndedAt: end},
+		{Kind: "yawning"},
+		{Kind: "yawning", Provenance: Routine},
+		{Kind: "yawning", Provenance: Spontaneous, EndedAt: end},
+		{Kind: "yawning", Provenance: Spontaneous, Intensity: new(3)},
+		{Kind: "yawning", Provenance: Spontaneous, Activity: "extra"},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"sleepiness": 0}},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"sleepiness": 6}},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"mood": 2}},
+		{Kind: "yawning", Provenance: Spontaneous, Scores: map[string]int{"sleepiness": 1, "energy": 3}},
 	} {
 		e := entry(o)
 		if e.validManual() {

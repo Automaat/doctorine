@@ -53,4 +53,21 @@ A saved rating, as words and as five marks, so a day can be read without countin
 			inline-size: 0.5rem;
 		}
 	}
+	@container (max-width: 17rem) {
+		.marks > span {
+			inline-size: 0.5rem;
+		}
+	}
+	@container (max-width: 14rem) {
+		.score {
+			grid-template-columns: minmax(0, 1fr) 2rem;
+			gap: var(--sui-space-1);
+		}
+		.label {
+			overflow-wrap: anywhere;
+		}
+		.marks {
+			display: none;
+		}
+	}
 </style>

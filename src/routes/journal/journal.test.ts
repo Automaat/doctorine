@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { toast } from '@smykla-skalski/sui';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
-import { localTime, minutes, propose, type Entry } from './journal';
+import { journalGroups, localTime, minutes, propose, type Entry } from './journal';
 import Journal from './Journal.svelte';
 import { stubDialogs } from '$lib/testDialogs';
 import { acts, choose, rate, rated } from './testing';
@@ -546,6 +546,84 @@ it('asks again after an unconfirmed withdrawal instead of calling it unchanged',
 	await screen.findByText(/The withdrawal is not confirmed/);
 	expect(screen.queryByText('private content')).toBeNull();
 	expect(toast).not.toHaveBeenCalled();
+});
+
+it('records a body signal without inferring any sleepiness', async () => {
+	const saved: Entry[] = [];
+	vi.mocked(api.post).mockImplementation(async (_, body) => {
+		const { entry } = body as { entry: Entry };
+		saved.push(entry);
+		return entry;
+	});
+	await setup(true, saved);
+	await add('Body signals');
+	expect(rated('Sleepiness')).toBeUndefined();
+	await fireEvent.click(button('Save entry'));
+	await screen.findByRole('heading', { name: 'Yawning' });
+	expect(saved).toEqual([
+		{
+			client_id: expect.any(String),
+			revision: 1,
+			source: 'doctorine',
+			kind: 'yawning',
+			observed_at: expect.any(String),
+			provenance: 'spontaneous'
+		}
+	]);
+});
+
+const answer: Entry = {
+	source: 'telegram',
+	kind: 'check_in',
+	client_id: 'a',
+	revision: 1,
+	observed_at: '2026-03-20T08:12:02+01:00',
+	scores: { energy: 2 }
+};
+
+it('shares an hourly heading without merging answers, actions or history', async () => {
+	await setup(true, [
+		{ ...answer, client_id: 'c', observed_at: '2026-03-20T08:59:27+01:00', scores: { energy: 5 } },
+		{ ...answer, client_id: 'b', scores: { mood: 3 } },
+		answer
+	]);
+	const group = (await screen.findByText('Telegram')).closest('li') as HTMLElement;
+	expect(within(group).getByRole('heading', { name: 'How I feel' })).toBeTruthy();
+	expect(within(group).getByText('08:12')).toBeTruthy();
+	expect(within(group).getByText('08:59')).toBeTruthy();
+	expect(
+		within(group)
+			.getAllByText('Energy')
+			.map((e) => e.closest('li')?.textContent?.replace(/\s/g, ''))
+	).toEqual(['Energy2/5', 'Energy5/5']);
+	expect(within(group).getAllByRole('button', { name: /^Entry options/ })).toHaveLength(3);
+	await choose(/^Entry options: How I feel, Mood/, 'Withdraw');
+	expect(screen.getByRole('alertdialog').textContent).toContain('Mood 3/5');
+	await fireEvent.click(button('Withdraw entry'));
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+			account_id: 7,
+			entry: { source: 'telegram', client_id: 'b', revision: 2, withdrawn: true }
+		})
+	);
+	await fireEvent.click(button('Change history'));
+	await waitFor(() => expect(screen.getAllByText('Telegram')).toHaveLength(3));
+});
+
+it('separates dates, clock hours, repeated hours, sources and daily check-ins', () => {
+	const manual = { ...answer, source: 'doctorine' };
+	const entries: Entry[] = [
+		answer,
+		{ ...answer, client_id: 'hour', observed_at: '2026-03-20T09:00:00+01:00' },
+		{ ...answer, client_id: 'dst', observed_at: '2026-03-20T08:12:00+02:00' },
+		{ ...answer, client_id: 'day', observed_at: '2026-03-21T08:12:00+01:00' },
+		manual,
+		{ ...manual, client_id: 'voluntary', provenance: 'spontaneous' },
+		{ ...manual, client_id: 'routine', provenance: 'routine' },
+		{ ...manual, client_id: 'routine2', provenance: 'routine' },
+		{ ...manual, client_id: 'attempt', activity_attempt: 'attempted' }
+	];
+	expect(journalGroups(entries).size).toBe(entries.length);
 });
 
 it('limits Telegram entries to withdrawal in Doctorine', async () => {

@@ -23,7 +23,16 @@
 	import DeviceSummary from './DeviceSummary.svelte';
 	import Editor from './Editor.svelte';
 	import EntryRow from './EntryRow.svelte';
-	import { entryTitle, kinds, localTime, propose, type Consent, type Entry } from './journal';
+	import {
+		entryScores,
+		entryTitle,
+		journalGroups,
+		kinds,
+		localTime,
+		propose,
+		type Consent,
+		type Entry
+	} from './journal';
 	import MovieTotals from './MovieTotals.svelte';
 	import MusicPanel from './MusicPanel.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
@@ -244,6 +253,11 @@
 				icon: 'moon',
 				onselect: () => start({ kind: 'sleepiness' })
 			},
+			{
+				label: tr('Sygnały z ciała', 'Body signals'),
+				description: kinds().yawning,
+				onselect: () => startOnSelectedDay('yawning')
+			},
 			{ separator: true },
 			...quick.map((kind) => ({
 				label: kinds()[kind],
@@ -358,24 +372,32 @@
 					{:else if history}
 						{#each lives as life (life.key)}
 							<ol role="list" class="life">
-								{#each life.versions as entry (entry.revision)}<EntryRow {entry} version />{/each}
+								{#each life.versions as entry (entry.revision)}<li>
+										<EntryRow {entry} version />
+									</li>{/each}
 							</ol>
 						{/each}
 					{:else}
-						<ol role="list">
-							{#each events.toReversed() as entry (`${entry.source}/${entry.client_id}/${entry.revision}`)}
-								<EntryRow
-									{entry}
-									blocked={blocked(entry)}
-									correct={(e) => {
-										error = '';
-										draft = e;
-									}}
-									withdraw={(e) => {
-										removing = e;
-										asking = true;
-									}}
-								/>
+						<ol class="moments" role="list">
+							{#each journalGroups(events) as [key, entries] (key)}
+								<li>
+									{#each entries as entry, index (`${entry.source}/${entry.client_id}/${entry.revision}`)}
+										<EntryRow
+											{entry}
+											groupIndex={entries.length > 1 ? index : undefined}
+											previous={entries[index - 1]}
+											blocked={blocked(entry)}
+											correct={(e) => {
+												error = '';
+												draft = e;
+											}}
+											withdraw={(e) => {
+												removing = e;
+												asking = true;
+											}}
+										/>
+									{/each}
+								</li>
 							{/each}
 						</ol>
 						{#if rested}{#key day}<DeviceSummary {day} />{/key}{/if}
@@ -453,7 +475,7 @@
 	bind:open={asking}
 	title={tr('Wycofać ten wpis?', 'Withdraw this entry?')}
 	consequence={removing
-		? `${entryTitle(removing)}, ${formatDate(removing.observed_at)}. ${tr('Zniknie z dziennika, a wcześniejsze wersje zostaną w historii i eksporcie', 'It leaves the journal. Earlier versions stay in history and export')}`
+		? `${[entryTitle(removing), ...entryScores(removing).map(([name, value]) => `${name} ${value}/5`), formatDate(removing.observed_at)].join(', ')}. ${tr('Zniknie z dziennika, a wcześniejsze wersje zostaną w historii i eksporcie', 'It leaves the journal. Earlier versions stay in history and export')}`
 		: ''}
 	confirmLabel={tr('Wycofaj wpis', 'Withdraw entry')}
 	failedLabel={() =>
@@ -482,6 +504,14 @@
 	.life + :global(.life) {
 		margin-block-start: var(--sui-space-3);
 		border-block-start: var(--sui-stroke) solid var(--sui-border-strong);
+	}
+	.moments > li,
+	.life > li {
+		padding-block: var(--sui-space-4);
+	}
+	.moments > li + li,
+	.life > li + li {
+		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
 	}
 	.phrase {
 		display: grid;

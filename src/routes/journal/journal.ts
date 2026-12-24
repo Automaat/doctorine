@@ -59,12 +59,13 @@ export function attempts(): Record<Attempt, string> {
 }
 
 /** Kinds only the owner can report. A paired device cannot send or correct them. */
-export const personalKinds = ['sleepiness', 'social_load', 'absorption', 'rest'];
+export const personalKinds = ['sleepiness', 'yawning', 'social_load', 'absorption', 'rest'];
 
 export function kinds(): Record<string, string> {
 	return {
 		check_in: tr('Samopoczucie', 'How I feel'),
 		sleepiness: tr('Senność w tej chwili', 'Sleepiness right now'),
+		yawning: tr('Ziewanie', 'Yawning'),
 		nap: tr('Drzemka', 'Nap'),
 		caffeine: tr('Kofeina', 'Caffeine'),
 		meal: tr('Posiłek', 'Meal'),
@@ -175,6 +176,35 @@ export function localOffset(clock: string): string | undefined {
 /** The offset a timestamp was recorded with, such as "+01:00". */
 export function offsetOf(stamp: string) {
 	return stamp.endsWith('Z') ? '+00:00' : stamp.slice(-6);
+}
+
+/** Present related answers together, keeping each original entry and its own actions. */
+export function journalGroups(entries: Entry[]) {
+	const groups = new Map<string, Entry[]>();
+	for (const entry of entries.toReversed()) {
+		const stamp = entry.observed_at;
+		const grouped =
+			entry.kind === 'check_in' &&
+			entry.provenance !== 'routine' &&
+			!entry.withdrawn &&
+			!entry.activity_attempt &&
+			!entry.ended_at &&
+			stamp &&
+			Object.keys(entry.scores ?? {}).length > 0;
+		const key = grouped
+			? JSON.stringify([
+					entry.source,
+					entry.provenance,
+					stamp.slice(0, 13),
+					offsetOf(stamp),
+					entry.timezone
+				])
+			: entry.source + '/' + entry.client_id;
+		const group = groups.get(key);
+		if (group) group.push(entry);
+		else groups.set(key, [entry]);
+	}
+	return groups;
 }
 
 export function localTime(date: Date) {

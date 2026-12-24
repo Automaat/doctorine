@@ -149,6 +149,12 @@ func (o *Observation) validValues(source string) bool {
 	if o.Kind == "check_in" {
 		return o.validCheckIn()
 	}
+	if o.Kind == "yawning" {
+		sleepiness := o.Scores["sleepiness"]
+		return source == "doctorine" && o.Provenance == Spontaneous && o.EndedAt == "" &&
+			o.Activity == "" && o.ActivityAttempt == "" && o.Intensity == nil && o.Recovery == nil &&
+			o.Amount == nil && (len(o.Scores) == 0 || len(o.Scores) == 1 && sleepiness >= 1 && sleepiness <= 5)
+	}
 	if len(o.Scores) > 0 || o.ActivityAttempt != "" {
 		return false
 	}

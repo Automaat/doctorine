@@ -8,6 +8,15 @@ creates no record. Individual omissions stay absent. Each scale names its
 endpoints in words. Higher means more of the named attribute, or a better
 mood or day. A 5 for difficulty means starting was very difficult.
 
+Choose **Add entry → Body signals → Yawning** to record a moment on the selected
+day. Save it alone or rate sleepiness from 1 to 5. This is a spontaneous
+`yawning` entry with an optional `scores.sleepiness`. An omitted rating
+stays unknown. The event never supplies a daily rating.
+
+The day list groups simple check-ins by local hour, offset, time zone,
+source and provenance. Routine check-ins stay separate. Each answer keeps
+its time, actions and history. Repeated ratings are never averaged.
+
 ## Input for #497
 
 Use current, non-withdrawn `journal.Entry` values for the signed-in owner.
@@ -63,15 +72,16 @@ For example, the following complete check-in has no numeric observation.
 
 ## Spontaneous events
 
-The four new kinds require `provenance: "spontaneous"`. They use the existing
-timestamp and interval rules. They accept neither `scores` nor amounts.
+These entries require `provenance: "spontaneous"` and use the existing
+timestamp and interval rules. None accepts amounts. Only yawning accepts a score.
 
-| Kind          | Observation                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `sleepiness`  | Instant with `intensity` 1–5 only. Keep separate from routine sleepiness.                                           |
-| `social_load` | Social load, separate from the existing `sensory_load` event.                                                       |
-| `absorption`  | Owner-confirmed period of intense absorption. Requires `ended_at`. Never derive this from focus or device activity. |
-| `rest`        | Rest period with required `ended_at`. Distinct from a nap and from morning restfulness.                             |
+| Kind          | Observation                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `sleepiness`  | Instant with `intensity` 1–5 only. Keep separate from routine sleepiness.                                             |
+| `yawning`     | Instant with optional `scores.sleepiness` 1–5. Only an explicit rating counts toward spontaneous sleepiness coverage. |
+| `social_load` | Social load, separate from the existing `sensory_load` event.                                                         |
+| `absorption`  | Owner-confirmed period of intense absorption. Requires `ended_at`. Never derive this from focus or device activity.   |
+| `rest`        | Rest period with required `ended_at`. Distinct from a nap and from morning restfulness.                               |
 
 The last three support optional activity, intensity and recovery. Social load
 can also have an end time. The existing `focus` and `sensory_load` kinds keep
