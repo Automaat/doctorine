@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentRecord, Examination } from '$lib/types';
-import { stubLayers } from '../examinations/layers.fixture';
+import { stubDialogs } from '$lib/testDialogs';
 import Documents from './+page.svelte';
 
 const invalidateAll = vi.hoisted(() => vi.fn());
@@ -35,7 +35,7 @@ const exam = {
 
 const request = vi.fn();
 
-beforeAll(stubLayers);
+beforeAll(stubDialogs);
 
 beforeEach(() => vi.stubGlobal('fetch', request));
 

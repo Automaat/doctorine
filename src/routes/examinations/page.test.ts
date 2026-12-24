@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Examination, ExaminationResult, ResultDefinition } from '$lib/types';
 import Exams from './+page.svelte';
-import { stubLayers } from './layers.fixture';
+import { stubDialogs } from '$lib/testDialogs';
 
 const invalidateAll = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ invalidateAll }));
@@ -55,7 +55,7 @@ const saved: Examination = {
 
 const request = vi.fn();
 
-beforeAll(stubLayers);
+beforeAll(stubDialogs);
 
 beforeEach(() => {
 	request.mockResolvedValue(Response.json({}, { status: 201 }));

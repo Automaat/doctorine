@@ -1,7 +1,7 @@
 import { getLocalTimeZone, today } from '@internationalized/date';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubLayers } from '../examinations/layers.fixture';
+import { stubDialogs } from '$lib/testDialogs';
 import Visit from './+page.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('https://example.test/visit') } }));
@@ -24,7 +24,7 @@ const result = {
 const records = { results: [result], events: [], orders: [], pressure: null };
 const request = vi.fn();
 
-beforeAll(stubLayers);
+beforeAll(stubDialogs);
 beforeEach(() => vi.stubGlobal('fetch', request));
 afterEach(() => {
 	cleanup();

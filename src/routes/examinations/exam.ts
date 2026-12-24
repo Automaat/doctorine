@@ -13,14 +13,19 @@ import type { Examination, ExaminationResult } from '$lib/types';
 /** Titles that importers and the PDF review write themselves. They say nothing about the exam. */
 const generic =
 	/^(wyniki?( badań)?( laboratoryjne)?|badani[ae]( laboratoryjne)?|laborator(ium|y report)|lab(oratory)? results?)$/i;
+/** A lab's order number after a title, such as "nr 12345678". */
+const orderNumber = /[\s,.:·–—-]*(?:nr|no|#)?\.?\s*\d{5,}$/i;
 const edges = /^[\s,.:·–—-]+|[\s,.:·–—-]+$/g;
 const named = 3;
 
-/** The exam's own title, or null when it only repeats the date or says "lab results". */
+/**
+ * The exam's own title, or null when it only repeats the date or an order number, or says
+ * "lab results". The detail page still shows the whole title.
+ */
 export function ownTitle({ title, exam_date }: Pick<Examination, 'title' | 'exam_date'>) {
 	const dotted = exam_date.split('-').reverse().join('.');
 	const words = title.replace(exam_date, '').replace(dotted, '').replace(edges, '');
-	return words && !generic.test(words) ? words : null;
+	return words && !generic.test(words.replace(orderNumber, '')) ? words : null;
 }
 
 /** Names an exam anywhere outside its own list: by its title, else by its date. */

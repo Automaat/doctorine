@@ -37,6 +37,7 @@
 	const read = $derived(sources(exam));
 	const facts = $derived(
 		[
+			{ label: tr('Nazwa', 'Title'), value: ownTitle(exam) ? null : exam.title },
 			{ label: tr('Placówka', 'Facility'), value: exam.facility },
 			{ label: tr('Rodzaj badania', 'Category'), value: categoryName(exam.category) },
 			{

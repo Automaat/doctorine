@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Illness } from '$lib/types';
-import { stubLayers } from '../examinations/layers.fixture';
+import { stubDialogs } from '$lib/testDialogs';
 import Illnesses from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn() }));
@@ -30,7 +30,7 @@ const past: Illness = {
 
 const request = vi.fn();
 
-beforeAll(stubLayers);
+beforeAll(stubDialogs);
 
 beforeEach(() => {
 	request.mockResolvedValue(Response.json({}, { status: 201 }));

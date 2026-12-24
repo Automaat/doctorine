@@ -56,6 +56,9 @@ describe('exam names', () => {
 		['Wyniki laboratoryjne 2026-08-10', null],
 		['Badania laboratoryjne 10.08.2026', null],
 		['Laboratory report', null],
+		['Badanie laboratoryjne 12345678', null],
+		['Badania laboratoryjne nr 12345678', null],
+		['USG tarczycy 12345678', 'USG tarczycy 12345678'],
 		['USG tarczycy, 2026-08-10', 'USG tarczycy'],
 		['Kontrola 2025-01-01', 'Kontrola 2025-01-01']
 	])('keeps only what %s adds', (title, own) => {
