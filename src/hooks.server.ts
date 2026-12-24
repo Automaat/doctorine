@@ -1,6 +1,7 @@
 import { redirect, type Handle, type HandleFetch } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
+import { localeCookie, parseLocale } from '$lib/i18n';
 
 interface SessionUser {
 	id: number;
@@ -70,6 +71,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const auth = token && !isAsset ? await resolveUser(token) : null;
 	const user = auth?.status === 'ok' ? auth.user : null;
 	event.locals.user = user;
+	event.locals.locale = parseLocale(event.cookies.get(localeCookie));
+	const render = () =>
+		resolve(event, {
+			transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.locale)
+		});
 
 	// This header can only restrict a request. The session determines the owner.
 	const assistantOwner =
@@ -87,7 +93,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	if (user) {
-		const response = await resolve(event);
+		const response = await render();
 		response.headers.set('cache-control', 'private, no-store');
 		return response;
 	}
@@ -102,7 +108,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	const isLogin = pathname === '/login';
-	if (isAsset || isLogin || publicApiPaths.has(pathname)) return resolve(event);
+	if (isAsset || isLogin || publicApiPaths.has(pathname)) return render();
 
 	if (pathname.startsWith('/api/')) {
 		// A service may authenticate with a personal access token via a Bearer

@@ -6,6 +6,7 @@ declare global {
 		}
 		interface Locals {
 			user: { id: number; username: string; name: string; isAdmin: boolean } | null;
+			locale: import('$lib/i18n').Locale;
 		}
 	}
 }

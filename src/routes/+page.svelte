@@ -1,510 +1,123 @@
 <script lang="ts">
-	import { Button, Card, Link, PageHeader } from '@smykla-skalski/sui';
-	import { formatBytes, formatDate } from '$lib/format';
+	import { ActionMenu, Button, Callout, Link, Section } from '@smykla-skalski/sui';
+	import { goto } from '$app/navigation';
 	import FollowUps from '$lib/FollowUps.svelte';
-	import type { ExaminationResult } from '$lib/types';
-	import {
-		buildFlaggedByTest,
-		buildResultRows,
-		buildYearlyBuckets,
-		chartHeight,
-		chartPaddingBottom,
-		chartPaddingTop,
-		chartPaddingX,
-		chartWidth,
-		lastYearCutoff,
-		latestPoint,
-		linePath,
-		previousPoint,
-		referenceLine,
-		resultFlag,
-		trackedTests,
-		trendBounds,
-		trendPoints,
-		weightTrendPoints,
-		xFor,
-		yFor
-	} from '$lib/dashboard';
-	import type { ResultRow, TrendCard, TrendPoint } from '$lib/dashboard';
-	import {
-		Activity,
-		AlertTriangle,
-		CalendarDays,
-		FileText,
-		Gauge,
-		Stethoscope,
-		TrendingUp,
-		Weight
-	} from 'lucide-svelte';
+	import { formatDate } from '$lib/format';
+	import { count, localeTag, tr } from '$lib/i18n';
+	import { buildMarkers, outOfRange } from '$lib/markers';
+	import MarkerRow from '$lib/ui/MarkerRow.svelte';
+	import Page from '$lib/ui/Page.svelte';
 	import type { PageData } from './$types';
+	import Vitals from './Vitals.svelte';
 
-	const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
+	const visibleMarkers = 6;
+
 	let { data }: { data: PageData } = $props();
-
-	const examinations = $derived(
-		[...(data.examinations ?? [])].sort((left, right) =>
-			right.exam_date.localeCompare(left.exam_date)
-		)
+	const markers = $derived(buildMarkers(data.examinations));
+	const flagged = $derived(outOfRange(markers));
+	const names = $derived(Object.fromEntries(markers.map(({ key, name }) => [key, name])));
+	const latestExam = $derived(
+		data.examinations
+			.map(({ exam_date }) => exam_date)
+			.sort()
+			.at(-1)
 	);
-	const rows = $derived.by<ResultRow[]>(() => buildResultRows(examinations));
-	const flaggedRows = $derived(rows.filter((row) => row.flag !== null));
-	const attentionExaminations = $derived(
-		examinations.filter(
-			(examination) =>
-				examination.result_status === 'attention' ||
-				examination.result_status === 'urgent' ||
-				examination.results.some((result) => resultFlag(result) !== null)
-		)
+	const heading = $derived(
+		new Intl.DateTimeFormat(localeTag(), {
+			weekday: 'long',
+			day: 'numeric',
+			month: 'long',
+			timeZone: 'UTC'
+		}).format(new Date(`${data.clock.today}T00:00:00Z`))
 	);
-	const latestExamination = $derived(examinations[0] ?? null);
-	const normalRate = $derived(
-		rows.length === 0 ? 100 : Math.round(((rows.length - flaggedRows.length) / rows.length) * 100)
-	);
-	const metrics = $derived([
-		{
-			label: 'Examinations',
-			value: examinations.length,
-			meta: latestExamination ? `Latest ${formatDate(latestExamination.exam_date)}` : 'No records',
-			icon: Stethoscope
-		},
-		{
-			label: 'Lab results',
-			value: rows.length,
-			meta: `${normalRate}% within range`,
-			icon: Activity
-		},
-		{
-			label: 'Flagged results',
-			value: flaggedRows.length,
-			meta: `${attentionExaminations.length} exams need attention`,
-			icon: AlertTriangle
-		},
-		{
-			label: 'Documents',
-			value: data.overview.document_count,
-			meta: `${data.overview.recent_documents.length} recent`,
-			icon: FileText
-		}
-	]);
-	const trendCards = $derived.by<TrendCard[]>(() =>
-		trackedTests
-			.map((test) => ({
-				...test,
-				points: trendPoints(rows, test.key)
-			}))
-			.filter((card) => card.points.length > 0)
-	);
-	const weightPoints = $derived.by<TrendPoint[]>(() => weightTrendPoints(data.weights ?? []));
-	const latestWeight = $derived(latestPoint(weightPoints));
-	const weightBounds = $derived.by(() => trendBounds(weightPoints));
-	const yearlyBuckets = $derived.by(() => buildYearlyBuckets(examinations));
-	const recentFlaggedCutoff = lastYearCutoff(new Date());
-	const recentFlaggedRows = $derived.by(() =>
-		[...flaggedRows]
-			.filter((row) => row.examination.exam_date >= recentFlaggedCutoff)
-			.sort((left, right) => right.examination.exam_date.localeCompare(left.examination.exam_date))
-	);
-	const flaggedByTest = $derived.by(() => buildFlaggedByTest(recentFlaggedRows));
-	const latestResults = $derived.by(() =>
-		rows
-			.filter((row) => row.result.value_numeric !== null)
-			.sort((left, right) => right.examination.exam_date.localeCompare(left.examination.exam_date))
-			.slice(0, 8)
-	);
-
-	function deltaLabel(points: TrendPoint[]): string {
-		const latest = latestPoint(points);
-		const previous = previousPoint(points);
-		if (!latest || !previous) return 'first record';
-		const delta = latest.value - previous.value;
-		const sign = delta > 0 ? '+' : '';
-		return `${sign}${numberFormat.format(delta)} from prior`;
-	}
-
-	function resultValue(result: ExaminationResult): string {
-		if (result.value_text) return result.value_text;
-		if (result.value_numeric === null) return '-';
-		return `${result.value_prefix ?? ''}${numberFormat.format(result.value_numeric)}`;
-	}
-
-	function rangeLabel(result: ExaminationResult): string {
-		if (result.source_reference) return result.source_reference;
-		if (result.reference_min === null && result.reference_max === null) return '-';
-		if (result.reference_min === null)
-			return `<= ${numberFormat.format(result.reference_max ?? 0)}`;
-		if (result.reference_max === null) return `>= ${numberFormat.format(result.reference_min)}`;
-		return `${numberFormat.format(result.reference_min)}-${numberFormat.format(result.reference_max)}`;
-	}
-
-	function bucketWidth(value: number, max: number): string {
-		if (value <= 0) return '0%';
-		if (max <= 0) return '0%';
-		return `${Math.max(4, Math.round((value / max) * 100))}%`;
-	}
-
-	function normalBucketWidth(total: number, flagged: number, max: number): string {
-		return bucketWidth(Math.max(total - flagged, 0), max);
-	}
-
-	function maxBucketTotal(): number {
-		return Math.max(1, ...yearlyBuckets.map((bucket) => bucket.total));
-	}
 </script>
 
-<section class="space-y-6">
-	<PageHeader title="Dashboard" description="Lab trends, flagged results, and recent records."
-		>{#snippet actions()}<div class="flex flex-wrap gap-2">
-				<Button href="/treatments">Treatment history</Button>
-				<Button href="/examinations" class="w-fit" tone="signal">
-					{#snippet icon()}<Stethoscope size={18} />{/snippet}
-					<span>Add exam</span>
-				</Button>
-			</div>{/snippet}</PageHeader
+<Page title={tr('Dziś', 'Today')} description={heading}>
+	{#snippet actions()}
+		<ActionMenu
+			tone="signal"
+			align="end"
+			items={[
+				{
+					label: tr('Wpis w dzienniku', 'Journal entry'),
+					icon: 'editor',
+					onselect: () => goto('/journal')
+				},
+				{
+					label: tr('Masa ciała', 'Weight'),
+					icon: 'gauge',
+					onselect: () => goto('/weights?add')
+				},
+				{
+					label: tr('Ciśnienie', 'Blood pressure'),
+					icon: 'gauge',
+					onselect: () => goto('/blood-pressure?add')
+				},
+				{ separator: true },
+				{
+					label: tr('Dokument lub wyniki PDF', 'Document or lab PDF'),
+					icon: 'file',
+					onselect: () => goto('/documents?add')
+				},
+				{
+					label: tr('Badanie ręcznie', 'Exam by hand'),
+					icon: 'file-valid',
+					onselect: () => goto('/examinations?add')
+				}
+			]}>{tr('Dodaj', 'Add')}</ActionMenu
+		>
+	{/snippet}
+
+	{#if data.logged === false}
+		<div class="mb-8">
+			<Callout title={tr('Jak się dziś czujesz?', 'How do you feel today?')}>
+				{tr(
+					'Oceń energię, senność i nastrój. To zajmie kilka sekund',
+					'Rate your energy, sleepiness and mood. It takes a few seconds'
+				)}
+				{#snippet actions()}<Button href="/journal">{tr('Oceń', 'Check in')}</Button>{/snippet}
+			</Callout>
+		</div>
+	{/if}
+
+	<Vitals days={data.days} daily={data.daily} health={data.health} clock={data.clock} />
+
+	<Section
+		title={tr('Wyniki poza normą', 'Results out of range')}
+		count={flagged.length || undefined}
+		description={latestExam
+			? `${tr('Liczy się najnowsza wartość każdego wskaźnika. Ostatnie badanie', 'Only the newest value of each marker counts. Latest exam')} ${formatDate(latestExam)}`
+			: undefined}
 	>
-
-	<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-		{#each metrics as metric}
-			<Card>
-				<div class="flex items-start justify-between gap-3">
-					<div>
-						<div class="text-sm text-secondary">{metric.label}</div>
-						<div class="mt-1 text-3xl font-bold">{metric.value}</div>
-						<div class="mt-1 text-xs text-secondary">{metric.meta}</div>
-					</div>
-					<metric.icon class="text-link" size={28} />
-				</div>
-			</Card>
-		{/each}
-	</div>
-
-	<FollowUps orders={data.testOrders ?? []} />
-
-	<section class="panel">
-		<div class="flex flex-wrap items-start justify-between gap-3">
-			<div>
-				<div class="flex items-center gap-2">
-					<Weight class="text-link" size={18} />
-					<h2 class="section-title">Weight trend</h2>
-				</div>
-				<div class="text-xs text-secondary">{weightPoints.length} measurements</div>
-			</div>
-			<div class="flex items-center gap-3">
-				{#if latestWeight}
-					<div class="text-right">
-						<div class="text-2xl font-bold">
-							{numberFormat.format(latestWeight.value)}
-							<span class="text-xs font-medium text-secondary">kg</span>
-						</div>
-						<div class="text-xs text-secondary">{deltaLabel(weightPoints)}</div>
-					</div>
-				{/if}
-				<Button href="/weights" class="w-fit"><span>Log weight</span></Button>
-			</div>
-		</div>
-		{#if weightPoints.length === 0}
-			<div
-				class="mt-3 rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
-			>
-				No weight recorded yet.
-				<Link href="/weights">Add your first measurement.</Link>
-			</div>
+		{#if !markers.length}
+			<p class="text-secondary">
+				{tr('Nie ma jeszcze wyników badań.', 'No lab results yet.')}
+				<Link href="/documents?add">{tr('Dodaj wyniki z PDF', 'Add results from a PDF')}</Link>
+			</p>
+		{:else if !flagged.length}
+			<p class="text-secondary">
+				{tr(
+					'Wszystkie najnowsze wyniki mieszczą się w normie.',
+					'All your latest results are in range.'
+				)}
+				<Link href="/results">{tr('Zobacz wszystkie', 'See all')}</Link>
+			</p>
 		{:else}
-			<svg
-				class="trend-chart"
-				viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-				role="img"
-				aria-label="Weight trend"
-			>
-				<rect
-					x={chartPaddingX}
-					y={chartPaddingTop}
-					width={chartWidth - chartPaddingX * 2}
-					height={chartHeight - chartPaddingTop - chartPaddingBottom}
-					class="trend-plot"
-				/>
-				<path d={linePath(weightPoints)} class="trend-line" />
-				{#each weightPoints as point, index}
-					<a href={point.href} aria-label={`Weight ${formatDate(point.date)}`}>
-						<circle
-							cx={xFor(index, weightPoints.length)}
-							cy={yFor(point.value, weightBounds)}
-							r="4"
-							class="trend-point"
-						/>
-					</a>
-				{/each}
-			</svg>
-			<div class="flex items-center justify-between text-xs text-secondary">
-				<span>{formatDate(weightPoints[0]?.date)}</span>
-				<span>{formatDate(weightPoints[weightPoints.length - 1]?.date)}</span>
-			</div>
-		{/if}
-	</section>
-
-	<div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-		<section class="space-y-3">
-			<div class="flex items-center justify-between gap-3">
-				<h2 class="section-title">Result trends</h2>
-				<TrendingUp class="text-muted" size={18} />
-			</div>
-			{#if trendCards.length === 0}
-				<div
-					class="rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
+			<ul class="marker-list" role="list">
+				{#each flagged.slice(0, visibleMarkers) as marker (marker.key)}<MarkerRow {marker} />{/each}
+			</ul>
+			<p class="mt-3">
+				<Link href="/results"
+					>{tr('Zobacz wszystkie', 'See all')}
+					{count(
+						markers.length,
+						['wskaźnik', 'wskaźniki', 'wskaźników'],
+						['marker', 'markers']
+					)}</Link
 				>
-					No numeric lab results yet.
-				</div>
-			{:else}
-				<div class="grid gap-3 lg:grid-cols-2">
-					{#each trendCards as trend}
-						{const latest = $derived(latestPoint(trend.points))}
-						{const minLine = $derived(
-							latest ? referenceLine(trend.points, latest.referenceMin) : null
-						)}
-						{const maxLine = $derived(
-							latest ? referenceLine(trend.points, latest.referenceMax) : null
-						)}
-						{const bounds = $derived(trendBounds(trend.points))}
-						<div class="panel">
-							<div class="flex items-start justify-between gap-3">
-								<div>
-									<h3 class="text-sm font-bold">{trend.label}</h3>
-									<div class="text-xs text-secondary">{trend.points.length} records</div>
-								</div>
-								{#if latest}
-									<div class="text-right">
-										<div class="text-lg font-bold">
-											{numberFormat.format(latest.value)}
-											<span class="text-xs font-medium text-secondary">{latest.unit ?? ''}</span>
-										</div>
-										<div class="text-xs text-secondary">{deltaLabel(trend.points)}</div>
-									</div>
-								{/if}
-							</div>
-							<svg
-								class="trend-chart"
-								viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-								role="img"
-								aria-label={`${trend.label} trend`}
-							>
-								<rect
-									x={chartPaddingX}
-									y={chartPaddingTop}
-									width={chartWidth - chartPaddingX * 2}
-									height={chartHeight - chartPaddingTop - chartPaddingBottom}
-									class="trend-plot"
-								/>
-								{#if minLine}
-									<polyline points={minLine} class="trend-reference" />
-								{/if}
-								{#if maxLine}
-									<polyline points={maxLine} class="trend-reference" />
-								{/if}
-								<path d={linePath(trend.points)} class="trend-line" />
-								{#each trend.points as point, index}
-									<a href={point.href} aria-label={`${trend.label} ${formatDate(point.date)}`}>
-										<circle
-											cx={xFor(index, trend.points.length)}
-											cy={yFor(point.value, bounds)}
-											r={point.flag ? 4.8 : 4}
-											class={point.flag ? 'trend-point trend-point-flagged' : 'trend-point'}
-										/>
-									</a>
-								{/each}
-							</svg>
-							<div class="flex items-center justify-between text-xs text-secondary">
-								<span>{formatDate(trend.points[0]?.date)}</span>
-								<span>{formatDate(trend.points[trend.points.length - 1]?.date)}</span>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</section>
-
-		<aside class="space-y-4">
-			<section class="panel">
-				<div class="mb-3 flex items-center justify-between gap-3">
-					<h2 class="section-title">Exam activity</h2>
-					<CalendarDays class="text-muted" size={18} />
-				</div>
-				{#if yearlyBuckets.length === 0}
-					<p class="text-sm text-secondary">No examinations recorded.</p>
-				{:else}
-					<div class="space-y-3">
-						{#each yearlyBuckets as bucket}
-							<div class="grid grid-cols-[3.5rem_1fr_2rem] items-center gap-2 text-sm">
-								<div class="font-semibold">{bucket.year}</div>
-								<div class="activity-track">
-									<span
-										class="activity-bar activity-bar-normal"
-										style={`width: ${normalBucketWidth(bucket.total, bucket.flagged, maxBucketTotal())}`}
-									></span>
-									<span
-										class="activity-bar activity-bar-flagged"
-										style={`width: ${bucketWidth(bucket.flagged, maxBucketTotal())}`}
-									></span>
-								</div>
-								<div class="text-right text-secondary">{bucket.total}</div>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
-
-			<section class="panel">
-				<div class="mb-3 flex items-center justify-between gap-3">
-					<div>
-						<h2 class="section-title">Flagged mix</h2>
-						<div class="text-xs text-secondary">Since {formatDate(recentFlaggedCutoff)}</div>
-					</div>
-					<Gauge class="text-muted" size={18} />
-				</div>
-				{#if flaggedByTest.length === 0}
-					<p class="text-sm text-secondary">No flagged results in the last year.</p>
-				{:else}
-					<div class="space-y-3">
-						{#each flaggedByTest as item}
-							<div>
-								<div class="flex items-center justify-between gap-3 text-sm">
-									<span class="font-semibold">{item.name}</span>
-									<span class="text-secondary">{item.count}</span>
-								</div>
-								<div class="mt-1 flex h-2 overflow-hidden rounded-sm bg-inset">
-									<span
-										class="bg-danger"
-										style={`width: ${Math.round((item.high / item.count) * 100)}%`}
-									></span>
-									<span
-										class="bg-warning"
-										style={`width: ${Math.round((item.low / item.count) * 100)}%`}
-									></span>
-								</div>
-								<div class="mt-1 text-xs text-secondary">
-									{item.high} high, {item.low} low {item.unit ? `(${item.unit})` : ''}
-								</div>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
-		</aside>
-	</div>
-
-	<div class="grid gap-4 lg:grid-cols-2">
-		<section class="panel">
-			<div class="mb-3 flex items-center justify-between gap-3">
-				<div>
-					<h2 class="section-title">Recent flagged results</h2>
-					<div class="text-xs text-secondary">Since {formatDate(recentFlaggedCutoff)}</div>
-				</div>
-				<AlertTriangle class="text-muted" size={18} />
-			</div>
-			{#if recentFlaggedRows.length === 0}
-				<p class="text-sm text-secondary">No flagged results in the last year.</p>
-			{:else}
-				<div class="table-cards overflow-hidden rounded-md border border-line">
-					<table class="data-table compact-table">
-						<thead>
-							<tr>
-								<th>Result</th>
-								<th>Value</th>
-								<th>Range</th>
-								<th>Date</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each recentFlaggedRows as row}
-								<tr class="result-row-abnormal">
-									<td data-label="Result">
-										<Link href={`/examinations/${row.examination.id}`}>
-											{row.result.name}
-										</Link>
-									</td>
-									<td data-label="Value">
-										{resultValue(row.result)}
-										{row.result.unit ?? ''}
-										<span class="result-flag-abnormal ml-1">{row.flag}</span>
-									</td>
-									<td data-label="Range">{rangeLabel(row.result)}</td>
-									<td data-label="Date">{formatDate(row.examination.exam_date)}</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			{/if}
-		</section>
-
-		<section class="panel">
-			<div class="mb-3 flex items-center justify-between gap-3">
-				<h2 class="section-title">Latest numeric results</h2>
-				<Activity class="text-muted" size={18} />
-			</div>
-			{#if latestResults.length === 0}
-				<p class="text-sm text-secondary">No numeric lab results.</p>
-			{:else}
-				<div class="divide-y divide-line">
-					{#each latestResults as row}
-						<a
-							href={`/examinations/${row.examination.id}`}
-							class="grid grid-cols-[1fr_auto] gap-3 py-2 text-sm hover:bg-canvas"
-						>
-							<span class="min-w-0">
-								<span class="block truncate font-semibold">{row.result.name}</span>
-								<span class="block text-xs text-secondary"
-									>{formatDate(row.examination.exam_date)}</span
-								>
-							</span>
-							<span class="text-right font-semibold">
-								{resultValue(row.result)}
-								<span class="text-xs font-medium text-secondary">{row.result.unit ?? ''}</span>
-							</span>
-						</a>
-					{/each}
-				</div>
-			{/if}
-		</section>
-	</div>
-
-	<section class="space-y-3">
-		<div class="flex items-center justify-between gap-3">
-			<h2 class="section-title">Recent documents</h2>
-			<Link href="/documents">All documents</Link>
-		</div>
-
-		{#if data.overview.recent_documents.length === 0}
-			<div
-				class="rounded-md border border-dashed border-control bg-surface p-6 text-sm text-secondary"
-			>
-				No documents uploaded.
-			</div>
-		{:else}
-			<div class="table-cards overflow-hidden rounded-md border border-line bg-surface">
-				<table class="data-table">
-					<thead>
-						<tr>
-							<th>Title</th>
-							<th>Issued</th>
-							<th>Type</th>
-							<th>Size</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.overview.recent_documents as document}
-							<tr>
-								<td data-label="Title">
-									<Link href={`/api/documents/${document.id}/download`}>
-										{document.title}
-									</Link>
-								</td>
-								<td data-label="Issued">{formatDate(document.issued_at)}</td>
-								<td data-label="Type">{document.document_type}</td>
-								<td data-label="Size">{formatBytes(document.size_bytes)}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+			</p>
 		{/if}
-	</section>
-</section>
+	</Section>
+
+	<FollowUps orders={data.testOrders} {names} />
+</Page>
