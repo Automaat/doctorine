@@ -23,12 +23,16 @@
 
 	let {
 		entry,
+		groupIndex,
+		previous,
 		version = false,
 		blocked,
 		correct,
 		withdraw
 	}: {
 		entry: Entry;
+		groupIndex?: number;
+		previous?: Entry;
 		/** Names the version, for the history of a day. */
 		version?: boolean;
 		/** Why this entry cannot be corrected right now. */
@@ -41,6 +45,11 @@
 	const clock = $derived(entry.observed_at?.slice(11, 16) ?? '');
 	const title = $derived(entryTitle(entry));
 	const scores = $derived(entryScores(entry));
+	const options = $derived(
+		groupIndex === undefined
+			? title
+			: `${title}, ${scores.map(([name]) => name).join(', ')}, #${groupIndex + 1}`
+	);
 	const lasted = $derived(entry.kind === 'context' ? undefined : minutes(entry));
 	const ends = $derived.by(() => {
 		if (!entry.ended_at) return '';
@@ -104,27 +113,29 @@
 One moment of a day: when it was, what it was and how it was rated. Everything rarer waits in the
 menu at the row's end.
 -->
-<li class="entry">
-	<span class="time">{clock}</span>
+<div class={['entry', { grouped: groupIndex !== undefined }]}>
+	<span class="time">{previous?.observed_at.slice(11, 16) === clock ? '' : clock}</span>
 	<div class="body">
-		<div class="head">
-			{#if entry.withdrawn}
-				<p>{tr('Wpis wycofany', 'Entry withdrawn')}</p>
-			{:else}
-				<h3>{title}</h3>
-			{/if}
-			{#if version}<Pill>{tr('wersja', 'version')} {entry.revision}</Pill>{/if}
-			{#if facts.length}
-				<FactLine class="text-sm text-secondary">
-					{#each facts as fact, index (index)}<span>{fact}</span>{/each}
-				</FactLine>
-			{/if}
-			{#if entry.kind === 'context' && !entry.withdrawn}
-				<Link href={`/journal/timeline?from=${entry.day ?? entry.observed_at.slice(0, 10)}`}
-					>{tr('Zobacz okres', 'Open period')}</Link
-				>
-			{/if}
-		</div>
+		{#if !groupIndex}
+			<div class="head">
+				{#if entry.withdrawn}
+					<p>{tr('Wpis wycofany', 'Entry withdrawn')}</p>
+				{:else}
+					<h3>{title}</h3>
+				{/if}
+				{#if version}<Pill>{tr('wersja', 'version')} {entry.revision}</Pill>{/if}
+				{#if facts.length}
+					<FactLine class="text-sm text-secondary">
+						{#each facts as fact, index (index)}<span>{fact}</span>{/each}
+					</FactLine>
+				{/if}
+				{#if entry.kind === 'context' && !entry.withdrawn}
+					<Link href={`/journal/timeline?from=${entry.day ?? entry.observed_at.slice(0, 10)}`}
+						>{tr('Zobacz okres', 'Open period')}</Link
+					>
+				{/if}
+			</div>
+		{/if}
 		{#if scores.length}
 			<ul class="scores" role="list">
 				{#each scores as [label, value] (label)}<li><Score {label} {value} /></li>{/each}
@@ -148,21 +159,30 @@ menu at the row's end.
 		<ActionMenu
 			icon="more"
 			align="end"
-			label={`${tr('Opcje wpisu', 'Entry options')}: ${title}, ${clock}`}
+			label={`${tr('Opcje wpisu', 'Entry options')}: ${options}, ${clock}`}
 			{items}
 		/>
 	{/if}
-</li>
+</div>
 
 <style>
 	.entry {
 		display: grid;
 		grid-template-columns: 3.5rem minmax(0, 1fr) auto;
 		gap: 0 var(--sui-space-3);
-		padding-block: var(--sui-space-4);
 	}
 	.entry + :global(.entry) {
-		border-block-start: var(--sui-stroke) solid var(--sui-border-divider);
+		margin-block-start: var(--sui-space-1);
+	}
+	.grouped {
+		align-items: center;
+	}
+	.grouped:first-child .time {
+		align-self: start;
+	}
+	.grouped .scores {
+		min-block-size: var(--sui-control-height, 2.5rem);
+		align-items: center;
 	}
 	.time {
 		color: var(--sui-text-secondary);
@@ -187,6 +207,9 @@ menu at the row's end.
 		grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
 		gap: var(--sui-space-2) var(--sui-space-8);
 	}
+	.scores > li {
+		container-type: inline-size;
+	}
 	@media (max-width: 47.9375rem) {
 		.entry {
 			grid-template-columns: 2.75rem minmax(0, 1fr) auto;
@@ -194,7 +217,7 @@ menu at the row's end.
 		}
 	}
 	@media (max-width: 22.5rem) {
-		.scores {
+		.entry:not(.grouped) .scores {
 			margin-inline-start: calc(-2.75rem - var(--sui-space-2));
 		}
 	}

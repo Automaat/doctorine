@@ -203,8 +203,47 @@ it('keeps new questions and event kinds out of device corrections', () => {
 	edit({ source: 'device', revision: 1, scores: { energy: 3 } });
 	for (const field of ['Drive to act', 'Libido', enjoyment]) expect(scale(field)).toBeNull();
 	expect(screen.queryByLabelText(question)).toBeNull();
-	for (const kind of ['rest', 'absorption', 'sleepiness', 'social_load'])
+	for (const kind of ['rest', 'absorption', 'sleepiness', 'social_load', 'yawning'])
 		expect(Array.from(select('Entry type').options, (o) => o.value)).not.toContain(kind);
+});
+
+it('saves a single check-in answer without filling skipped scales', async () => {
+	edit({ provenance: 'routine' }, true);
+	await rate('Sleepiness', 2);
+	await click('Save');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, revision: 1, provenance: 'routine', scores: { sleepiness: 2 } }
+	});
+});
+
+it('keeps only explicit sleepiness when changing to a body signal', async () => {
+	edit({ scores: { mood: 5, sleepiness: 3 } });
+	await choose('Entry type', 'yawning');
+	expect(rated('Sleepiness')).toBeUndefined();
+	await rate('Sleepiness', 1);
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			...seed,
+			kind: 'yawning',
+			revision: 1,
+			provenance: 'spontaneous',
+			scores: { sleepiness: 1 }
+		}
+	});
+});
+
+it('allows a correction to remove a rating without removing the signal', async () => {
+	edit({ kind: 'yawning', revision: 1, provenance: 'spontaneous', scores: { sleepiness: 3 } });
+	expect(rated('Sleepiness')).toBe(3);
+	await click('Clear: Sleepiness');
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, kind: 'yawning', revision: 2, provenance: 'spontaneous' }
+	});
 });
 
 it('records a brief spontaneous sleepiness event without borrowing intensity or duration', async () => {

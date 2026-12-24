@@ -73,7 +73,7 @@ func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
 		}
 		if e.Provenance == Spontaneous {
 			seen["spontaneous"] = true
-			if e.Kind == "sleepiness" {
+			if e.Kind == "sleepiness" || e.Kind == "yawning" && e.Scores["sleepiness"] > 0 {
 				seen["spontaneous_sleepiness"] = true
 			}
 			if e.Kind == "meal" {

@@ -54,9 +54,12 @@
 	let local = $state(seedClock);
 	let offset = $state(seedOffset);
 	let duration = $state<number | null | undefined>(minutes(seed));
-	let scores = $state<Record<string, number | undefined>>({ ...seed.scores });
+	let scores = $state<Record<string, number | undefined>>(
+		seed.kind === 'check_in' ? { ...seed.scores } : {}
+	);
 	let attempt = $state(seed.activity_attempt);
-	const instant = $derived(kind === 'sleepiness');
+	const instant = $derived(kind === 'sleepiness' || kind === 'yawning');
+	let yawningScore = $state(seed.kind === 'yawning' ? seed.scores?.sleepiness : undefined);
 	const interval = $derived(kind === 'rest' || kind === 'absorption');
 	let intensity = $state(seed.intensity);
 	let recovery = $state(seed.recovery);
@@ -85,6 +88,7 @@
 
 	function changeKind(next: string) {
 		if (kind === 'sleepiness' || next === 'sleepiness') intensity = undefined;
+		if (kind === 'yawning') yawningScore = undefined;
 		kind = next;
 		unit = units[kind]?.[0];
 		amount = undefined;
@@ -133,6 +137,8 @@
 						'Save your drive to act in a separate entry. This one holds an older enjoyment rating'
 					)
 				);
+		} else if (kind === 'yawning') {
+			if (yawningScore !== undefined) entry.scores = { sleepiness: yawningScore };
 		} else if (instant) {
 			entry.intensity = intensity;
 		} else {
@@ -217,7 +223,10 @@
 {#if compact}
 	<Section
 		title={tr('Jak się teraz czujesz?', 'How do you feel right now?')}
-		description={tr('Każde pytanie możesz pominąć', 'You can skip any question')}
+		description={tr(
+			'Wystarczy jedna odpowiedź. Resztę możesz pominąć',
+			'One answer is enough. Skip the rest if you like'
+		)}
 	>
 		<form class="check" onsubmit={confirm}>
 			<CheckIn {seed} {sensitive} bind:scores bind:attempt>
@@ -258,6 +267,14 @@
 		</label>
 		{#if kind === 'check_in'}
 			<CheckIn {seed} {sensitive} bind:scores bind:attempt />
+		{:else if kind === 'yawning'}
+			<p class="text-sm text-secondary">
+				{tr(
+					'Możesz zapisać samo ziewanie. Ocena senności jest opcjonalna.',
+					'You can save yawning on its own. Rating sleepiness is optional.'
+				)}
+			</p>
+			<Rating field="sleepiness" bind:value={yawningScore} />
 		{:else if instant}
 			<Rating field="sleepiness" required bind:value={intensity} />
 		{:else}
