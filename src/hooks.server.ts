@@ -1,5 +1,5 @@
 import { rememberEvening, takeEvening } from '$lib/server/evening';
-import { redirect, type Handle, type HandleFetch } from '@sveltejs/kit';
+import { error, redirect, type Handle, type HandleFetch } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
 import { localeCookie, parseLocale } from '$lib/i18n';
@@ -42,8 +42,8 @@ async function resolveUser(token: string): Promise<AuthResult> {
 			is_admin?: unknown;
 		};
 		if (typeof data.id !== 'number' || typeof data.username !== 'string' || data.username === '')
-			return { status: 'invalid' };
-		if (typeof data.is_admin !== 'boolean') return { status: 'invalid' };
+			return { status: 'error' };
+		if (typeof data.is_admin !== 'boolean') return { status: 'error' };
 		const name =
 			typeof data.display_name === 'string' && data.display_name !== ''
 				? data.display_name
@@ -85,9 +85,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 			? event.request.headers.get('x-doctorine-assistant-owner')
 			: null;
 	if (assistantOwner !== null) {
-		if (auth?.status === 'error') {
-			return Response.json({ detail: 'Session check unavailable' }, { status: 503 });
-		}
 		if (auth?.status === 'forbidden' || (user && assistantOwner !== String(user.id))) {
 			return Response.json({ detail: 'Access denied' }, { status: 403 });
 		}
@@ -123,10 +120,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// ignores other schemes, so they should not widen the proxy surface.
 		const authHeader = event.request.headers.get('authorization') ?? '';
 		if (assistantOwner === null && /^bearer\s+\S/i.test(authHeader)) return resolve(event);
+		if (auth?.status === 'error') {
+			return Response.json({ detail: 'Session check unavailable' }, { status: 503 });
+		}
 		return new Response(JSON.stringify({ detail: 'Not authenticated' }), {
 			status: 401,
 			headers: { 'content-type': 'application/json' }
 		});
+	}
+	if (auth?.status === 'error') {
+		error(
+			503,
+			event.locals.locale === 'pl'
+				? 'Nie można teraz sprawdzić sesji. Odśwież stronę za chwilę.'
+				: 'We can’t check your session right now. Refresh the page in a moment.'
+		);
 	}
 	if (event.request.method === 'GET') rememberEvening(event.cookies, pathname);
 	redirect(303, '/login');

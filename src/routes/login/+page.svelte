@@ -8,6 +8,7 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	let submitting = $state(false);
+	let rememberMe = $state(false);
 
 	const problem = $derived.by(() => {
 		if (!form?.error) return oidcErrorMessage(data.oidcError);
@@ -64,18 +65,23 @@
 			<Checkbox
 				class="-ms-2"
 				name="remember_me"
-				label={tr('Zapamiętaj mnie na 5 dni', 'Remember me for 5 days')}
+				bind:checked={rememberMe}
+				label={tr('Zapamiętaj mnie na 30 dni', 'Remember me for 30 days')}
+				description={tr('Tylko na prywatnym urządzeniu.', 'Use only on a private device.')}
 			/>
 			<FormError message={problem} />
 			<Button type="submit" tone="signal" class="login-action" loading={submitting}
 				>{tr('Zaloguj się', 'Sign in')}</Button
 			>
-			{#if data.oidcEnabled}
-				<Button href={OIDC_LOGIN_PATH} class="login-action" data-sveltekit-reload
+		</form>
+		{#if data.oidcEnabled}
+			<form method="POST" action={OIDC_LOGIN_PATH} data-sveltekit-reload class="-mt-4">
+				{#if rememberMe}<input type="hidden" name="remember_me" value="on" />{/if}
+				<Button type="submit" class="login-action"
 					>{tr('Zaloguj się przez Authelia', 'Sign in with Authelia')}</Button
 				>
-			{/if}
-		</form>
+			</form>
+		{/if}
 		<SegmentedControl
 			class="language"
 			label={tr('Język', 'Language')}

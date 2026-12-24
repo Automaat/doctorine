@@ -17,6 +17,7 @@ type fakeSessions struct {
 	lookupErr     error
 	createErr     error
 	createdHash   string
+	expiresAt     time.Time
 	createdUser   int
 	revoked       []string
 	patUser       *User
@@ -25,10 +26,11 @@ type fakeSessions struct {
 	patHashLooked string
 }
 
-func (f *fakeSessions) CreateSession(_ context.Context, userID int, tokenHash string, _ time.Time) error {
+func (f *fakeSessions) CreateSession(_ context.Context, userID int, tokenHash string, expiresAt time.Time) error {
 	if f.createErr != nil {
 		return f.createErr
 	}
+	f.expiresAt = expiresAt
 	f.createdUser = userID
 	f.createdHash = tokenHash
 	return nil

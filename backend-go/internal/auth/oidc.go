@@ -55,6 +55,7 @@ type oidcState struct {
 	Nonce    string `json:"n"`
 	Verifier string `json:"v"`
 	Expires  int64  `json:"e"`
+	Remember bool   `json:"remember,omitempty"`
 }
 
 // NewOIDCHandler builds the OIDC login handler. cfg may be nil, in which case
@@ -118,6 +119,7 @@ func (o *OIDCHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Nonce:    nonce,
 		Verifier: verifier,
 		Expires:  time.Now().Add(oidcStateTTL).Unix(),
+		Remember: r.Method == http.MethodPost && r.PostFormValue("remember_me") == "on",
 	})
 	if err != nil {
 		o.logger.Error("oidc sign state", "err", err)
@@ -202,7 +204,7 @@ func (o *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		o.redirectError(w, r, OIDCErrorFailed)
 		return
 	}
-	if _, err := o.sessions.startSession(r.Context(), w, user, false); err != nil {
+	if _, err := o.sessions.startSession(r.Context(), w, user, saved.Remember); err != nil {
 		o.logger.Error("oidc start session", "err", err)
 		o.redirectError(w, r, OIDCErrorFailed)
 		return

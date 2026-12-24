@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$env/dynamic/private', () => ({ env: {} }));
 vi.mock('@sveltejs/kit', () => ({
+	error: (status: number, message: string) => {
+		throw Object.assign(new Error(message), { status });
+	},
 	redirect: (status: number, location: string) => {
 		throw new Error(`redirect ${status} ${location}`);
 	}
@@ -105,14 +108,54 @@ describe('assistant session checks', () => {
 		expect(current.event.locals.user?.id).toBe(8);
 	});
 
-	it('keeps the existing behavior for unmarked and unrelated requests', async () => {
+	it('reports an outage for browser sessions and still passes service requests through', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-		expect((await send(presets, 'GET')).response.status).toBe(401);
-		expect((await send('/api/journal', 'GET', '8')).response.status).toBe(401);
-		expect((await send('/api/overview', 'GET', '8')).response.status).toBe(401);
+		expect((await send(presets, 'GET')).response.status).toBe(503);
+		expect((await send('/api/journal', 'GET', '8')).response.status).toBe(503);
+		expect((await send('/api/overview', 'GET', '8')).response.status).toBe(503);
 		expect(
 			(await send(presets, 'GET', undefined, 'Bearer service')).resolve
 		).toHaveBeenCalledOnce();
+	});
+});
+
+describe('page session checks', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each([
+		new Response(null, { status: 502 }),
+		Response.json({}),
+		Response.json({ id: 1, username: 'test' })
+	])(
+		'keeps the cookie and allows retry after an inconclusive session check (%#)',
+		async (failure) => {
+			const event = apiEvent({ cookie: 'session' });
+			event.url.pathname = '/journal';
+			const resolve = vi.fn().mockResolvedValue(new Response('journal'));
+			vi.stubGlobal(
+				'fetch',
+				vi
+					.fn()
+					.mockResolvedValueOnce(failure)
+					.mockResolvedValueOnce(Response.json({ id: 1, username: 'test', is_admin: false }))
+			);
+			const visit = () => handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+			await expect(visit()).rejects.toMatchObject({ status: 503 });
+			expect(resolve).not.toHaveBeenCalled();
+			expect(event.cookies.delete).not.toHaveBeenCalled();
+			expect((await visit()).status).toBe(200);
+			expect(event.locals.user?.id).toBe(1);
+		}
+	);
+
+	it('still sends expired sessions to sign-in', async () => {
+		const event = apiEvent({ cookie: 'expired' });
+		event.url.pathname = '/journal';
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+		await expect(
+			handle({ event, resolve: vi.fn() } as unknown as Parameters<typeof handle>[0])
+		).rejects.toThrow('redirect 303 /login');
+		expect(event.cookies.delete).toHaveBeenCalledWith('doctorine_token', { path: '/' });
 	});
 });
 
