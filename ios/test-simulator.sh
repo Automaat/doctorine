@@ -29,4 +29,7 @@ xcodebuild test -project Doctorine.xcodeproj -scheme Doctorine \
   -derivedDataPath "$work/DerivedData" -resultBundlePath "$work/Tests.xcresult" \
   -parallel-testing-enabled NO
 xcrun xcresulttool get test-results summary --path "$work/Tests.xcresult" | \
-  jq -e '.passedTests >= 6 and .failedTests == 0'
+  jq -e '.passedTests >= 14 and .failedTests == 0'
+xcrun xcresulttool get test-results tests --path "$work/Tests.xcresult" | \
+  jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed")
+    | .name | select(startswith("testHealthKit"))] | unique | length >= 8'

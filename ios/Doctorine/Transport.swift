@@ -14,12 +14,16 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 struct Transport {
   static func request(for credentials: Credentials, body: Data) -> URLRequest {
     let url = credentials.pairing.origin.appendingPathComponent("api/sync/v1")
+    return request(url: url, token: credentials.token, body: body)
+  }
+
+  static func request(url: URL, token: String, body: Data) -> URLRequest {
     var request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
     request.httpMethod = "POST"
     request.httpShouldHandleCookies = false
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("Bearer " + credentials.token, forHTTPHeaderField: "Authorization")
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
     request.httpBody = body
     return request
   }

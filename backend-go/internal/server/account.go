@@ -167,6 +167,7 @@ func exportRecords(ctx context.Context, tx pgx.Tx, archive *zip.Writer, owner in
 		"test_order_history":        "SELECT h.* FROM test_order_history h JOIN test_orders o ON o.id=h.order_id WHERE o.owner_id=$1",
 		"access_grants":             "SELECT id,name,scope,expires_at,last_used_at,revoked_at,created_at FROM personal_access_tokens WHERE user_id=$1",
 		"sync_clients":              "SELECT id,scopes,created_at,expires_at,last_sync,revoked_at,cursor FROM sync_clients WHERE owner_id=$1",
+		"healthkit_streams":         "SELECT sync_client_id,metric,consent_revision,cursor,last_sync FROM healthkit_streams WHERE owner_id=$1",
 		"health_export_connections": "SELECT expires_at,metrics,timezone,last_sync FROM health_export_connections WHERE owner_id=$1",
 		"withings_connections":      "SELECT profile,last_update,incomplete,denied FROM withings_connections WHERE owner_id=$1",
 		"garmin_personal":           "SELECT profile,enabled,backfill,next_sync,revision FROM garmin_personal WHERE owner_id=$1",

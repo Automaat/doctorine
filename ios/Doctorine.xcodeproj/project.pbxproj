@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4B52E41D44DA401FAD417BF0 /* HealthConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91100 /* HealthConnection.swift */; };
+		4B52E41D44DA401FAD417BF1 /* HealthRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91101 /* HealthRecords.swift */; };
+		4B52E41D44DA401FAD417BF2 /* HealthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91102 /* HealthStore.swift */; };
+		4B52E41D44DA401FAD417BF3 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91103 /* HealthSync.swift */; };
+		4B52E41D44DA401FAD417BF4 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91104 /* HealthView.swift */; };
+		4B52E41D44DA401FAD417BF5 /* HealthKitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D044F9813E48A03471C91105 /* HealthKitTests.swift */; };
 		2DA6D0624569F6BA535B436A /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91E47420DE899F8D3C1725A5 /* ContentView.swift */; };
 		78D642B3DEC50BAA7602D5CD /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3007EA09922978ADA6022163 /* Session.swift */; };
 		83EF2091502DD04F837C7EB1 /* Transport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 046524093A6F0B8D101C6767 /* Transport.swift */; };
@@ -27,6 +33,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		82D2C0ED748D43109CD16FD2 /* Doctorine.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Doctorine.entitlements; sourceTree = "<group>"; };
+		D044F9813E48A03471C91100 /* HealthConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthConnection.swift; sourceTree = "<group>"; };
+		D044F9813E48A03471C91101 /* HealthRecords.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthRecords.swift; sourceTree = "<group>"; };
+		D044F9813E48A03471C91102 /* HealthStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthStore.swift; sourceTree = "<group>"; };
+		D044F9813E48A03471C91103 /* HealthSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthSync.swift; sourceTree = "<group>"; };
+		D044F9813E48A03471C91104 /* HealthView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthView.swift; sourceTree = "<group>"; };
+		D044F9813E48A03471C91105 /* HealthKitTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthKitTests.swift; sourceTree = "<group>"; };
 		0131E0EAF334CD1C31CA9CB1 /* DoctorineTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DoctorineTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		046524093A6F0B8D101C6767 /* Transport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Transport.swift; sourceTree = "<group>"; };
 		09E252A747D49898A74F2243 /* Vault.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Vault.swift; sourceTree = "<group>"; };
@@ -61,6 +74,12 @@
 			children = (
 				91E47420DE899F8D3C1725A5 /* ContentView.swift */,
 				35E8D21133B849FB22698620 /* DoctorineApp.swift */,
+				82D2C0ED748D43109CD16FD2 /* Doctorine.entitlements */,
+				D044F9813E48A03471C91100 /* HealthConnection.swift */,
+				D044F9813E48A03471C91101 /* HealthRecords.swift */,
+				D044F9813E48A03471C91102 /* HealthStore.swift */,
+				D044F9813E48A03471C91103 /* HealthSync.swift */,
+				D044F9813E48A03471C91104 /* HealthView.swift */,
 				6B4A3D5B41C31A67867FE5E3 /* Journal.swift */,
 				3007EA09922978ADA6022163 /* Session.swift */,
 				046524093A6F0B8D101C6767 /* Transport.swift */,
@@ -83,6 +102,7 @@
 			isa = PBXGroup;
 			children = (
 				F3869EB714ABED722F4CDA1E /* Scenarios.swift */,
+				D044F9813E48A03471C91105 /* HealthKitTests.swift */,
 			);
 			name = Tests;
 			path = Tests;
@@ -188,6 +208,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A3D18E49D1B9D79501295212 /* Scenarios.swift in Sources */,
+				4B52E41D44DA401FAD417BF5 /* HealthKitTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -197,6 +218,11 @@
 			files = (
 				2DA6D0624569F6BA535B436A /* ContentView.swift in Sources */,
 				B9CFD099B0DA6825FE5A9AE7 /* DoctorineApp.swift in Sources */,
+				4B52E41D44DA401FAD417BF0 /* HealthConnection.swift in Sources */,
+				4B52E41D44DA401FAD417BF1 /* HealthRecords.swift in Sources */,
+				4B52E41D44DA401FAD417BF2 /* HealthStore.swift in Sources */,
+				4B52E41D44DA401FAD417BF3 /* HealthSync.swift in Sources */,
+				4B52E41D44DA401FAD417BF4 /* HealthView.swift in Sources */,
 				D17D86D24E66395AA7DD5A2D /* Journal.swift in Sources */,
 				78D642B3DEC50BAA7602D5CD /* Session.swift in Sources */,
 				83EF2091502DD04F837C7EB1 /* Transport.swift in Sources */,
@@ -274,9 +300,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Doctorine/Doctorine.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your private journal on this device.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Read the measurements you select to fill gaps in your private Doctorine history.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -295,9 +323,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Doctorine/Doctorine.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock your private journal on this device.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Read the measurements you select to fill gaps in your private Doctorine history.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

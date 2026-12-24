@@ -68,10 +68,11 @@ func (e *Entry) validDevice() bool {
 	return e.Source == "device" && eventID.MatchString(e.ClientID) && e.Activity == "" && e.Timezone == "" && !sensitive && e.validEntry()
 }
 
-// RegisterDeviceSync accepts only upload credentials on this dedicated endpoint.
+// RegisterDeviceSync accepts only upload credentials on the device endpoints.
 func RegisterDeviceSync(r chi.Router, pool *pgxpool.Pool) {
 	h := handler{pool: pool}
 	r.Post("/api/sync/v1", h.upload)
+	r.Post("/api/sync/healthkit/v1", h.uploadHealthKit)
 }
 
 func (h handler) upload(w http.ResponseWriter, r *http.Request) {

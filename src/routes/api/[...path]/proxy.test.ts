@@ -37,15 +37,18 @@ describe('phone export transport', () => {
 		return { res, fetch };
 	};
 
-	it.each(['sync/clients', 'sync/v1'])('requires the trusted HTTPS proxy for %s', async (path) => {
-		const insecure = await send('https', undefined, path);
-		expect(insecure.res.status).toBe(403);
-		expect(insecure.fetch).not.toHaveBeenCalled();
-		env.PROTOCOL_HEADER = 'x-forwarded-proto';
-		const secure = await send('https', 'https', path);
-		expect(secure.res.status).toBe(204);
-		expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
-	});
+	it.each(['sync/clients', 'sync/v1', 'sync/healthkit/v1'])(
+		'requires the trusted HTTPS proxy for %s',
+		async (path) => {
+			const insecure = await send('https', undefined, path);
+			expect(insecure.res.status).toBe(403);
+			expect(insecure.fetch).not.toHaveBeenCalled();
+			env.PROTOCOL_HEADER = 'x-forwarded-proto';
+			const secure = await send('https', 'https', path);
+			expect(secure.res.status).toBe(204);
+			expect(forwardedAuth(secure.fetch)).toBe('Bearer dhae_synthetic');
+		}
+	);
 
 	it.each([
 		['https', undefined, false],

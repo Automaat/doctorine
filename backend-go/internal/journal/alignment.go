@@ -61,6 +61,7 @@ func (t *Timeline) align(clocks []measurements.GarminContext, samples []measurem
 	}
 	// Select duplicate intervals before clipping to the requested days. A preferred
 	// sleep can move outside the range while its secondary copy stays inside.
+	samples = measurements.ExcludeHealthKitOverlaps(samples)
 	slices.SortStableFunc(samples, func(a, b measurements.Reading) int {
 		return cmp.Or(cmp.Compare(a.Priority, b.Priority), cmp.Compare(a.SourceID, b.SourceID), cmp.Compare(a.Profile, b.Profile))
 	})

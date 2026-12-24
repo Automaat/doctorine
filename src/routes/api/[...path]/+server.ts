@@ -8,7 +8,10 @@ function backendURL(path: string, search: string): string {
 
 const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) => {
 	const phone = params.path.startsWith('health-export/');
-	const device = params.path === 'sync/v1' || params.path === 'sync/clients';
+	const device =
+		params.path === 'sync/v1' ||
+		params.path === 'sync/clients' ||
+		params.path === 'sync/healthkit/v1';
 	// adapter-node can infer HTTPS from ORIGIN or its default even on a plain HTTP socket.
 	if (
 		(phone || device) &&
@@ -25,6 +28,7 @@ const proxy: RequestHandler = async ({ request, params, cookies, url, fetch }) =
 	const headers = new Headers();
 	const forwarded = ['content-type', 'accept', 'cookie'];
 	if (phone) forwarded.push('automation-aggregation', 'content-encoding');
+	if (params.path === 'sync/healthkit/v1') forwarded.push('content-encoding');
 	for (const name of forwarded) {
 		const value = request.headers.get(name);
 		if (value) headers.set(name, value);
