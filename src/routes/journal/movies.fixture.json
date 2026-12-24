@@ -1,0 +1,14 @@
+{
+	"account_id": 1,
+	"cursor": 0,
+	"aggregates": [
+		{
+			"family": "movies",
+			"day": "1970-01-01",
+			"offset_minutes": 0,
+			"revision": 1,
+			"coverage": "partial",
+			"values": { "movies": 2, "watching_seconds": 45 }
+		}
+	]
+}

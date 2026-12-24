@@ -24,6 +24,7 @@
 	import Editor from './Editor.svelte';
 	import EntryRow from './EntryRow.svelte';
 	import { entryTitle, kinds, localTime, propose, type Consent, type Entry } from './journal';
+	import MovieTotals from './MovieTotals.svelte';
 	import MusicPanel from './MusicPanel.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
 	import { shiftDay } from './timeline/timeline';
@@ -62,11 +63,12 @@
 	const work = $derived(everOn('device', 'work'));
 	const photography = $derived(everOn('device', 'photography'));
 	const music = $derived(everOn('device', 'music'));
+	const movies = $derived(everOn('device', 'movies'));
 	/** A journal that never recorded anything has no days to browse, only the invitation. */
 	const browsing = $derived(
 		!!journal?.revision ||
 			!!everOn('telegram') ||
-			!!(outdoors || work || photography || music) ||
+			!!(outdoors || work || photography || music || movies) ||
 			events.length > 0
 	);
 	const rested = $derived(events.some((e) => !e.withdrawn && e.scores?.morning_rest));
@@ -423,6 +425,9 @@
 		{#if settled && work}{#key day}<WorkTotals {day} />{/key}{/if}
 		{#if settled && music}
 			{#key `${account}:${day}:${music.revision}`}<MusicPanel {day} {account} {consents} />{/key}
+		{/if}
+		{#if settled && movies}
+			{#key `${account}:${day}:${movies.revision}`}<MovieTotals {day} {account} />{/key}
 		{/if}
 		{#if settled && photography}
 			{#key `${account}:${day}:${photography.revision}`}

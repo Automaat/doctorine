@@ -207,6 +207,10 @@ func TestSyncRetryAndAccountLifecycle(t *testing.T) {
 	if body := f.call(t, "alice", "GET", daily, "", 200); !strings.Contains(body, "7200") || strings.Contains(body, "3600") {
 		t.Fatal("incorrect daily total")
 	}
+	if body := f.call(t, "alice", "GET", daily+"&account_id=1", "", 200); !strings.Contains(body, "7200") {
+		t.Fatal("account-bound read lost the owner's daily total")
+	}
+	f.call(t, "bravo", "GET", daily+"&account_id=1", "", 409)
 	if body := f.call(t, "bravo", "GET", daily, "", 200); strings.TrimSpace(body) != "[]" {
 		t.Fatal("cross-account read")
 	}

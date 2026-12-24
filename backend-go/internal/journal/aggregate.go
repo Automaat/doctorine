@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -140,8 +142,32 @@ func (h handler) correctAggregate(w http.ResponseWriter, r *http.Request) {
 	respond(w, a, err)
 }
 
+// A stale page may restrict its read to the expected account, never select another owner.
+func aggregateQuery(w http.ResponseWriter, r *http.Request) url.Values {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid aggregate query")
+		return nil
+	}
+	if ids, present := q["account_id"]; present {
+		id, err := strconv.Atoi(q.Get("account_id"))
+		if len(ids) != 1 || err != nil || id < 1 || strconv.Itoa(id) != ids[0] {
+			httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid account")
+			return nil
+		}
+		if id != auth.OwnerID(r.Context()) {
+			httputil.WriteDetailError(w, http.StatusConflict, "Account changed")
+			return nil
+		}
+	}
+	return q
+}
+
 func (h handler) aggregates(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+	q := aggregateQuery(w, r)
+	if q == nil {
+		return
+	}
 	family, from, to := q.Get("family"), q.Get("from"), q.Get("to")
 	if aggregateLimits[family] == nil || !validDay(from) || !validDay(to) || from > to {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid aggregate range")

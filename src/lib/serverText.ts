@@ -35,6 +35,9 @@ const polish: Record<string, string> = {
 	'Invalid context request': 'Nieprawidłowe dane otoczenia',
 	'Invalid journal entry': 'Sprawdź pola wpisu',
 	'Invalid journal dates': 'Nieprawidłowy zakres dat',
+	'Invalid account': 'Nieprawidłowy numer konta',
+	'Account changed': 'Konto się zmieniło. Odśwież stronę',
+	'Invalid aggregate query': 'Nieprawidłowe zapytanie o dzienne podsumowania',
 	'Invalid aggregate range': 'Nieprawidłowy zakres dat',
 	'Invalid profile or account': 'Nieprawidłowy profil lub konto',
 	'Invalid outdoor request or date outside the last seven complete days':

@@ -309,6 +309,10 @@ session API below. The latest revision includes a tombstone if withdrawn.
 
 1. Read `GET /api/sync/aggregates?family=calendar&from=2026-01-02&to=2026-01-02`.
    Dates are inclusive. Read access is owner-only and survives revocation.
+   Account-bound pages should append `&account_id=1` with the expected owner.
+   This optional positive decimal ID only restricts the current session.
+   A mismatch returns 409 without totals. Clear stale results and reload the
+   page. Malformed or repeated IDs return 400.
 2. For a correction send `POST /api/sync/aggregates` with `account_id` and
    `aggregate` containing the full replacement, unchanged family and day,
    and next revision. A new day cannot be created through this route.
