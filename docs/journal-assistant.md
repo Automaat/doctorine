@@ -20,8 +20,11 @@ changes a reminder or starts a conversation elsewhere.
   no opportunity and a skipped rating never produce a pleasure score.
 - Choose a 1–5 rating, select **Sprawdź odpowiedź**, then **Edytuj** or
   **Potwierdź i zapisz**. Only confirmation submits a normal routine entry.
-  Retrying the same preview uses the same revision and daily entry ID.
-  Use the journal to edit or withdraw saved answers. Journal export and
+  If the server does not confirm the save, the answer may already exist.
+  **Ponów ten sam zapis** retries the identical preview. Editing and skipping
+  stay disabled until you resolve the uncertain save. A conflict with an
+  earlier answer, including a withdrawn one, never overwrites that entry.
+  Open the journal to check history, edit, withdraw or add an entry. Journal export and
   account erasure apply to them.
 - **Wstrzymaj plan** also pauses the comparison plan for this account in
   this tab. **Wznów plan** resumes the plan. Enabling the assistant is

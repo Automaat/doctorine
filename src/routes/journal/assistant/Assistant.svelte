@@ -15,6 +15,8 @@
 	let paused = $state(false);
 	let busy = $state(false);
 	let message = $state('');
+	let presetMessage = $state('');
+	let saveState = $state<'idle' | 'unconfirmed' | 'conflict'>('idle');
 	let history = $state.raw<Evidence>();
 	let day = $state('');
 	let offered = $state(false);
@@ -35,7 +37,8 @@
 		controller?.abort();
 		enabled = busy = asking = false;
 		history = draft = rating = habit = undefined;
-		selected = message = day = '';
+		selected = message = presetMessage = day = '';
+		saveState = 'idle';
 	}
 	onMount(() => {
 		paused = sessionStorage.getItem(pauseKey()) === '1';
@@ -139,11 +142,18 @@
 			if (signal.aborted) return;
 			asking = false;
 			rating = draft = undefined;
+			saveState = 'idle';
 			message = 'Zapisano. W dzienniku możesz zmienić lub wycofać wpis.';
 		} catch (error) {
 			if (signal.aborted) return;
+			if (error instanceof ApiError && error.status === 409) {
+				asking = false;
+				rating = draft = undefined;
+				saveState = 'conflict';
+				return;
+			}
 			if (error instanceof ApiError && error.status < 500) return unavailable();
-			message = 'Nie potwierdzono zapisu. Sprawdź dziennik lub ponów ten sam zapis.';
+			saveState = 'unconfirmed';
 		} finally {
 			if (!signal.aborted) busy = false;
 		}
@@ -152,7 +162,7 @@
 	async function suggest() {
 		if (!controller || busy) return;
 		const { signal } = controller;
-		message = '';
+		presetMessage = '';
 		busy = true;
 		try {
 			const options = await api.get<{ available: Preset[] }>('/api/experiments/presets', {
@@ -162,9 +172,12 @@
 			habit = options.available.find((p) =>
 				['walk', 'screens', 'reading'].includes(p.habit)
 			)?.habit;
-			if (!habit) message = 'Nie ma dostępnej propozycji zgodnej z preferencjami.';
-		} catch {
-			if (!signal.aborted) unavailable();
+			if (!habit) presetMessage = 'Nie ma dostępnej propozycji zgodnej z preferencjami.';
+		} catch (error) {
+			if (signal.aborted) return;
+			if (error instanceof ApiError && (error.status === 401 || error.status === 403))
+				return unavailable();
+			presetMessage = 'Nie udało się pobrać nawyków. Spróbuj ponownie.';
 		} finally {
 			if (!signal.aborted) busy = false;
 		}
@@ -217,7 +230,13 @@
 				Jedna rutynowa ocena o podobnej porze. Spontaniczne wpisy są osobno. Kolejne kliknięcia nie
 				dodają dni.
 			</p>
-			{#if prompt && asking}
+			{#if saveState === 'conflict'}
+				<p role="status">
+					Dzisiejszy wpis asystenta już istnieje lub został wycofany. Ta odpowiedź nie została
+					zapisana. Sprawdź historię w dzienniku, aby zmienić wpis lub dodać nowy.
+				</p>
+				<Button href="/journal">Otwórz dziennik</Button>
+			{:else if prompt && asking}
 				<p>
 					{scales[prompt.field]} — {prompt.days} dni z oceną. To jedna z najrzadziej uzupełnianych ocen
 					w planie.
@@ -233,9 +252,18 @@
 				{/if}
 				{#if draft}
 					<p>Rutynowy wpis · {draft.observed_at} · {scales[prompt.field]} {rating}/5</p>
-					<Button disabled={busy} tone="signal" onclick={confirm}>Potwierdź i zapisz</Button>
+					{#if saveState === 'unconfirmed'}
+						<p role="status">
+							Nie potwierdzono zapisu. Odpowiedź mogła już trafić do dziennika. Sprawdź tam wpis lub
+							ponów ten sam zapis.
+						</p>
+						<Button href="/journal">Otwórz dziennik</Button>
+					{/if}
+					<Button disabled={busy} tone="signal" onclick={confirm}>
+						{saveState === 'unconfirmed' ? 'Ponów ten sam zapis' : 'Potwierdź i zapisz'}
+					</Button>
 					<Button
-						disabled={busy}
+						disabled={busy || saveState === 'unconfirmed'}
 						onclick={() => {
 							draft = undefined;
 						}}>Edytuj</Button
@@ -245,7 +273,7 @@
 					<Button disabled={!rating || busy} onclick={preview}>Sprawdź odpowiedź</Button>
 				{/if}
 				<Button
-					disabled={busy}
+					disabled={busy || saveState === 'unconfirmed'}
 					onclick={() => {
 						asking = false;
 						draft = rating = undefined;
@@ -330,6 +358,7 @@
 				<Button href="/experiments">Przejdź do eksperymentów</Button>
 			{:else}
 				<Button disabled={busy} onclick={suggest}>Sprawdź dostępne nawyki</Button>
+				{#if presetMessage}<p role="status">{presetMessage}</p>{/if}
 			{/if}
 		</div>
 	</Section>

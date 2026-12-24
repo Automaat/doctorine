@@ -188,7 +188,9 @@ it('keeps spontaneous and inapplicable observations separate and confirms one ed
 	expect(writes).toHaveLength(0);
 	await click('Potwierdź i zapisz');
 	await screen.findByText(/Nie potwierdzono/);
-	await click('Potwierdź i zapisz');
+	expect(screen.getByText('Edytuj').closest('button')?.disabled).toBe(true);
+	expect(screen.getByText('Pomiń dzisiaj').closest('button')?.disabled).toBe(true);
+	await click('Ponów ten sam zapis');
 	await screen.findByText(/Zapisano/);
 	expect(writes).toHaveLength(2);
 	expect(writes[1]).toBe(writes[0]);
@@ -211,6 +213,66 @@ it('keeps spontaneous and inapplicable observations separate and confirms one ed
 		'/api/journal',
 		'/api/journal'
 	]);
+});
+
+async function previewAnswer() {
+	render(Page, { data: { user } });
+	await click(optIn);
+	await click(ask);
+	await fireEvent.change(await screen.findByLabelText('Energia'), { target: { value: '4' } });
+	await click('Sprawdź odpowiedź');
+}
+
+it('keeps an uncertain answer immutable and routes a daily revision conflict to journal history', async () => {
+	const { fetch } = mockServer();
+	await previewAnswer();
+	fetch.mockRejectedValueOnce(new Error('response lost'));
+	await click('Potwierdź i zapisz');
+	await screen.findByText(/Nie potwierdzono/);
+	const first = fetch.mock.calls.at(-1)?.[1].body;
+	fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
+	await click('Ponów ten sam zapis');
+	await screen.findByText(/już istnieje lub został wycofany/);
+	expect(fetch.mock.calls.at(-1)?.[1].body).toBe(first);
+	expect(screen.getByRole('link', { name: 'Otwórz dziennik' }).getAttribute('href')).toBe(
+		'/journal'
+	);
+	expect(screen.queryByText(/Brak dostępu/)).toBeNull();
+	expect(screen.queryByText('Ponów ten sam zapis')).toBeNull();
+	expect(screen.queryByText(ask)).toBeNull();
+});
+
+it('does not replace a withdrawn or competing daily entry on first confirmation', async () => {
+	const { fetch } = mockServer();
+	await previewAnswer();
+	fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
+	await click('Potwierdź i zapisz');
+	await screen.findByText(/Ta odpowiedź nie została zapisana/);
+	expect(fetch.mock.calls.filter(([url]) => url === '/api/journal')).toHaveLength(1);
+	expect(screen.queryByText('Potwierdź i zapisz')).toBeNull();
+	expect(screen.queryByText(/Bez połączenia/)).toBeNull();
+});
+
+it('retains the draft on transient preset failures and clears evidence on session loss', async () => {
+	const { fetch, writes } = mockServer();
+	await previewAnswer();
+	const presets = 'Sprawdź dostępne nawyki';
+	fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+	await click(presets);
+	await screen.findByText(/Nie udało się pobrać nawyków/);
+	expect(screen.getByText(/Energia 4\/5/)).toBeTruthy();
+	await click('Edytuj');
+	expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('4');
+	fetch.mockRejectedValueOnce(new Error('offline'));
+	await click(presets);
+	await screen.findByText(/Nie udało się pobrać nawyków/);
+	expect(screen.getByText('Sprawdź odpowiedź')).toBeTruthy();
+	fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+	await click(presets);
+	await screen.findByText(/Brak dostępu/);
+	expect(screen.queryByLabelText('Energia')).toBeNull();
+	expect(screen.queryByLabelText('Porównanie')).toBeNull();
+	expect(writes).toHaveLength(0);
 });
 
 it('does not re-ask after a routine check-in or fill its skipped answers', async () => {
