@@ -20,15 +20,15 @@ type handler struct {
 	adapter AggregateAdapter
 }
 
-func Register(r chi.Router, pool *pgxpool.Pool, bot *Telegram) {
-	RegisterWithSignals(r, pool, bot, nil)
+func Register(r chi.Router, pool *pgxpool.Pool, bot *Telegram, comparisons ...ComparisonAdapter) {
+	RegisterWithSignals(r, pool, bot, nil, comparisons...)
 }
 
 // RegisterWithSignals adds optional, owner-scoped daily evidence to the journal timeline.
-func RegisterWithSignals(r chi.Router, pool *pgxpool.Pool, bot *Telegram, adapter AggregateAdapter) {
+func RegisterWithSignals(r chi.Router, pool *pgxpool.Pool, bot *Telegram, adapter AggregateAdapter, comparisons ...ComparisonAdapter) {
 	h := handler{pool: pool, adapter: adapter}
 	h.registerClients(r)
-	RegisterComparisons(r, pool)
+	RegisterComparisons(r, pool, comparisons...)
 	r.Method(http.MethodGet, "/api/journal/timeline", auth.RequireSession(http.HandlerFunc(h.timeline)))
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		r.Method(method, "/api/consents", auth.RequireSession(http.HandlerFunc(h.consent)))

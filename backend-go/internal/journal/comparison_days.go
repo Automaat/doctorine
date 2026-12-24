@@ -155,7 +155,8 @@ func (d *comparisonDay) addEvent(e Entry, at time.Time) {
 	}
 }
 
-func (d *comparisonDay) applyTimeline(day *TimelineDay) {
+func (d *comparisonDay) applyTimeline(day *TimelineDay) *TimelineReading {
+	var sleep *TimelineReading
 	d.conflict = len(day.Conflicts) > 0
 	for _, label := range day.Labels {
 		if dimension(label) == "schedule" {
@@ -177,13 +178,14 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 	if !travel && (slices.Contains(day.AfterReturn, 1) || (home && len(day.AfterReturn) == 0)) {
 		d.arms["return"] = len(day.AfterReturn) > 0
 	}
-	for _, r := range day.Readings {
+	for i, r := range day.Readings {
 		if r.Alignment == "stale" || r.Quality == "partial" {
 			continue
 		}
 		switch {
 		case r.Metric == "sleep" && r.Definition == "total" && r.Unit == "min" && r.Value > 0:
 			if _, ok := d.values["sleep"]; !ok {
+				sleep = &day.Readings[i]
 				d.values["sleep"] = dayValue{r.Value, "daily"}
 				if r.Value <= 540 {
 					d.arms["rest"] = r.Value < 420
@@ -215,6 +217,7 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 			d.addOffset(c.EndedAt, *c.EndOffset)
 		}
 	}
+	return sleep
 }
 
 func deriveComparisons(days []comparisonDay) {
