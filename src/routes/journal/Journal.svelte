@@ -3,6 +3,7 @@
 	import { Button, FormError, Textarea, Section } from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
 	import { purposes } from '$lib/deviceSync';
+	import PhotographySummary from '$lib/PhotographySummary.svelte';
 	import Editor from './Editor.svelte';
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
@@ -35,6 +36,9 @@
 	);
 	const sensitive = $derived(
 		consents.some((c) => c.source === 'doctorine' && c.purpose === 'sensitive' && c.granted)
+	);
+	const photography = $derived(
+		consents.find((c) => c.source === 'device' && c.purpose === 'photography' && c.revision > 0)
 	);
 	const labels: Record<string, string> = {
 		'open_meteo/weather': 'Open-Meteo · Weather and sunshine',
@@ -285,6 +289,12 @@
 
 	{#if day && !draft && !busy && consents.some((c) => c.source === 'device' && c.purpose === 'work' && c.revision > 0)}
 		{#key day}<WorkTotals {day} />{/key}
+	{/if}
+
+	{#if day && !draft && !busy && photography}
+		{#key `${account}:${day}:${photography.revision}`}
+			<PhotographySummary {day} {account} granted={photography.granted} />
+		{/key}
 	{/if}
 
 	<Section title={history ? 'Revision history' : 'Entries'}>

@@ -1,0 +1,8 @@
+{
+	"family": "photography",
+	"day": "2026-01-03",
+	"offset_minutes": 60,
+	"revision": 1,
+	"coverage": "partial",
+	"values": { "captures": 3, "edits": 1, "inferred_seconds": 60 }
+}
