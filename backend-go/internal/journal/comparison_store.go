@@ -12,9 +12,11 @@ import (
 )
 
 type comparisonData struct {
-	days   []comparisonDay
-	byDay  map[string]*comparisonDay
-	report ComparisonReport
+	days     []comparisonDay
+	byDay    map[string]*comparisonDay
+	report   ComparisonReport
+	nights   []SleepWindow
+	coverage map[string]LifeCoverage
 }
 
 func newComparisonData(from, to time.Time) *comparisonData {
@@ -99,11 +101,15 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 	} else {
 		samples = slices.DeleteFunc(samples, func(r measurements.Reading) bool { return r.SourceID == "garmin-personal" })
 	}
-	timeline.align(clocks, samples)
+	samples = timeline.align(clocks, comparisonSamples(samples))
+	nights := sleepIntervals(samples)
 	for i := range data.days {
 		d := &data.days[i]
 		d.addEntries(grouped[d.date], data.report.Coverage)
-		d.applyTimeline(&timeline.Days[i])
+		sleep := d.applyTimeline(&timeline.Days[i])
+		if night, ok := nights.selected(&timeline.Days[i], sleep); ok {
+			data.nights = append(data.nights, night)
+		}
 	}
 	return data.readExperiments(ctx, tx, owner)
 }
@@ -233,6 +239,11 @@ func selectQuestions(id string, private bool, adapters []ComparisonAdapter) ([]C
 
 func (data *comparisonData) adapters(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, sources []comparisonSource) error {
 	for _, source := range sources {
+		if a, ok := source.adapter.(interface {
+			forReport(*comparisonData, []string) ComparisonAdapter
+		}); ok {
+			source.adapter = a.forReport(data, source.ids)
+		}
 		observations, err := source.adapter.Observations(ctx, tx, owner, from, to)
 		if err != nil {
 			return err
@@ -328,16 +339,19 @@ func (s comparisonSelection) read(ctx context.Context, tx pgx.Tx, owner int, r C
 			}
 			r.TreatmentDay = date
 		}
+		data.summarize()
 		if err := data.adapters(ctx, tx, owner, from, to, s.sources); err != nil {
 			return nil, err
 		}
-		data.summarize()
 	}
 	for _, q := range s.catalog {
 		if r.IncludePrevious && (!enabled || q.Private) {
 			continue
 		}
 		result := questionResult(q, r)
+		if coverage, ok := data.coverage[q.ID]; ok {
+			result.SourceCoverage = &coverage
+		}
 		switch {
 		case !enabled || (q.Private && !private):
 			result.Readiness = "locked"

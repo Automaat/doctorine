@@ -155,7 +155,8 @@ func (d *comparisonDay) addEvent(e Entry, at time.Time) {
 	}
 }
 
-func (d *comparisonDay) applyTimeline(day *TimelineDay) {
+func (d *comparisonDay) applyTimeline(day *TimelineDay) *TimelineReading {
+	var sleep *TimelineReading
 	d.conflict = len(day.Conflicts) > 0
 	for _, label := range day.Labels {
 		if dimension(label) == "schedule" {
@@ -177,18 +178,15 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 	if !travel && (slices.Contains(day.AfterReturn, 1) || (home && len(day.AfterReturn) == 0)) {
 		d.arms["return"] = len(day.AfterReturn) > 0
 	}
-	for _, r := range day.Readings {
+	for i, r := range day.Readings {
 		if r.Alignment == "stale" || r.Quality == "partial" {
 			continue
 		}
 		switch {
 		case r.Metric == "sleep" && r.Definition == "total" && r.Unit == "min" && r.Value > 0:
-			if _, ok := d.values["sleep"]; !ok {
-				d.values["sleep"] = dayValue{r.Value, "daily"}
-				if r.Value <= 540 {
-					d.arms["rest"] = r.Value < 420
-					d.arms["private_sleep"] = r.Value < 420
-				}
+			// Preserve source priority, then prefer the main sleep over a later nap.
+			if sleep == nil || (sleep.Source == r.Source && r.Value > sleep.Value) {
+				sleep = &day.Readings[i]
 			}
 		case r.Metric == "hrv" && r.Unit == "ms":
 			if _, ok := d.values["hrv"]; !ok {
@@ -207,6 +205,13 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 			}
 		}
 	}
+	if sleep != nil {
+		d.values["sleep"] = dayValue{sleep.Value, "daily"}
+		if sleep.Value <= 540 {
+			d.arms["rest"] = sleep.Value < 420
+			d.arms["private_sleep"] = sleep.Value < 420
+		}
+	}
 	for _, c := range day.Clocks {
 		if c.StartOffset != nil && c.StartProvenance == "device" {
 			d.addOffset(c.StartedAt, *c.StartOffset)
@@ -215,6 +220,7 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) {
 			d.addOffset(c.EndedAt, *c.EndOffset)
 		}
 	}
+	return sleep
 }
 
 func deriveComparisons(days []comparisonDay) {

@@ -18,6 +18,7 @@ type TimelineReading struct {
 	OriginalDay string  `json:"original_day"`
 	Alignment   string  `json:"alignment"`
 	GroupID     string  `json:"group_id,omitempty"`
+	sampleID    string
 }
 
 type clockKey struct{ source, profile, group string }
@@ -33,7 +34,7 @@ func clockDay(c measurements.GarminContext) (string, string) {
 	return at.UTC().Add(time.Duration(*offset) * time.Minute).Format(time.DateOnly), provenance
 }
 
-func (t *Timeline) align(clocks []measurements.GarminContext, samples []measurements.Reading) {
+func (t *Timeline) align(clocks []measurements.GarminContext, samples []measurements.Reading) []measurements.Reading {
 	byGroup := make(map[clockKey]measurements.GarminContext, len(clocks))
 	seen := map[string]bool{}
 	conflicting := conflictingOffsets(clocks)
@@ -93,6 +94,7 @@ func (t *Timeline) align(clocks []measurements.GarminContext, samples []measurem
 			d.addReading(r, alignment)
 		}
 	}
+	return samples
 }
 
 // Only simultaneous device observations contradict one another. A clock change is not a trip.
@@ -124,6 +126,6 @@ func (d *TimelineDay) addReading(r measurements.Reading, alignment string) {
 	}
 	d.Readings = append(d.Readings, TimelineReading{
 		Source: r.Source, Metric: r.Metric, Definition: r.Definition, Unit: r.Unit, Value: r.Value, Quality: r.Quality,
-		OriginalDay: r.Day, Alignment: alignment, GroupID: r.GroupID,
+		OriginalDay: r.Day, Alignment: alignment, GroupID: r.GroupID, sampleID: r.SampleID,
 	})
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { lags, outcomes, type Comparison } from '$lib/comparisons';
-	let { q }: { q: Comparison } = $props();
+	import SourceCoverage, { type SourceDays } from './SourceCoverage.svelte';
+	let { q }: { q: Comparison & { source_coverage?: SourceDays } } = $props();
 	const number = new Intl.NumberFormat('pl', {
 		maximumFractionDigits: 2,
 		signDisplay: 'exceptZero'
@@ -39,6 +40,9 @@
 			{#if q.id !== 'treatment'}
 				· Grupy {q.exposure_days} / {q.reference_days}{/if}
 		</p>
+		{#if !q.private && q.source_coverage}
+			<SourceCoverage days={q.source_coverage} question={q.id} />
+		{/if}
 	{/if}
 	<p class="text-sm">{q.next}</p>
 	{#each q.missing.filter((m) => m !== q.next) as reason}<p class="text-sm">{reason}</p>{/each}

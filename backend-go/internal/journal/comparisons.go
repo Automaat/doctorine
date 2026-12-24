@@ -63,6 +63,7 @@ type ComparisonResult struct {
 	Pairs            []ComparisonPair `json:"pairs"`
 	Difference       *float64         `json:"difference,omitempty"`
 	Uncertainty      *float64         `json:"uncertainty,omitempty"`
+	SourceCoverage   *LifeCoverage    `json:"source_coverage,omitempty"`
 }
 
 type ComparisonPair struct {

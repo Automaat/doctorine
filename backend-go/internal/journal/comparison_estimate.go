@@ -37,7 +37,8 @@ func deviation(values []float64) float64 {
 func followUp(days []comparisonDay, i int, q ComparisonResult) (observationWindow, bool) {
 	lag := windows[q.Lag]
 	w := observationWindow{index: i, start: i, end: i + lag[1], kind: days[i].kind}
-	if q.ID == "weekend" || q.ID == "leave" {
+	dayTypeContrast := q.ID == "weekend" || q.ID == "leave" || q.ID == "calendar_leave"
+	if dayTypeContrast {
 		w.kind = ""
 	}
 	outcome := q.Outcome
@@ -63,7 +64,7 @@ func followUp(days []comparisonDay, i int, q ComparisonResult) (observationWindo
 		if v.period != w.period {
 			continue
 		}
-		if q.ID != "weekend" && q.ID != "leave" {
+		if !dayTypeContrast {
 			w.kind += "/" + strconv.Itoa(j-i) + d.kind
 		}
 		w.dates = append(w.dates, d.date)
@@ -87,7 +88,8 @@ func (q *ComparisonResult) collect(days []comparisonDay, pattern string) ([]obse
 	var exposed, reference []observationWindow
 	last := len(days) - windows[q.Lag][1]
 	seasonal := q.ID == "season" || q.ID == "spring"
-	for i := range last {
+	lookback := workLookback(q.ID)
+	for i := lookback; i < last; i++ {
 		d := days[i]
 		if seasonal && i%7 != 0 {
 			continue
@@ -136,6 +138,8 @@ func (q *ComparisonResult) collect(days []comparisonDay, pattern string) ([]obse
 		if q.ID == "training" || q.ID == "variability" {
 			w.start = i - 6
 		}
+		// Reserve the inputs of the first rolling total, even for a run or reference.
+		w.start = max(0, w.start-lookback)
 		q.ObservedDays++
 		if high {
 			exposed = append(exposed, w)

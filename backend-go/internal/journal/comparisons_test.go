@@ -155,6 +155,12 @@ func TestComparisonSleepBaseline(t *testing.T) {
 
 type syntheticContrast struct{}
 
+type syntheticTx struct{ pgx.Tx }
+
+func (syntheticTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, pgx.ErrTxClosed
+}
+
 func (syntheticContrast) Questions() []ComparisonQuestion {
 	return []ComparisonQuestion{{ID: "fixture", Title: "Fixture", Contrast: "Observed zero vs positive", Outcome: "energy", PrimaryLag: "next", Unit: "points"}}
 }
@@ -181,7 +187,8 @@ func TestComparisonAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := data.adapters(t.Context(), nil, 1, start, end, sources); err != nil {
+	// The synthetic adapter must run without issuing database calls.
+	if err := data.adapters(t.Context(), syntheticTx{}, 1, start, end, sources); err != nil {
 		t.Fatal(err)
 	}
 	if exposed, ok := data.days[0].arms["fixture"]; !ok || exposed || len(data.days[1].arms) != 1 || data.days[0].arms["travel"] {
