@@ -131,7 +131,9 @@ type contextSummary struct {
 }
 
 func summarizeContext(points []contextPoint, start, end time.Time) contextSummary {
-	summary := contextSummary{Duration: max(0, end.Sub(start).Seconds())}
+	duration := max(0, end.Sub(start))
+	summary := contextSummary{Duration: duration.Seconds()}
+	var covered time.Duration
 	var weighted float64
 	for i := 1; i < len(points); i++ {
 		p, q := points[i-1], points[i]
@@ -151,8 +153,9 @@ func summarizeContext(points []contextPoint, start, end time.Time) contextSummar
 		if !right.After(left) {
 			continue
 		}
-		seconds := right.Sub(left).Seconds()
-		summary.Covered += seconds
+		span := right.Sub(left)
+		covered += span
+		seconds := span.Seconds()
 		switch p.Presence {
 		case "home":
 			summary.Home += seconds
@@ -162,7 +165,8 @@ func summarizeContext(points []contextPoint, start, end time.Time) contextSummar
 			weighted += *p.Value * seconds
 		}
 	}
-	summary.Gap = max(0, summary.Duration-summary.Covered)
+	summary.Covered = covered.Seconds()
+	summary.Gap = max(0, duration-covered).Seconds()
 	if summary.Covered > 0 && summary.Home+summary.Away == 0 {
 		v := weighted / summary.Covered
 		summary.Average = &v

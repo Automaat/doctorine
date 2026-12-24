@@ -84,13 +84,15 @@ func (values lifeValues) device(item aggregate) {
 		if field == nil || n == nil {
 			continue
 		}
+		value := lifeValue{number: float64(*n), partial: item.Coverage != "complete", offset: item.Offset}
 		if key == "leave" {
 			work := item.Values["workday"]
-			if work == nil || *work == *n {
+			if work == nil {
 				continue
 			}
+			value.excluded = *work == *n
 		}
-		field[item.Day] = lifeValue{number: float64(*n), partial: item.Coverage != "complete", offset: item.Offset}
+		field[item.Day] = value
 	}
 }
 

@@ -31,19 +31,21 @@ func SleepConditions(ctx context.Context, tx pgx.Tx, owner int, nights []journal
 	var purpose string
 	var series int64
 	var points []contextPoint
-	var ambiguous bool
+	var ambiguous, observed bool
 	flush := func() {
 		if current == 0 {
 			return
 		}
 		night := nights[current-1]
 		s := summarizeContext(points, night.Start, night.End)
-		if s.Average == nil {
+		if s.Average == nil && !observed {
 			return
 		}
-		result = append(result, journal.SleepCondition{
-			Day: night.Day, Purpose: purpose, Average: *s.Average, Partial: ambiguous || s.Gap > 0,
-		})
+		condition := journal.SleepCondition{Day: night.Day, Purpose: purpose, Partial: ambiguous || s.Gap > 0 || s.Average == nil}
+		if s.Average != nil {
+			condition.Average = *s.Average
+		}
+		result = append(result, condition)
 	}
 	for rows.Next() {
 		var index int
@@ -57,7 +59,11 @@ func SleepConditions(ctx context.Context, tx pgx.Tx, owner int, nights []journal
 			flush()
 			current, purpose, series = index, key, id
 			points = points[:0]
-			ambiguous = false
+			ambiguous, observed = false, false
+		}
+		night := nights[index-1]
+		if point.known() && !point.At.Before(night.Start) && point.At.Before(night.End) {
+			observed = true
 		}
 		if id != series {
 			// A sensor remapping must never bridge a gap in the previous series.

@@ -184,13 +184,9 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) *TimelineReading {
 		}
 		switch {
 		case r.Metric == "sleep" && r.Definition == "total" && r.Unit == "min" && r.Value > 0:
-			if _, ok := d.values["sleep"]; !ok {
+			// Preserve source priority, then prefer the main sleep over a later nap.
+			if sleep == nil || (sleep.Source == r.Source && r.Value > sleep.Value) {
 				sleep = &day.Readings[i]
-				d.values["sleep"] = dayValue{r.Value, "daily"}
-				if r.Value <= 540 {
-					d.arms["rest"] = r.Value < 420
-					d.arms["private_sleep"] = r.Value < 420
-				}
 			}
 		case r.Metric == "hrv" && r.Unit == "ms":
 			if _, ok := d.values["hrv"]; !ok {
@@ -207,6 +203,13 @@ func (d *comparisonDay) applyTimeline(day *TimelineDay) *TimelineReading {
 					d.arms["strength"] = d.arms["strength"] || *c.Category == "strength_training"
 				}
 			}
+		}
+	}
+	if sleep != nil {
+		d.values["sleep"] = dayValue{sleep.Value, "daily"}
+		if sleep.Value <= 540 {
+			d.arms["rest"] = sleep.Value < 420
+			d.arms["private_sleep"] = sleep.Value < 420
 		}
 	}
 	for _, c := range day.Clocks {

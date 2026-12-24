@@ -96,9 +96,10 @@ func workLookback(id string) int {
 }
 
 type lifeValue struct {
-	number  float64
-	partial bool
-	offset  *int
+	number   float64
+	partial  bool
+	excluded bool
+	offset   *int
 }
 
 type lifeSeries map[string]lifeValue
@@ -144,7 +145,7 @@ func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool,
 	var total float64
 	for j, d := range days[start : i+1] {
 		v, ok := series[d.date]
-		if !ok || v.partial || d.conflict {
+		if !ok || v.partial || v.excluded || d.conflict {
 			return false, false
 		}
 		// Totals alone cannot establish disjoint activity across a clock shift.

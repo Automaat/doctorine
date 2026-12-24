@@ -127,6 +127,27 @@ func TestLifeDistinctHobbyInputs(t *testing.T) {
 	}
 }
 
+func TestLifeCalendarExclusions(t *testing.T) {
+	days := comparisonFixture(6)
+	values := lifeValues{"leave": {}}
+	zero, one := 0, 1
+	for i, flags := range [][2]*int{{&zero, &zero}, {&one, &one}, {&zero, &one}, {&one, &zero}, {&zero, &zero}} {
+		item := aggregate{
+			Family: "calendar", Day: days[i].date, Offset: &zero, Revision: 1, Coverage: "complete",
+			Values: map[string]*int{"leave": flags[0], "workday": flags[1]},
+		}
+		if i == 4 {
+			item.Coverage = "partial"
+		}
+		values.device(item)
+	}
+	rows, coverage := lifeQuestion(t, "calendar_leave").classify(days, values["leave"])
+	want := []ComparisonObservation{{days[2].date, "calendar_leave", false}, {days[3].date, "calendar_leave", true}}
+	if !slices.Equal(rows, want) || coverage != (LifeCoverage{Source: "calendar", Complete: 4, Zero: 2, Excluded: 2, Partial: 1, Missing: 1}) {
+		t.Fatal(rows, coverage)
+	}
+}
+
 func TestLifeStoredSources(t *testing.T) {
 	ctx := t.Context()
 	pool := telegramDB(t)

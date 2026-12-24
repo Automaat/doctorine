@@ -29,15 +29,16 @@ func TestLifeSelectedSleepInterval(t *testing.T) {
 	partial := sample("partial", wake.Add(14*time.Hour), wake.Add(15*time.Hour), 50)
 	partial.Quality = "partial"
 	timeline := Timeline{Days: []TimelineDay{{Day: phone.Day}, {Day: night.Day}}}
-	samples := timeline.align(nil, comparisonSamples([]measurements.Reading{partial, phone, night, nap}))
-	if len(samples) != 2 || samples[0].SampleID != "night" || samples[1].SampleID != "nap" || len(timeline.Days[0].Readings) != 0 {
+	// Database order is latest first, so the shorter nap arrives before the night.
+	samples := timeline.align(nil, comparisonSamples([]measurements.Reading{partial, phone, nap, night}))
+	if len(samples) != 2 || samples[0].SampleID != "nap" || samples[1].SampleID != "night" || len(timeline.Days[0].Readings) != 0 {
 		t.Fatal("wrong post-consent, compacted intervals")
 	}
 	d := newComparisonDay(local)
 	selected := d.applyTimeline(&timeline.Days[1])
 	interval, ok := sleepIntervals(samples).selected(&timeline.Days[1], selected)
 	if !ok || !interval.Start.Equal(start) || !interval.End.Equal(wake) || interval.Day != night.Day ||
-		d.values["sleep"].value != 435 || d.offset != nil {
+		d.values["sleep"].value != 435 || d.arms["rest"] || d.arms["private_sleep"] || d.offset != nil {
 		t.Fatal("session, source date or measured minutes changed", interval, d.values)
 	}
 }
