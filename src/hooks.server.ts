@@ -13,7 +13,8 @@ function backendBase(): string {
 	return privateEnv.API_PROXY_TARGET || env.PUBLIC_API_URL || 'http://localhost:8000';
 }
 
-type AuthResult = { status: 'ok'; user: SessionUser } | { status: 'invalid' } | { status: 'error' };
+type AuthResult =
+	{ status: 'ok'; user: SessionUser } | { status: 'invalid' | 'forbidden' | 'error' };
 
 // resolveUser verifies the opaque session token against the backend instead of
 // trusting client-decoded claims. It distinguishes a definitively invalid
@@ -29,6 +30,7 @@ async function resolveUser(token: string): Promise<AuthResult> {
 		return { status: 'error' };
 	}
 	if (response.status === 401) return { status: 'invalid' };
+	if (response.status === 403) return { status: 'forbidden' };
 	if (!response.ok) return { status: 'error' };
 	try {
 		const data = (await response.json()) as {
@@ -69,6 +71,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const user = auth?.status === 'ok' ? auth.user : null;
 	event.locals.user = user;
 
+	// This header can only restrict a request. The session determines the owner.
+	const assistantOwner =
+		(pathname === '/api/journal' && event.request.method === 'POST') ||
+		(pathname === '/api/experiments/presets' && event.request.method === 'GET')
+			? event.request.headers.get('x-doctorine-assistant-owner')
+			: null;
+	if (assistantOwner !== null) {
+		if (auth?.status === 'error') {
+			return Response.json({ detail: 'Session check unavailable' }, { status: 503 });
+		}
+		if (auth?.status === 'forbidden' || (user && assistantOwner !== String(user.id))) {
+			return Response.json({ detail: 'Access denied' }, { status: 403 });
+		}
+	}
+
 	if (user) {
 		const response = await resolve(event);
 		response.headers.set('cache-control', 'private, no-store');
@@ -94,7 +111,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// the bearer token is valid. Only Bearer credentials pass — the backend
 		// ignores other schemes, so they should not widen the proxy surface.
 		const authHeader = event.request.headers.get('authorization') ?? '';
-		if (/^bearer\s+\S/i.test(authHeader)) return resolve(event);
+		if (assistantOwner === null && /^bearer\s+\S/i.test(authHeader)) return resolve(event);
 		return new Response(JSON.stringify({ detail: 'Not authenticated' }), {
 			status: 401,
 			headers: { 'content-type': 'application/json' }
