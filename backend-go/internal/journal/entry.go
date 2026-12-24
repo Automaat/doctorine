@@ -31,6 +31,7 @@ const (
 )
 
 type Observation struct {
+	Evening         *Evening        `json:"evening,omitempty"`
 	Kind            string          `json:"kind,omitempty"`
 	Provenance      Provenance      `json:"provenance,omitempty"`
 	ActivityAttempt ActivityAttempt `json:"activity_attempt,omitempty"`
@@ -109,6 +110,9 @@ func (o *Observation) validCheckIn() bool {
 }
 
 func (o *Observation) validValues(source string) bool {
+	if o.Evening != nil || o.Kind == "evening" {
+		return source == "doctorine" && o.validEvening()
+	}
 	if o.Kind == "context" {
 		if o.Provenance != "" || o.ActivityAttempt != "" || o.Activity != "" || o.Amount != nil || o.Unit != "" || o.Intensity != nil ||
 			o.Recovery != nil || len(o.Scores) != 0 || o.Timezone != "" {
@@ -193,6 +197,9 @@ func (e *Entry) validate() bool {
 	}
 	day := start.Format(time.DateOnly)
 	if o.Day != "" && o.Day != day {
+		return false
+	}
+	if o.Evening != nil && !strings.HasPrefix(e.ClientID, "evening."+day+".") {
 		return false
 	}
 	o.Day = day

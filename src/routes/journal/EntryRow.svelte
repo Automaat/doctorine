@@ -19,6 +19,7 @@
 		offsetOf,
 		type Entry
 	} from './journal';
+	import { eveningDetails } from './evening';
 	import Score from './Score.svelte';
 
 	let {
@@ -140,6 +141,26 @@ menu at the row's end.
 			<ul class="scores" role="list">
 				{#each scores as [label, value] (label)}<li><Score {label} {value} /></li>{/each}
 			</ul>
+		{/if}
+		{#if entry.evening}
+			{#if entry.evening.emotions?.length}<p>
+					{eveningDetails({ emotions: entry.evening.emotions }).join(' · ')}
+				</p>{/if}
+			{#if detailed}
+				{#if entry.evening.signals?.length}<p>
+						{tr('Co się wyróżniało?', 'What stood out?')}
+						{eveningDetails({ signals: entry.evening.signals }).join(', ')}
+					</p>{/if}
+				{#if entry.evening.influences?.length}<p>
+						{tr('Co miało wpływ?', 'What had an impact?')}
+						{eveningDetails({ influences: entry.evening.influences }).join(', ')}
+					</p>{/if}
+				{#if entry.evening.note}<p class="wrap-anywhere">{entry.evening.note}</p>{/if}
+			{:else if entry.evening.note || entry.evening.signals?.length || entry.evening.influences?.length}
+				<button type="button" class="text-start underline" onclick={() => (detailed = true)}
+					>{tr('Pokaż szczegóły', 'Show details')}</button
+				>
+			{/if}
 		{/if}
 		{#if detailed}
 			<FactList

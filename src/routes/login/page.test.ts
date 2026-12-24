@@ -65,7 +65,7 @@ describe('login action', () => {
 	async function submit(fields: Record<string, string>, answer?: Response) {
 		const body = new FormData();
 		for (const [key, value] of Object.entries(fields)) body.set(key, value);
-		const cookies = { set: vi.fn() };
+		const cookies = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 		const fetchFn = vi.fn().mockResolvedValue(answer);
 		const event = {
 			request: { formData: () => Promise.resolve(body) },

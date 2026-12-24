@@ -155,3 +155,30 @@ describe('handle oidc endpoints', () => {
 		}
 	});
 });
+
+describe('evening reminder after sign-in', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	it.each([
+		['2026-03-01', '/journal/evening/2026-03-01'],
+		['2026-02-29', null],
+		['//elsewhere.test', null]
+	])('allows only a local date on the authenticated landing page (%s)', async (value, target) => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockImplementation(() => Response.json({ id: 9, username: 'test', is_admin: false }))
+		);
+		const event = apiEvent({ cookie: 'synthetic' });
+		event.url.pathname = '/';
+		const cookies = {
+			get: (key: string) => (key === 'doctorine_evening' ? value : 'synthetic'),
+			delete: vi.fn()
+		};
+		const resolve = vi.fn().mockResolvedValue(new Response('home'));
+		const landing = handle({ event: { ...event, cookies }, resolve } as unknown as Parameters<
+			typeof handle
+		>[0]);
+		if (target) await expect(landing).rejects.toThrow('redirect 303 ' + target);
+		else expect((await landing).status).toBe(200);
+		expect(cookies.delete).toHaveBeenCalledWith('doctorine_evening', { path: '/' });
+	});
+});

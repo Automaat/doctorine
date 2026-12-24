@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ type Telegram struct {
 	zone            *time.Location
 	binding         [sha256.Size]byte
 	endpoint        string
+	summaryOrigin   string
 	client          *http.Client
 }
 
@@ -63,12 +65,36 @@ func LoadTelegram(getenv func(string) string) (Telegram, bool, error) {
 	if err != nil || name == "" || name == "Local" {
 		return Telegram{}, false, errConfig
 	}
+	origin, err := eveningOrigin(getenv(prefix+"ORIGIN"), getenv("DOCTORINE_OIDC_REDIRECT_URL"))
+	if err != nil {
+		return Telegram{}, false, err
+	}
 	return Telegram{
-		now: time.Now, owner: int(owner), bot: bot, chat: chat, user: user, zone: zone,
+		summaryOrigin: origin,
+		now:           time.Now, owner: int(owner), bot: bot, chat: chat, user: user, zone: zone,
 		binding:  sha256.Sum256([]byte(token + "\x00" + strconv.FormatInt(chat, 10) + "\x00" + name)),
 		endpoint: "https://api.telegram.org/bot" + token + "/",
 		client:   &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, true, nil
+}
+
+// Only use a configured HTTPS origin. Never derive links from request headers.
+func eveningOrigin(origin, callback string) (string, error) {
+	if origin == "" {
+		if !strings.HasSuffix(callback, "/api/auth/oidc/callback") {
+			return "", nil
+		}
+		candidate := strings.TrimSuffix(callback, "/api/auth/oidc/callback")
+		if !strings.HasPrefix(candidate, "https://") {
+			return "", nil
+		}
+		origin = candidate
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (origin != "https://"+u.Host && origin != "https://"+u.Host+"/") {
+		return "", errConfig
+	}
+	return "https://" + u.Host, nil
 }
 
 type telegramChat struct {
@@ -193,13 +219,20 @@ type button struct {
 
 func (b *Telegram) send(ctx context.Context, plan deliveryPlan, prompt string) (int64, error) {
 	text, buttons := keyboard(plan, prompt)
-	if len(buttons) == 0 {
+	var rows any = buttons
+	if plan.kind == "summary" {
+		if b.summaryOrigin == "" || !validDay(plan.day) {
+			return 0, ErrConflict
+		}
+		text = "Czas na wieczorne podsumowanie w Doctorine."
+		rows = [][]map[string]string{{{"text": "Podsumuj dzień", "url": b.summaryOrigin + "/journal/evening/" + plan.day}}}
+	} else if len(buttons) == 0 {
 		return 0, ErrConflict
 	}
 	var m telegramMessage
 	err := b.call(ctx, "sendMessage", map[string]any{
 		"chat_id": b.chat, "text": text, "protect_content": true, "disable_notification": true,
-		"reply_markup": map[string]any{"inline_keyboard": buttons},
+		"reply_markup": map[string]any{"inline_keyboard": rows},
 	}, &m)
 	if err != nil {
 		return 0, err

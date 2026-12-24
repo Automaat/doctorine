@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import {
 		ActionMenu,
@@ -246,6 +247,11 @@
 		align="end"
 		items={[
 			{
+				label: tr('Podsumuj dzień', 'Review the day'),
+				icon: 'moon',
+				onselect: () => void goto('/journal/evening/' + day)
+			},
+			{
 				label: kinds().check_in,
 				icon: 'sun',
 				onselect: () => startOnSelectedDay()
@@ -390,6 +396,10 @@
 											previous={entries[index - 1]}
 											blocked={blocked(entry)}
 											correct={(e) => {
+												if (e.evening) {
+													void goto('/journal/evening/' + day);
+													return;
+												}
 												error = '';
 												draft = e;
 											}}

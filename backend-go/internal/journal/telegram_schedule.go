@@ -40,12 +40,13 @@ func (b *Telegram) view(s telegramState) any {
 		return s
 	}
 	return struct {
-		Status   string   `json:"status"`
-		Revision int64    `json:"revision"`
-		Schedule schedule `json:"schedule"`
-		Timezone string   `json:"timezone"`
-		Shortcut bool     `json:"shortcut"`
-	}{s.Status, s.revision, s.schedule, b.zone.String(), s.progress.Shortcut.Nonce != ""}
+		Status      string   `json:"status"`
+		Revision    int64    `json:"revision"`
+		Schedule    schedule `json:"schedule"`
+		Timezone    string   `json:"timezone"`
+		Shortcut    bool     `json:"shortcut"`
+		EveningLink bool     `json:"evening_link,omitempty"`
+	}{s.Status, s.revision, s.schedule, b.zone.String(), s.progress.Shortcut.Nonce != "", b.summaryOrigin != ""}
 }
 
 type schedule struct {
@@ -268,7 +269,11 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 			if start.Hour()*60+start.Minute() != slot.at || p.quiet(start) {
 				continue
 			}
-			return deliveryPlan{kind: slot.kind, slot: slot.name, day: day}
+			kind := slot.kind
+			if kind == "evening" && b.summaryOrigin != "" {
+				kind = "summary"
+			}
+			return deliveryPlan{kind: kind, slot: slot.name, day: day}
 		}
 	}
 	return deliveryPlan{}
@@ -297,6 +302,12 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 
 func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64, now time.Time) {
 	s.retirePrompt()
+	if plan.kind == "summary" {
+		// A link has no callback, no timer and no expiry edit.
+		s.progress.ResumeAt = time.Time{}
+		s.nextSend = now.Add(10 * time.Second)
+		return
+	}
 	if plan.kind == "quick" {
 		s.retireShortcut()
 	}
