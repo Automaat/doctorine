@@ -1,4 +1,5 @@
 import { formatNumber } from '$lib/format';
+import { extraScales } from './evening';
 import { count, tr } from '$lib/i18n';
 
 /** The rating questions in the order the forms ask them. */
@@ -43,6 +44,10 @@ export function anchors(): Record<string, [string, string]> {
 			tr('bardzo dobry dzień', 'a very good day')
 		],
 		libido: [tr('brak ochoty', 'no desire'), tr('bardzo duża ochota', 'a lot of desire')],
+		involvement: [tr('brak', 'none'), tr('pełne', 'fully engaged')],
+		satisfaction: [tr('brak', 'none'), tr('bardzo duża', 'very high')],
+		tension: [tr('brak', 'none'), tr('bardzo duże', 'very high')],
+		mood_change: [tr('stabilny', 'steady'), tr('duże wahania', 'large swings')],
 		intensity: [tr('bardzo małe', 'very low'), tr('bardzo duże', 'very high')],
 		recovery: [tr('brak regeneracji', 'not restored'), tr('pełna regeneracja', 'fully restored')]
 	};
@@ -110,7 +115,14 @@ export interface Consent {
 	granted: boolean;
 	revision: number;
 }
+export interface Evening {
+	emotions?: string[];
+	signals?: string[];
+	influences?: string[];
+	note?: string;
+}
 export interface Entry {
+	evening?: Evening;
 	source: string;
 	client_id: string;
 	revision: number;
@@ -134,6 +146,7 @@ export interface Entry {
 
 /** Names an entry. The routine check-in has its own name, so later ones stay distinct. */
 export function entryTitle(entry: Entry): string {
+	if (entry.kind === 'evening') return tr('Podsumowanie dnia', 'Evening summary');
 	if (entry.kind === 'context') return contexts()[entry.context ?? ''] ?? '';
 	if (entry.kind === 'check_in' && entry.provenance === 'routine')
 		return tr('Codzienna ocena', 'Daily check-in');
@@ -149,7 +162,7 @@ export function amountText(entry: Entry): string {
 
 /** The ratings of an entry, named and in the order the form asks for them. */
 export function entryScores(entry: Entry): [string, number][] {
-	const names = scales();
+	const names = entry.evening ? { ...scales(), ...extraScales() } : scales();
 	const scores: [string, number][] = Object.keys(names)
 		.filter((field) => entry.scores?.[field])
 		.map((field) => [

@@ -126,6 +126,26 @@ account can change delivery. A silent prompt still appears in Telegram.
 | One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                  |
 | Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day |
 
+When the server has a public HTTPS origin, the evening slot sends only
+**Podsumuj dzień**. The button points to `/journal/evening/YYYY-MM-DD`
+using the scheduled local day. It contains no account identifier, answer or
+login token. Sign in to Doctorine as usual. Check the displayed date and
+account before saving. For password and OIDC sign-in the date is held in an
+HTTP-only cookie for up to 15 minutes. The original link still opens the
+same day later, even after midnight.
+
+Set `DOCTORINE_JOURNAL_TELEGRAM_ORIGIN` to an HTTPS origin without a
+path, credentials, query or fragment. By default the server takes it from
+`DOCTORINE_OIDC_REDIRECT_URL` ending in `/api/auth/oidc/callback`.
+Without either origin, the evening slot keeps its original inline ratings.
+
+The same form is available from **Journal → Add entry → Review the day**.
+Journal consent is required. Save one or more answers, including up to
+two feelings. Expand **More details** for additional ratings, influences,
+experiences and a short note. Reopening the link edits the current entry.
+Answers stay in the account's journal and its export. There is no Telegram
+callback or automatic expiry for this link.
+
 For **One**, check **Choose a daytime window** to replace the first fixed
 window. Enter both times in the displayed time zone. Start is inclusive,
 end is exclusive and both must be whole minutes between 11:00 and 18:00
@@ -148,8 +168,7 @@ catch-up send. After a daytime attempt, including an uncertain delivery,
 saving a custom window cannot add another prompt today. Switching from an
 attempted custom interview to **Two** also waits until tomorrow.
 
-You have 30 minutes from delivery to answer a morning, daytime or evening
-interview. All rows share one deadline. Answering a row does not restart
+You have 30 minutes from delivery to answer an inline Telegram interview. All rows share one deadline. Answering a row does not restart
 the timer. A snoozed interview gets a fresh 30 minutes when it arrives.
 The separate energy menu and **Cofnij ocenę** still share five minutes.
 
@@ -157,7 +176,7 @@ Match each letter in the Polish prompt to its row. Choose 1 for very low
 through 5 for very high. Each row accepts one tap and stores one independent
 journal entry. Missing answers stay unknown. Tap **Pomiń** to close the
 remaining rows. Answering every row also closes the interview.
-If an evening answer crosses local midnight, Doctorine uses the prompt's
+If an inline evening answer crosses local midnight, Doctorine uses the prompt's
 send attempt time so the answer stays on the day being rated. This also
 applies to a snoozed interview.
 Before answering, **Za 15 min** postpones the interview once

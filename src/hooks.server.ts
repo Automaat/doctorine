@@ -1,3 +1,4 @@
+import { rememberEvening, takeEvening } from '$lib/server/evening';
 import { redirect, type Handle, type HandleFetch } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
@@ -93,6 +94,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	if (user) {
+		if (pathname === '/' && event.request.method === 'GET') {
+			const evening = takeEvening(event.cookies);
+			if (evening) redirect(303, evening);
+		}
 		const response = await render();
 		response.headers.set('cache-control', 'private, no-store');
 		return response;
@@ -123,6 +128,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			headers: { 'content-type': 'application/json' }
 		});
 	}
+	if (event.request.method === 'GET') rememberEvening(event.cookies, pathname);
 	redirect(303, '/login');
 };
 

@@ -56,6 +56,7 @@
 		revision?: number;
 		timezone?: string;
 		shortcut?: boolean;
+		evening_link?: boolean;
 		schedule?: typeof defaults & { daytime_window?: DaytimeWindow };
 	};
 	let current = $state<Connection>();
@@ -252,8 +253,8 @@
 				<fieldset class="grid gap-5" disabled={disabled || !!pending}>
 					<p class="text-sm text-secondary">
 						{tr(
-							'Na odpowiedź masz 30 minut od wysłania. Puste pole wyłącza pytanie. Rano oceń się, zanim spojrzysz na dane z zegarka.',
-							'You have 30 minutes from delivery to answer. An empty field turns a question off. In the morning, rate yourself before you look at device data.'
+							'Na odpowiedź w Telegramie masz 30 minut od wysłania. Puste pole wyłącza pytanie. Rano oceń się, zanim spojrzysz na dane z zegarka.',
+							'You have 30 minutes from delivery to answer in Telegram. An empty field turns a question off. In the morning, rate yourself before you look at device data.'
 						)}
 					</p>
 					<div class="grid items-start gap-4 sm:grid-cols-3">
@@ -302,10 +303,15 @@
 								/></label
 							>
 							<p id="{uid}-evening" class="text-sm text-secondary">
-								{tr(
-									'Trudność z rozpoczęciem, przyjemność, przeciążenie, cały dzień',
-									'Difficulty starting, enjoyment, overload, the whole day'
-								)}
+								{current?.evening_link
+									? tr(
+											'Przycisk „Podsumuj dzień” otwiera dziennik w Doctorine. Możesz wrócić później.',
+											'A single button opens the evening summary in Doctorine. You can return later.'
+										)
+									: tr(
+											'Trudność z rozpoczęciem, przyjemność, przeciążenie, cały dzień',
+											'Difficulty starting, enjoyment, overload, the whole day'
+										)}
 							</p>
 						</div>
 					</div>

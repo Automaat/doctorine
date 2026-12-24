@@ -92,6 +92,10 @@ func appendEntry(ctx context.Context, tx pgx.Tx, owner, device int, e Entry) err
 	if e.Revision != latest.Revision+1 || latest.Withdrawn || (e.Withdrawn && latest.Revision == 0) {
 		return ErrConflict
 	}
+	// An older editor must not silently discard summary fields or move the day.
+	if latest.Revision > 0 && !e.Withdrawn && (latest.Evening != nil) != (e.Evening != nil) {
+		return ErrConflict
+	}
 	when := e.Observation
 	if e.Withdrawn {
 		when = latest.Observation
