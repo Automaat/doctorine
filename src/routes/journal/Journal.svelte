@@ -8,6 +8,7 @@
 	import Telegram from './Telegram.svelte';
 	import OutdoorContext from './OutdoorContext.svelte';
 	import WorkTotals from './WorkTotals.svelte';
+	import MusicPanel from './MusicPanel.svelte';
 	import DeviceSummary from './DeviceSummary.svelte';
 	import {
 		attempts,
@@ -39,6 +40,9 @@
 	);
 	const photography = $derived(
 		consents.find((c) => c.source === 'device' && c.purpose === 'photography' && c.revision > 0)
+	);
+	const music = $derived(
+		consents.find((c) => c.source === 'device' && c.purpose === 'music' && c.revision > 0)
 	);
 	const labels: Record<string, string> = {
 		'open_meteo/weather': 'Open-Meteo · Weather and sunshine',
@@ -294,6 +298,12 @@
 	{#if day && !draft && !busy && photography}
 		{#key `${account}:${day}:${photography.revision}`}
 			<PhotographySummary {day} {account} granted={photography.granted} />
+		{/key}
+	{/if}
+
+	{#if day && !draft && !busy && music}
+		{#key `${account}:${day}:${music.revision}`}
+			<MusicPanel {day} {account} {consents} />
 		{/key}
 	{/if}
 

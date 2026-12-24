@@ -12,5 +12,7 @@ let package = Package(
         .testTarget(name: "DoctorineCalendarTests", dependencies: ["DoctorineCalendar", "DoctorineSync"]),
         .executableTarget(name: "DoctorinePhotography", dependencies: ["DoctorineSync"]),
         .testTarget(name: "DoctorinePhotographyTests", dependencies: ["DoctorinePhotography", "DoctorineSync"]),
+        .executableTarget(name: "DoctorineMusic", dependencies: ["DoctorineSync"]),
+        .testTarget(name: "DoctorineMusicTests", dependencies: ["DoctorineMusic", "DoctorineSync"]),
     ]
 )
