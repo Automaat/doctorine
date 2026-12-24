@@ -29,13 +29,13 @@ func TestSupplementCheckIsolation(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	const plan = `{"revision":0,"action":"start","effective_on":"2026-03-28","plan":{"anchor":"2026-03-28","a":{"servings":"1","times":["07:30"]},"components":[{"name":"Iron","amount":"2","unit":"mg"},{"name":"Zinc","elemental":true,"amount":"41","unit":"mg"}]}}`
+	const plan = `{"revision":0,"action":"start","effective_on":"2026-03-28","plan":{"anchor":"2026-03-28","a":{"servings":"1","times":["07:30"]},"components":[{"name":"Żelazo","amount":"2","unit":"mg"},{"name":"Cynk","elemental":true,"amount":"41","unit":"mg"}]}}`
 	call("alice", "POST", "supplements/1/revisions", plan, 201)
 	call("bravo", "POST", "supplements/2/revisions", strings.Replace(plan, "41", "5", 1), 201)
 	_, err := pool.Exec(t.Context(), `
 		INSERT INTO treatment_events(id,revision,user_id,name,kind,effective_on,instructions) VALUES
-		(3,1,1,'Levothyroxine','start','2026-03-28','11:30'),
-		(3,2,1,'Levothyroxine','start','2026-03-28','08:00'),
+		(3,1,1,'Euthyrox N 50','start','2026-03-28','11:30'),
+		(3,2,1,'Euthyrox N 50','start','2026-03-28','Codziennie 08:00'),
 		(4,1,2,'Synthroid','start','2026-03-28','09:00'),
 		(5,1,1,'Other','start','2026-03-28','private instructions')`)
 	if err != nil {
@@ -44,7 +44,8 @@ func TestSupplementCheckIsolation(t *testing.T) {
 	const path = "supplements/preview?from=2026-03-28&owner_id=2"
 	alice := call("alice", "GET", path, "", 200)
 	bravo := call("bravo", "GET", path, "", 200)
-	if !strings.Contains(alice, `"day":"41"`) || !strings.Contains(alice, "08:00") ||
+	if !strings.Contains(alice, `"day":"41"`) || !strings.Contains(alice, `"name":"Euthyrox N 50","date":"2026-03-28","offset":0,"time":"08:00"`) ||
+		!strings.Contains(alice, `"minerals":["iron"]`) || !strings.Contains(alice, `"minerals":[]`) ||
 		strings.Contains(alice, "11:30") || strings.Contains(alice, "private instructions") ||
 		strings.Contains(alice, "09:00") || strings.Contains(alice, "Synthroid") ||
 		!strings.Contains(bravo, "09:00") || strings.Contains(bravo, "08:00") ||

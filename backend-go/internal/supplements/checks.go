@@ -1,6 +1,7 @@
 package supplements
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,6 +24,18 @@ func (s subtotal) include(c Component, average string) subtotal {
 	s.Day = addKnown(s.Day, c.Amount)
 	s.Average = addKnown(s.Average, average)
 	return s
+}
+
+// One amount cannot be split between several minerals, so it only marks their totals incomplete.
+func (d *Day) addElemental(names []string, c Component, average string) {
+	if len(names) > 1 {
+		c = Component{}
+	}
+	for _, name := range names {
+		if name == "zinc" || name == "magnesium" {
+			d.Elemental[name] = d.Elemental[name].include(c, average)
+		}
+	}
 }
 
 func addKnown(a, b string) string {
@@ -58,17 +71,17 @@ func tabletTimes(events []treatments.Event, local time.Time) []tabletTime {
 	return result
 }
 
+var dailyClock = regexp.MustCompile(`^(?:(?:daily|codziennie)(?: at| o)? )?(\d\d:\d\d)$`)
+
 // The treatment store returns corrected events in date order, undated last.
-// An event ID cannot establish the order of changes within a single day.
+// An event ID cannot establish the order of changes within a single day. A stop that names another
+// product may close an older entry, so it must not silence the checks of the current one.
 func tabletOn(events []treatments.Event, date string) (tabletTime, bool) {
 	var dose tabletTime
 	var latest string
 	var active bool
 	for _, event := range events {
-		name := strings.ToLower(strings.Join(strings.Fields(event.Name), " "))
-		switch name {
-		case "levothyroxine", "levothyroxine sodium", "levothyroxine sodium tablets", "synthroid":
-		default:
+		if !isLevothyroxine(event.Name) {
 			continue
 		}
 		if event.EffectiveOn == nil {
@@ -83,12 +96,18 @@ func tabletOn(events []treatments.Event, date string) (tabletTime, bool) {
 			continue
 		}
 		latest = *event.EffectiveOn
+		if event.Kind == "stop" && active && !sameProduct(event.Name, dose.Name) {
+			dose = tabletTime{Date: date, Uncertain: true}
+			continue
+		}
 		active = event.Kind != "stop"
 		dose = tabletTime{Name: event.Name, Date: date}
-		instructions := strings.ToLower(strings.TrimSpace(event.Instructions))
-		clock := strings.TrimPrefix(instructions, "daily ")
-		if parsed, err := time.Parse("15:04", clock); err == nil && parsed.Format("15:04") == clock {
-			dose.Time = clock
+		clock := dailyClock.FindStringSubmatch(strings.ToLower(strings.TrimSpace(event.Instructions)))
+		if clock == nil {
+			continue
+		}
+		if _, err := time.Parse("15:04", clock[1]); err == nil {
+			dose.Time = clock[1]
 		}
 	}
 	return dose, active

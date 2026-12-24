@@ -38,6 +38,8 @@ export interface Evidence {
 	test_key: string;
 	name: string;
 }
+/** The minerals the checks know. The server finds them in Polish, English and Latin names. */
+export type Mineral = 'calcium' | 'iron' | 'magnesium' | 'zinc';
 export interface Day {
 	date: string;
 	elemental_mg: Record<string, { day: string; average: string; incomplete: boolean }>;
@@ -56,7 +58,9 @@ export interface Day {
 		dose: Dose;
 		product: Quantity;
 		product_cycle_average: string;
-		components: (Component & { cycle_average: string })[];
+		components: (Component & { cycle_average: string; minerals: Mineral[] })[];
+		/** Minerals in the product name that no listed ingredient covers. */
+		minerals: Mineral[];
 	}[];
 	totals: (Component & { cycle_average: string })[];
 }

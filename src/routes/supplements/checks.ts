@@ -1,20 +1,41 @@
 import { tr } from '$lib/i18n';
-import type { Day } from '$lib/supplements';
+import type { Day, Mineral } from '$lib/supplements';
 
 type Product = Day['products'][number];
-export type Contribution = { product: Product; ingredient: Product['components'][number] };
+type Ingredient = Product['components'][number];
+export type Contribution = { product: Product; ingredient: Ingredient };
 
+/** A product named after a mineral that its ingredients leave out holds an unknown amount of it. */
+function ingredients(product: Product): Ingredient[] {
+	if (!product.minerals.length) return product.components;
+	const { name, minerals } = product;
+	return [
+		...product.components,
+		{ name, minerals, amount: '', unit: '', elemental: false, cycle_average: '' }
+	];
+}
+
+/** Groups a day by mineral, whatever its name or salt, and every other ingredient by name. */
 export function byIngredient(day: Day) {
 	const groups = new Map<string, Contribution[]>();
 	for (const product of day.products) {
-		for (const ingredient of product.components) {
-			const key = ingredient.name.toLowerCase();
-			const group = groups.get(key) ?? [];
-			group.push({ product, ingredient });
-			groups.set(key, group);
+		for (const ingredient of ingredients(product)) {
+			const { minerals, name } = ingredient;
+			for (const key of minerals.length ? minerals : [name.toLowerCase()]) {
+				const group = groups.get(key) ?? [];
+				group.push({ product, ingredient });
+				groups.set(key, group);
+			}
 		}
 	}
 	return groups;
+}
+
+/** Ingredients due in more than one product that day. Two salts in one product are not a repeat. */
+export function duplicates(groups: Map<string, Contribution[]>) {
+	return [...groups]
+		.map(([key, group]) => ({ key, entries: group.filter(scheduled) }))
+		.filter(({ entries }) => new Set(entries.map(({ product }) => product.supplement_id)).size > 1);
 }
 
 export function scheduled({ product, ingredient }: Contribution) {
@@ -23,11 +44,21 @@ export function scheduled({ product, ingredient }: Contribution) {
 	);
 }
 
-/** US upper limits, which count only pure mineral amounts. `name` matches the ingredient typed. */
+export function mineralName(key: string): string | undefined {
+	const names: Record<Mineral, string> = {
+		calcium: tr('Wapń', 'Calcium'),
+		iron: tr('Żelazo', 'Iron'),
+		magnesium: tr('Magnez', 'Magnesium'),
+		zinc: tr('Cynk', 'Zinc')
+	};
+	return names[key as Mineral];
+}
+
+/** US upper limits, which count only pure mineral amounts. `source` is the English page's name. */
 export const limits = [
 	{
-		name: 'Magnesium',
-		label: () => tr('Magnez', 'Magnesium'),
+		mineral: 'magnesium' as const,
+		source: 'Magnesium',
 		mg: 350,
 		scope: () =>
 			tr(
@@ -37,8 +68,8 @@ export const limits = [
 		url: 'https://ods.od.nih.gov/factsheets/magnesium-HealthProfessional/'
 	},
 	{
-		name: 'Zinc',
-		label: () => tr('Cynk', 'Zinc'),
+		mineral: 'zinc' as const,
+		source: 'Zinc',
 		mg: 40,
 		scope: () =>
 			tr(
@@ -59,8 +90,8 @@ export function exceeds(amount: string, limit: number) {
 	return Number(whole) > limit || (Number(whole) === limit && /[1-9]/.test(fraction ?? ''));
 }
 
-/** Ingredients that can bind levothyroxine, as the reader has to spell them. */
-export const binding = ['calcium', 'calcium carbonate', 'iron', 'ferrous sulfate'];
+/** Minerals that can bind levothyroxine. */
+export const binding: Mineral[] = ['calcium', 'iron'];
 
 function minutes(clock: string) {
 	const [hour, minute] = clock.split(':').map(Number);
@@ -72,7 +103,10 @@ function minutes(clock: string) {
  * A missing hour spans the whole day. Neighbouring days that miss the same facts are said once.
  */
 export function timing(day: Day, groups: Map<string, Contribution[]>) {
-	const minerals = binding.flatMap((key) => groups.get(key) ?? []).filter(scheduled);
+	const found = binding.flatMap((key) => groups.get(key) ?? []).filter(scheduled);
+	const minerals = found.filter(
+		({ ingredient }, i) => found.findIndex((other) => other.ingredient === ingredient) === i
+	);
 	return minerals.flatMap((entry) => {
 		const times = entry.product.dose.times ?? [];
 		const matches = day.levothyroxine.flatMap((tablet) => {
