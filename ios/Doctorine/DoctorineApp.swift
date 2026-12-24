@@ -9,12 +9,14 @@ final class DoctorineDelegate: NSObject, UIApplicationDelegate {
       vault: HealthVault(
         directory: URL.applicationSupportDirectory.appendingPathComponent("PrivateHealth")),
       keys: HealthKeychain(),
-      unlocked: { UIApplication.shared.isProtectedDataAvailable }))
+      unlocked: { UIApplication.shared.isProtectedDataAvailable }),
+    quickInbox: try? QuickInbox.shared(), quickChanged: QuickReminders.shared.refresh)
 
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    QuickReminders.shared.install()
     // A HealthKit wake can launch the app without presenting a scene.
     session.resumeBackgroundHealth()
     return true

@@ -72,7 +72,7 @@ struct Entry: Codable, Identifiable, Equatable {
 
   init(
     kind: Kind, rating: Rating? = nil, score: Int? = nil, date: Date,
-    zone: TimeZone = .current, replacing previous: Entry? = nil
+    zone: TimeZone = .current, replacing previous: Entry? = nil, newID: UUID = UUID()
   ) throws {
     if kind == .checkIn {
       guard let rating, let score, (1...5).contains(score) else { throw JournalError.invalidEntry }
@@ -83,7 +83,7 @@ struct Entry: Codable, Identifiable, Equatable {
     }
     guard (previous?.revision ?? 0) < Int32.max else { throw JournalError.invalidEntry }
     source = "device"
-    id = previous?.id ?? UUID().uuidString.lowercased()
+    id = previous?.id ?? newID.uuidString.lowercased()
     revision = (previous?.revision ?? 0) + 1
     self.kind = kind
     let formatter = ISO8601DateFormatter()
@@ -94,6 +94,13 @@ struct Entry: Codable, Identifiable, Equatable {
     } else {
       observedAt = formatter.string(from: date)
     }
+  }
+
+  init(quick: QuickRating) throws {
+    guard let zone = TimeZone(secondsFromGMT: quick.offset) else { throw JournalError.invalidEntry }
+    try self.init(
+      kind: .checkIn, rating: Rating(rawValue: quick.metric.rawValue), score: quick.score,
+      date: quick.date, zone: zone, newID: quick.id)
   }
 
   enum CodingKeys: String, CodingKey {
@@ -120,6 +127,7 @@ struct Journal: Codable {
   enum Resolution { case retry, setAside }
 
   let pairing: Pairing
+  var quickAccess: QuickAccess?
   private(set) var history: [String: Entry] = [:]
   private(set) var pending: [Entry] = []
   private(set) var cursor: Int64 = 0

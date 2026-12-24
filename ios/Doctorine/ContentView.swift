@@ -86,6 +86,7 @@ private struct PairView: View {
 
 private struct JournalView: View {
   @ObservedObject var session: Session
+  @ObservedObject private var draft = QuickDraft.shared
   @State private var editing: Entry?
   @State private var confirmed = ""
 
@@ -128,6 +129,9 @@ private struct JournalView: View {
         if !journal.denied {
           Editor(session: session, editing: $editing)
             .id(editing?.id)
+          QuickCaptureSection(
+            access: journal.quickAccess, configure: session.configureQuick,
+            currentAccess: { session.quickAccess })
         }
         if let health = session.health {
           Section("Optional imports") {
@@ -155,6 +159,18 @@ private struct JournalView: View {
           }
         }
         EraseSection(session: session)
+      }
+      .sheet(
+        item: Binding<QuickDraft.Request?>(
+          get: {
+            guard let request = draft.request, request.generation == session.quickAccess?.generation
+            else { return nil }
+            return request
+          },
+          set: { if $0 == nil { draft.cancel() } })
+      ) { request in
+        QuickConfirmation(
+          request: request, currentAccess: { session.quickAccess }, save: session.save)
       }
     }
   }
@@ -225,7 +241,7 @@ private struct EraseSection: View {
     Section("Disconnect") {
       if confirm {
         Text(
-          "Permanently remove the journal and Apple Health keys, local history and unsent entries? Revoke both clients separately in Doctorine. Server records remain."
+          "Remove journal and Apple Health keys, history, pending entries, quick ratings and reminders? Revoke both clients separately in Doctorine. Server records remain."
         )
         Button("Erase this device and sign out", role: .destructive) { session.erase() }
         Button("Cancel") { confirm = false }

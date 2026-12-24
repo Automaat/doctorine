@@ -13,6 +13,8 @@ final class Session: ObservableObject {
   @Published var warning: String?
 
   let health: HealthSync?
+  private let quickInbox: QuickInbox?
+  private let quickChanged: (UUID?) -> Void
   private let vault: Vault
   private let keychain: CredentialStore
   private let authenticate: (LAContext) async throws -> Bool
@@ -20,7 +22,7 @@ final class Session: ObservableObject {
   private var credentials: Credentials?
   private var context: LAContext?
   private(set) var upload: Task<Void, Never>?
-  private var active = true
+  @Published private var active = true
 
   init(
     vault: Vault = Vault(
@@ -30,11 +32,14 @@ final class Session: ObservableObject {
     authenticate: @escaping (LAContext) async throws -> Bool = {
       try await $0.evaluatePolicy(
         .deviceOwnerAuthentication, localizedReason: "Open your private journal")
-    }, send: @escaping (URLRequest) async -> (Int, Data) = Transport.send
+    }, send: @escaping (URLRequest) async -> (Int, Data) = Transport.send,
+    quickInbox: QuickInbox? = nil, quickChanged: @escaping (UUID?) -> Void = { _ in }
   ) {
     self.vault = vault
     self.keychain = keychain
     self.health = health
+    self.quickInbox = quickInbox
+    self.quickChanged = quickChanged
     self.authenticate = authenticate
     self.send = send
   }
@@ -69,6 +74,7 @@ final class Session: ObservableObject {
       credentials = stored
       screen = .journal
       health?.resume(journal: stored.pairing)
+      importQuickRatings()
       sync()
     } catch {
       screen = .recovery
@@ -79,6 +85,7 @@ final class Session: ObservableObject {
     guard active, screen == .pairing, !vault.exists else { throw JournalError.unavailable }
     let stored = try Credentials(pairing: pairing, token: token)
     let empty = Journal(pairing: pairing)
+    try discardQuick()
     try keychain.insert(stored)
     do {
       try vault.persist(empty, using: stored)
@@ -111,6 +118,7 @@ final class Session: ObservableObject {
 
   func becomeActive() {
     active = true
+    importQuickRatings()
     sync()
   }
 
@@ -120,6 +128,7 @@ final class Session: ObservableObject {
   }
 
   func lockJournal() {
+    QuickDraft.shared.cancel()
     context?.invalidate()
     context = nil
     authenticating = false
@@ -137,10 +146,13 @@ final class Session: ObservableObject {
     lock()
     // Attempt each store even if the device locks during deletion.
     let removedHealth: Void? = try? eraseHealth()
+    let removedQuick: Void? = try? discardQuick()
     let removedKey: Void? = try? keychain.erase()
     do {
       try vault.erase()
-      if removedKey == nil || removedHealth == nil { throw JournalError.unavailable }
+      if removedKey == nil || removedHealth == nil || removedQuick == nil {
+        throw JournalError.unavailable
+      }
     } catch {
       warning = "Erasure incomplete. Unlock and retry before changing accounts."
     }
@@ -148,6 +160,63 @@ final class Session: ObservableObject {
 
   private func eraseHealth() throws {
     try health?.erase()
+  }
+
+  var quickAccess: QuickAccess? {
+    guard active, screen == .journal, journal?.denied == false else { return nil }
+    return journal?.quickAccess
+  }
+
+  private func discardQuick() throws {
+    QuickDraft.shared.cancel()
+    guard let quickInbox else { return }
+    let reminder = try? quickInbox.reminder()
+    try quickInbox.erase()
+    quickChanged(reminder?.id)
+  }
+
+  func configureQuick(_ access: QuickAccess?) throws {
+    guard active, screen == .journal, journal?.denied == false, let quickInbox else {
+      throw JournalError.unavailable
+    }
+    if let access {
+      guard quickAccess == nil, access.quietStart != access.quietEnd else {
+        throw QuickError.invalid
+      }
+      try update { $0.quickAccess = access }
+      do {
+        try quickInbox.enable(access)
+      } catch {
+        try update { $0.quickAccess = nil }
+        throw error
+      }
+      quickChanged(nil)
+    } else {
+      try discardQuick()
+      try update { $0.quickAccess = nil }
+    }
+  }
+
+  private func importQuickRatings() {
+    guard active, screen == .journal, credentials != nil, let quickInbox else { return }
+    do {
+      guard let access = quickAccess else {
+        if (try? quickInbox.access()) != nil { try discardQuick() }
+        return
+      }
+      guard try quickInbox.access() == access else {
+        try configureQuick(nil)
+        return
+      }
+      // The vault can contain a committed ID even after its upload left the queue.
+      try quickInbox.drain(
+        access: access,
+        alreadySaved: { self.journal?.history[$0.uuidString.lowercased()] != nil },
+        save: { try self.save(Entry(quick: $0)) })
+      quickChanged(nil)
+    } catch {
+      warning = "Quick capture unavailable. Check storage and unlock again to retry."
+    }
   }
 
   func save(_ entry: Entry) throws {
@@ -194,7 +263,11 @@ final class Session: ObservableObject {
           let (status, response) = await send(Transport.request(for: credentials, body: body))
           // An old request can finish after a lock, erase or fresh pairing.
           try Task.checkCancellation()
-          try update { try $0.receive(status: status, body: response, now: Date()) }
+          try update {
+            try $0.receive(status: status, body: response, now: Date())
+            if $0.denied { $0.quickAccess = nil }
+          }
+          if journal?.denied == true { try discardQuick() }
         }
       } catch {
         if !Task.isCancelled {
