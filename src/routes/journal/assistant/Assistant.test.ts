@@ -230,6 +230,13 @@ it('keeps an uncertain answer immutable and routes a daily revision conflict to 
 	await click('Potwierdź i zapisz');
 	await screen.findByText(/Nie potwierdzono/);
 	const first = fetch.mock.calls.at(-1)?.[1].body;
+	fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+	await click('Ponów ten sam zapis');
+	await screen.findByText(/Nie potwierdzono/);
+	const retry = fetch.mock.calls.at(-1)?.[1];
+	expect(retry?.body).toBe(first);
+	expect(new Headers(retry?.headers).get('x-doctorine-assistant-owner')).toBe('8');
+	expect(new Headers(retry?.headers).get('content-type')).toBe('application/json');
 	fetch.mockResolvedValueOnce(new Response(null, { status: 409 }));
 	await click('Ponów ten sam zapis');
 	await screen.findByText(/już istnieje lub został wycofany/);
@@ -253,27 +260,33 @@ it('does not replace a withdrawn or competing daily entry on first confirmation'
 	expect(screen.queryByText(/Bez połączenia/)).toBeNull();
 });
 
-it('retains the draft on transient preset failures and clears evidence on session loss', async () => {
-	const { fetch, writes } = mockServer();
-	await previewAnswer();
-	const presets = 'Sprawdź dostępne nawyki';
-	fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-	await click(presets);
-	await screen.findByText(/Nie udało się pobrać nawyków/);
-	expect(screen.getByText(/Energia 4\/5/)).toBeTruthy();
-	await click('Edytuj');
-	expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('4');
-	fetch.mockRejectedValueOnce(new Error('offline'));
-	await click(presets);
-	await screen.findByText(/Nie udało się pobrać nawyków/);
-	expect(screen.getByText('Sprawdź odpowiedź')).toBeTruthy();
-	fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
-	await click(presets);
-	await screen.findByText(/Brak dostępu/);
-	expect(screen.queryByLabelText('Energia')).toBeNull();
-	expect(screen.queryByLabelText('Porównanie')).toBeNull();
-	expect(writes).toHaveLength(0);
-});
+it.each([401, 403])(
+	'retains the draft on transient preset failures and clears evidence on %i',
+	async (status) => {
+		const { fetch, writes } = mockServer();
+		await previewAnswer();
+		const presets = 'Sprawdź dostępne nawyki';
+		fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		await click(presets);
+		await screen.findByText(/Nie udało się pobrać nawyków/);
+		expect(
+			new Headers(fetch.mock.calls.at(-1)?.[1].headers).get('x-doctorine-assistant-owner')
+		).toBe('8');
+		expect(screen.getByText(/Energia 4\/5/)).toBeTruthy();
+		await click('Edytuj');
+		expect((screen.getByLabelText('Energia') as HTMLSelectElement).value).toBe('4');
+		fetch.mockRejectedValueOnce(new Error('offline'));
+		await click(presets);
+		await screen.findByText(/Nie udało się pobrać nawyków/);
+		expect(screen.getByText('Sprawdź odpowiedź')).toBeTruthy();
+		fetch.mockResolvedValueOnce(new Response(null, { status }));
+		await click(presets);
+		await screen.findByText(/Brak dostępu/);
+		expect(screen.queryByLabelText('Energia')).toBeNull();
+		expect(screen.queryByLabelText('Porównanie')).toBeNull();
+		expect(writes).toHaveLength(0);
+	}
+);
 
 it('does not re-ask after a routine check-in or fill its skipped answers', async () => {
 	const { writes } = mockServer((r, today) => {

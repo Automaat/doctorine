@@ -131,6 +131,13 @@
 		};
 	}
 
+	// A still-visible view can outlive a session change in another window.
+	const ownerFetch: typeof fetch = (input, init) => {
+		const headers = new Headers(init?.headers);
+		headers.set('x-doctorine-assistant-owner', String(account));
+		return fetch(input, { ...init, headers });
+	};
+
 	async function confirm() {
 		if (!controller || !draft || busy) return;
 		if (day !== today()) return clear();
@@ -138,7 +145,11 @@
 		busy = true;
 		message = '';
 		try {
-			await api.post('/api/journal', { account_id: account, entry: draft }, { signal });
+			await api.post(
+				'/api/journal',
+				{ account_id: account, entry: draft },
+				{ signal, fetch: ownerFetch }
+			);
 			if (signal.aborted) return;
 			asking = false;
 			rating = draft = undefined;
@@ -166,7 +177,8 @@
 		busy = true;
 		try {
 			const options = await api.get<{ available: Preset[] }>('/api/experiments/presets', {
-				signal
+				signal,
+				fetch: ownerFetch
 			});
 			if (signal.aborted) return;
 			habit = options.available.find((p) =>

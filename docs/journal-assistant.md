@@ -61,6 +61,10 @@ can still explain a difference. Results are descriptive and cannot
 establish cause or support medical decisions.
 
 **Sprawdź dostępne nawyki** uses the existing filtered experiment catalog.
+If the session check is temporarily unavailable, the draft stays in this
+view and you can retry. Before forwarding a save or a catalog request,
+the app checks that the signed-in account still matches this view.
+An expired session, a denied request or a different account clears the view.
 The proposed four-week test compares one change with the usual routine
 and tracks next-morning energy on the separate 1–10 experiment scale.
 Review the routine and outcome in **Habit experiments**. Only **Start

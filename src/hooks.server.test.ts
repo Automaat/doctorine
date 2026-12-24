@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$env/dynamic/private', () => ({ env: {} }));
@@ -44,6 +44,75 @@ describe('handle api auth gate', () => {
 		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 		expect(resolve).not.toHaveBeenCalled();
 		expect(res.status).toBe(401);
+	});
+});
+
+describe('assistant session checks', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const owner = { id: 8, username: 'test', is_admin: false };
+	const presets = '/api/experiments/presets';
+	async function send(path: string, method: string, expectedOwner?: string, authHeader?: string) {
+		const event = apiEvent({ cookie: 'session', authHeader });
+		event.url.pathname = path;
+		event.request = new Request(event.url, { method, headers: event.request.headers });
+		if (expectedOwner !== undefined)
+			event.request.headers.set('x-doctorine-assistant-owner', expectedOwner);
+		const resolve = vi.fn().mockResolvedValue(new Response('proxied'));
+		const response = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		return { response, resolve, event };
+	}
+
+	it.each([
+		['/api/journal', 'POST'],
+		[presets, 'GET']
+	])('retains the session without forwarding %s during an outage', async (path, method) => {
+		for (const failure of ['disconnect', 'unavailable']) {
+			vi.stubGlobal(
+				'fetch',
+				failure === 'disconnect'
+					? vi.fn().mockRejectedValue(new Error('offline'))
+					: vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
+			);
+			const { response, resolve, event } = await send(path, method, '8');
+			expect(response.status, failure).toBe(503);
+			expect(resolve).not.toHaveBeenCalled();
+			expect(event.cookies.delete).not.toHaveBeenCalled();
+		}
+	});
+
+	it.each([401, 403])('preserves session denial %i even with a bearer header', async (status) => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status })));
+		const { response, resolve, event } = await send(presets, 'GET', '8', 'Bearer service');
+		expect(response.status).toBe(status);
+		expect(resolve).not.toHaveBeenCalled();
+		expect(event.cookies.delete).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+	});
+
+	it('blocks a stale view before the catalog can load another owner’s preferences', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockImplementation(() => Response.json(owner))
+		);
+		const stale = await send(presets, 'GET', '9');
+		expect(stale.response.status).toBe(403);
+		expect(stale.resolve).not.toHaveBeenCalled();
+		expect(stale.event.cookies.delete).not.toHaveBeenCalled();
+		const current = await send(presets, 'GET', '8');
+		expect(current.resolve).toHaveBeenCalledOnce();
+		expect(current.event.locals.user?.id).toBe(8);
+	});
+
+	it('keeps the existing behavior for unmarked and unrelated requests', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+		expect((await send(presets, 'GET')).response.status).toBe(401);
+		expect((await send('/api/journal', 'GET', '8')).response.status).toBe(401);
+		expect((await send('/api/overview', 'GET', '8')).response.status).toBe(401);
+		expect(
+			(await send(presets, 'GET', undefined, 'Bearer service')).resolve
+		).toHaveBeenCalledOnce();
 	});
 });
 
