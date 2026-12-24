@@ -23,8 +23,9 @@ type choice struct {
 }
 
 type outdoorDay struct {
-	Areas  []choice       `json:"areas"`
-	States []outdoorState `json:"states"`
+	Replacement *replacementOfferError `json:"replacement,omitempty"`
+	Areas       []choice               `json:"areas"`
+	States      []outdoorState         `json:"states"`
 }
 
 func (a area) dates(now time.Time) (string, string) {
@@ -69,7 +70,7 @@ func (o Outdoors) Register(r chi.Router, pool *pgxpool.Pool) {
 				return
 			}
 		} else if !decode(w, r, &req) || req.Account != owner || (req.Purpose != "weather" && req.Purpose != "air") ||
-			(req.Action != "refresh" && req.Action != "withdraw" && req.Action != "start" && req.Action != "stop") {
+			(req.Action != "refresh" && req.Action != "confirm" && req.Action != "withdraw" && req.Action != "start" && req.Action != "stop") {
 			outdoorError(w, errRequest)
 			return
 		}
@@ -77,13 +78,19 @@ func (o Outdoors) Register(r chi.Router, pool *pgxpool.Pool) {
 			outdoorError(w, errRequest)
 			return
 		}
+		var offer *replacementOfferError
 		if r.Method == http.MethodPost {
-			if err := o.apply(ctx, pool, req, false); err != nil {
+			if req.Action != "confirm" && req.Confirmation != "" {
+				outdoorError(w, errRequest)
+				return
+			}
+			if err := o.apply(ctx, pool, req, false); err != nil && !errors.As(err, &offer) {
 				outdoorError(w, err)
 				return
 			}
 		}
 		result, err := o.read(ctx, pool, owner, req.Day)
+		result.Replacement = offer
 		respond(w, result, err)
 	}))
 	for _, method := range []string{http.MethodGet, http.MethodPost} {

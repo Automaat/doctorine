@@ -24,6 +24,8 @@ type SleepCondition struct {
 type SleepReader func(context.Context, pgx.Tx, int, []SleepWindow, []string) ([]SleepCondition, error)
 
 type LifeCoverage struct {
+	Playbacks     *int   `json:"observed_playbacks,omitempty"`
+	Watching      *int   `json:"observed_seconds,omitempty"`
 	Source        string `json:"source"`
 	Complete      int    `json:"complete"`
 	Zero          int    `json:"zero"`
@@ -65,6 +67,11 @@ func lifeCatalog() []lifeContrast {
 		{ComparisonQuestion{"work_breaks", "Przerwy w aktywności", "≥3 vs <3 zarejestrowane przerwy", "focus", "pkt", "next", false}, "work", "breaks", 3},
 		{ComparisonQuestion{"calendar_busy", "Zajętość w kalendarzu", "≥4 vs <4 godz. zajętego czasu", "morning_rest", "pkt", "next", false}, "calendar", "busy_seconds", 4 * 3600},
 		{ComparisonQuestion{"calendar_leave", "Wolne w kalendarzu", "Oznaczone wolne vs oznaczony dzień roboczy", "morning_rest", "pkt", "next", false}, "calendar", "leave", 1},
+		{ComparisonQuestion{"reading_regularity", "Regularność czytania", "≥4 vs <4 dni z odnotowanym czytaniem w 7 dniach", "energy", "pkt", "next", false}, "reading", "reading_seconds", 4},
+		{ComparisonQuestion{"nutrition_energy", "Energia z zapisanych posiłków", "≥1500 vs <1500 zapisanych kcal", "energy", "pkt", "next", false}, "nutrition", "energy_kcal", 1500},
+		{ComparisonQuestion{"monitor_pressure", "Ciśnienie skurczowe z pomiarów", "Średnia dzienna ≥120 vs <120 mmHg", "energy", "pkt", "next", false}, "pressure", "systolic_mmhg", 120},
+		{ComparisonQuestion{"monitor_pulse", "Tętno z pomiarów", "Średnia dzienna ≥70 vs <70 uderzeń/min", "energy", "pkt", "next", false}, "pressure", "pulse_bpm", 70},
+		{ComparisonQuestion{"movie_playbacks", "Zaobserwowane odtworzenia", "≥2 vs <2 zaobserwowane odtworzenia", "energy", "pkt", "next", false}, "movies", "movies", 2},
 		{ComparisonQuestion{"reading_time", "Czytanie", "≥30 vs <30 min czytania", "energy", "pkt", "next", false}, "reading", "reading_seconds", 1800},
 		{ComparisonQuestion{"music_time", "Muzyka", "≥30 vs <30 min słuchania", "energy", "pkt", "next", false}, "music", "listening_seconds", 1800},
 		{ComparisonQuestion{"movie_time", "Oglądanie filmów", "≥60 vs <60 min oglądania, bez liczenia filmów", "energy", "pkt", "next", false}, "movies", "watching_seconds", 3600},
@@ -86,8 +93,10 @@ func (a LifeContext) Questions() []ComparisonQuestion {
 	return questions
 }
 
-func workLookback(id string) int {
+func exposureLookback(id string) int {
 	switch id {
+	case "reading_regularity":
+		return 6
 	case "work_energy", "work_interest", "work_sleep":
 		return 2
 	default:
@@ -116,13 +125,16 @@ func (c lifeContrast) classify(days []comparisonDay, series lifeSeries) ([]Compa
 		}
 		if v.partial {
 			coverage.Partial++
-			continue
+			if !c.recordedOnly() {
+				continue
+			}
+		} else {
+			coverage.Complete++
+			if v.number == 0 {
+				coverage.Zero++
+			}
 		}
-		coverage.Complete++
-		if v.number == 0 {
-			coverage.Zero++
-		}
-		if i > 0 && v.offset != nil {
+		if !v.partial && i > 0 && v.offset != nil {
 			prev := series[days[i-1].date]
 			if prev.offset != nil && !prev.partial && *prev.offset != *v.offset {
 				coverage.OffsetChanges++
@@ -130,22 +142,34 @@ func (c lifeContrast) classify(days []comparisonDay, series lifeSeries) ([]Compa
 		}
 		if exposed, known := c.arm(days, series, i); known {
 			result = append(result, ComparisonObservation{Day: d.date, Question: id, Exposed: exposed})
-		} else {
+		} else if !v.partial {
 			coverage.Excluded++
 		}
 	}
 	return result, coverage
 }
 
+// These questions concern records themselves, never an inferred full-day total.
+func (c lifeContrast) recordedOnly() bool {
+	switch c.question.ID {
+	case "reading_regularity", "movie_playbacks", "nutrition_energy":
+		return true
+	}
+	return false
+}
+
 func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool, bool) {
-	start := i - workLookback(c.question.ID)
+	start := i - exposureLookback(c.question.ID)
 	if start < 0 {
 		return false, false
+	}
+	if c.question.ID == "reading_regularity" {
+		return c.recordedReading(days[start:i+1], series)
 	}
 	var total float64
 	for j, d := range days[start : i+1] {
 		v, ok := series[d.date]
-		if !ok || v.partial || v.excluded || d.conflict {
+		if !ok || (v.partial && !c.recordedOnly()) || v.excluded || d.conflict {
 			return false, false
 		}
 		// Totals alone cannot establish disjoint activity across a clock shift.
@@ -167,6 +191,31 @@ func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool,
 	return exposed, true
 }
 
+// Timer exports omit silent days. Compare lower bounds only between recorded endpoints.
+func (c lifeContrast) recordedReading(window []comparisonDay, series lifeSeries) (bool, bool) {
+	var offset *int
+	count := 0
+	for i, d := range window {
+		v, ok := series[d.date]
+		if d.conflict || v.excluded || (!ok && (i == 0 || i == len(window)-1)) {
+			return false, false
+		}
+		if !ok {
+			continue
+		}
+		if v.offset != nil {
+			if offset != nil && *offset != *v.offset {
+				return false, false
+			}
+			offset = v.offset
+		}
+		if v.number > 0 {
+			count++
+		}
+	}
+	return float64(count) >= c.threshold, true
+}
+
 func (a LifeContext) Observations(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) ([]ComparisonObservation, error) {
 	var selected []lifeContrast
 	for _, c := range lifeCatalog() {
@@ -181,6 +230,10 @@ func (a LifeContext) Observations(ctx context.Context, tx pgx.Tx, owner int, fro
 	var observations []ComparisonObservation
 	for _, c := range selected {
 		rows, coverage := c.classify(a.days, values[c.field])
+		if c.source == "movies" {
+			coverage.Playbacks = values["movies"].observedTotal()
+			coverage.Watching = values["watching_seconds"].observedTotal()
+		}
 		a.coverage[c.question.ID] = coverage
 		observations = append(observations, rows...)
 	}

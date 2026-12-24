@@ -199,3 +199,55 @@ func TestLifeStoredSources(t *testing.T) {
 		t.Fatal(rows, coverage)
 	}
 }
+
+func TestRecordedReadingWindows(t *testing.T) {
+	days := comparisonFixture(8)
+	c := lifeQuestion(t, "reading_regularity")
+	series := lifeSeries{}
+	for i, d := range days {
+		v := lifeValue{}
+		if i < 4 {
+			v.number = 60
+			v.partial = true
+		}
+		series[d.date] = v
+	}
+	rows, coverage := c.classify(days, series)
+	if len(rows) != 2 || !rows[0].Exposed || rows[1].Exposed || coverage.Partial != 4 || coverage.Zero != 4 {
+		t.Fatal(rows, coverage)
+	}
+	delete(series, days[3].date)
+	if rows, coverage = c.classify(days, series); len(rows) != 2 || rows[0].Exposed || coverage.Missing != 1 || coverage.Zero != 4 {
+		t.Fatal("missing date became a zero", rows, coverage)
+	}
+}
+
+func TestSparseReadingTimers(t *testing.T) {
+	days := comparisonFixture(8)
+	c := lifeQuestion(t, "reading_regularity")
+	series := lifeSeries{}
+	for _, i := range []int{0, 1, 3, 6, 7} {
+		series[days[i].date] = lifeValue{number: 60, partial: true, offset: new(60)}
+	}
+	rows, coverage := c.classify(days, series)
+	if len(rows) != 2 || !rows[0].Exposed || !rows[1].Exposed || coverage.Partial != 5 || coverage.Zero != 0 || coverage.Missing != 3 {
+		t.Fatal(rows, coverage)
+	}
+	delete(series, days[3].date)
+	rows, coverage = c.classify(days, series)
+	if len(rows) != 2 || rows[0].Exposed || rows[1].Exposed || coverage.Missing != 4 || coverage.Zero != 0 {
+		t.Fatal(rows, coverage)
+	}
+	delete(series, days[0].date)
+	delete(series, days[7].date)
+	if rows, _ = c.classify(days, series); len(rows) != 0 {
+		t.Fatal("unbounded window", rows)
+	}
+	series[days[7].date] = lifeValue{number: 60, partial: true, offset: new(120)}
+	if rows, _ = c.classify(days, series); len(rows) != 0 {
+		t.Fatal("offset shift", rows)
+	}
+	if rows, _ = c.classify(days, nil); len(rows) != 0 {
+		t.Fatal("empty series", rows)
+	}
+}

@@ -224,3 +224,16 @@ func TestContextNumericSleep(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestPresenceElapsedDay(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	points := []contextPoint{{At: start, Presence: "home"}, {At: start.Add(5 * time.Minute), Presence: "away"}}
+	midnight := start.AddDate(0, 0, 1)
+	for _, hours := range []int{0, 12, 24, 27} {
+		now := start.Add(time.Duration(hours) * time.Hour)
+		got := summarizeContext(points, start, elapsedDayEnd(midnight, now))
+		if got.Gap != max(0, float64(min(hours, 24)*3600-300)) || got.Home+got.Gap != got.Duration {
+			t.Fatal(hours, got)
+		}
+	}
+}

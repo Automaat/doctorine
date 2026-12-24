@@ -41,7 +41,14 @@ export interface Day {
 		| { source: string; observed_at: string; mood?: number; energy?: number; recovery?: number }[]
 		| null;
 	readings: Reading[] | null;
-	signals: { source: string; label: string; as_of: string }[] | null;
+	signals:
+		| {
+				source: string;
+				label: string;
+				as_of: string;
+				presence?: { home_seconds: number; away_seconds: number; gap_seconds: number };
+		  }[]
+		| null;
 }
 export interface Report {
 	periods: Period[];

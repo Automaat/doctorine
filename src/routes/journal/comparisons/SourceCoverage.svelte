@@ -4,6 +4,8 @@
 	/** Names the source behind a comparison. */
 	export function comparisonSource(source: string): string {
 		const names: Record<string, string> = {
+			nutrition: tr('Zapisane posiłki', 'Logged meals'),
+			pressure: tr('Ciśnieniomierz', 'Blood pressure monitor'),
 			work: tr('Praca przy komputerze', 'Computer work'),
 			calendar: tr('Kalendarz', 'Calendar'),
 			reading: tr('Czytanie', 'Reading'),
@@ -22,11 +24,15 @@
 
 <script lang="ts">
 	import { FactList } from '@smykla-skalski/sui';
+	import PlaybackSummary from './PlaybackSummary.svelte';
 	import type { SourceDays } from '$lib/comparisons';
 
 	let { days, question }: { days: SourceDays; question: string } = $props();
 	const total = $derived(days.complete + days.partial + days.missing);
 	const rolling = $derived(['work_energy', 'work_interest', 'work_sleep'].includes(question));
+	const recordedOnly = $derived(
+		['reading_regularity', 'movie_playbacks', 'nutrition_energy'].includes(question)
+	);
 	const covered = $derived(days.complete > 0 || days.partial > 0);
 
 	const caution = $derived.by(() => {
@@ -44,6 +50,26 @@
 			return tr(
 				'Nakładające się spotkania liczymy raz. Kalendarz nie potwierdza udziału w spotkaniu.',
 				'Overlapping meetings count once. A calendar does not confirm that you attended.'
+			);
+		if (days.source === 'nutrition')
+			return tr(
+				'Porównujemy zapisane posiłki. Dziennik może być niepełny. Próg nie jest celem żywieniowym.',
+				'We compare logged meals. Records can be incomplete. The cutoff is not a dietary target.'
+			);
+		if (days.source === 'pressure')
+			return tr(
+				'Średnie z odczytów ciśnieniomierza. Pory pomiarów mogą się różnić. Progi służą wyłącznie do porównań.',
+				'Monitor averages can reflect different measurement times. Cutoffs only define comparison groups.'
+			);
+		if (question === 'reading_regularity')
+			return tr(
+				'Potrzeba zapisów w pierwszym i ostatnim dniu tygodniowego okresu. Liczymy tylko dni z odnotowanym czytaniem. Brak zapisu nie oznacza braku czytania.',
+				'The first and last days of the seven-day window need records. We count dates with recorded reading. Missing records do not mean you did not read.'
+			);
+		if (question === 'movie_playbacks')
+			return tr(
+				'Porównujemy liczbę zaobserwowanych odtworzeń. Ten sam film może być liczony kilka razy.',
+				'We compare observed playback counts. One film can count more than once.'
 			);
 		if (days.source === 'movies')
 			return tr(
@@ -73,7 +99,12 @@
 </script>
 
 <div class="grid gap-3">
-	<h4 class="font-semibold">{comparisonSource(days.source)}</h4>
+	<h4 class="font-semibold">
+		{question === 'movie_playbacks'
+			? tr('Zaobserwowane odtworzenia', 'Observed playbacks')
+			: comparisonSource(days.source)}
+	</h4>
+	{#if days.source === 'movies'}<PlaybackSummary {days} />{/if}
 	<FactList
 		facts={[
 			{ label: tr('Pełne dni', 'Full days'), value: `${days.complete}/${total}` },
@@ -95,10 +126,17 @@
 	/>
 	<p class="text-sm text-secondary">
 		{#if covered}
-			{tr(
-				'Do grup trafiają tylko pełne dni bez sprzecznych danych.',
-				'Only full days without conflicting data enter a group.'
-			)}
+			{#if recordedOnly}
+				{tr(
+					'Do grup trafiają także częściowe zapisy bez sprzecznych danych.',
+					'Groups include partial records without conflicting data.'
+				)}
+			{:else}
+				{tr(
+					'Do grup trafiają tylko pełne dni bez sprzecznych danych.',
+					'Only full days without conflicting data enter a group.'
+				)}
+			{/if}
 			{caution}
 			{#if question === 'work_sleep'}
 				{tr(

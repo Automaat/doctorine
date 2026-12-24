@@ -467,7 +467,11 @@
 			{/key}
 		{/if}
 		{#if settled && outdoors}
-			{#key day}<OutdoorContext {day} {account} {consents} />{/key}
+			{#key JSON.stringify( [account, day, consents.filter((c) => c.source === 'open_meteo')] )}<OutdoorContext
+					{day}
+					{account}
+					{consents}
+				/>{/key}
 		{/if}
 	{/if}
 </Page>

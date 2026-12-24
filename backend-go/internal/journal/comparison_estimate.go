@@ -88,7 +88,7 @@ func (q *ComparisonResult) collect(days []comparisonDay, pattern string) ([]obse
 	var exposed, reference []observationWindow
 	last := len(days) - windows[q.Lag][1]
 	seasonal := q.ID == "season" || q.ID == "spring"
-	lookback := workLookback(q.ID)
+	lookback := exposureLookback(q.ID)
 	for i := lookback; i < last; i++ {
 		d := days[i]
 		if seasonal && i%7 != 0 {

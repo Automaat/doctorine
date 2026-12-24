@@ -157,7 +157,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Authenticate(store))
-		journal.Register(r, pool, cfg.JournalTelegram, journal.LifeContext{Home: homeassistant.SleepConditions})
+		journal.RegisterWithSignals(r, pool, cfg.JournalTelegram, homeassistant.Presence{}, journal.LifeContext{Home: homeassistant.SleepConditions})
 		cfg.Outdoors.Register(r, pool)
 		account := Account{pool: pool, uploads: cfg.UploadDir, secure: cfg.CookieSecure}
 		r.Method(http.MethodGet, "/api/account/export", auth.RequireSession(http.HandlerFunc(account.Export)))

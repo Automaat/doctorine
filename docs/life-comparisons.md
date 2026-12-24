@@ -6,6 +6,8 @@ question or keep **All comparisons**. The report uses the dates you choose and t
 reported absorption, travel and return, training, social and sensory load,
 leave and seasons. A private question still requires a separate confirmation.
 
+See [source compatibility, controls and rollback](personal-history.md).
+
 ## Stored inputs
 
 Grant only the sources you want to compare in consent settings. A report
@@ -39,6 +41,23 @@ unless the row specifies the same night.
   minutes of viewing versus less. Playback counts do not identify distinct
   films. Partial histories never establish total viewing time or zero.
   Each comparison stands alone. Activities can overlap across sources.
+- **Reading regularity.** Compare four or more dates with recorded reading
+  against fewer in a seven-day window with records on the first and last
+  dates and a consistent recorded offset. This counts dates with positive
+  timer evidence, including partial days. Gaps between records stay unknown.
+  Both groups describe lower bounds. Selective imports can affect the result.
+- **Observed playbacks.** Compare at least two recorded plays with fewer.
+  A restart can count the same film twice. The count and duration in history
+  and digests cover observations only. Partial days stay out of the separate
+  full-day viewing time question.
+- **Logged meals.** Compare at least 1,500 logged kcal with fewer against
+  next-day energy. Missing meals and selective logging affect this comparison.
+  Partial records describe only the log. The cutoff is not a target.
+- **Monitor readings.** Compare daily mean systolic pressure at or above
+  120 mmHg with lower readings and separately mean pulse at or above
+  70 beats per minute with lower readings. Use next-day energy. Each
+  day contributes once. Missing pulse stays unknown. The number and time
+  of readings can differ. The cutoffs define groups only.
 - **Home Assistant.** Compare average temperature of at least 21 °C,
   humidity of at least 50% or light of at least 10 lx with lower values,
   separately, against sleep minutes on that same night. Use the measured

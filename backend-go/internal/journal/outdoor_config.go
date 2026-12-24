@@ -56,9 +56,10 @@ type area struct {
 }
 
 type Outdoors struct {
-	Clock  func() time.Time
-	areas  []area
-	client *http.Client
+	confirmationKey string
+	Clock           func() time.Time
+	areas           []area
+	client          *http.Client
 }
 
 func (o Outdoors) now() time.Time {
@@ -78,8 +79,8 @@ func LoadOutdoors(raw string, transport http.RoundTripper) (Outdoors, error) {
 	if dec.Decode(&cfg) != nil || cfg == nil || len(cfg) > 32 || dec.Decode(new(any)) != io.EOF {
 		return Outdoors{}, errAreas
 	}
-	out := Outdoors{client: &http.Client{
-		Transport: transport, Timeout: 5 * time.Second,
+	out := Outdoors{confirmationKey: rand.Text(), client: &http.Client{
+		Transport: transport, Timeout: 3 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	for _, c := range cfg {

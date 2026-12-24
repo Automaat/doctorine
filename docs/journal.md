@@ -570,12 +570,18 @@ eligible for both manual and daily refresh.
 
 Manual and automatic work share one attempt per account, day and purpose
 per six hours, including failures and changes of area. Each attempt has a
-five-second HTTP timeout, no redirects and a 128 KiB response limit. A failed
+three-second HTTP timeout, no redirects and a 128 KiB response limit. A failed
 request preserves the previous result. When every reading is unavailable,
 `no_coverage` is true. The attempt leaves any saved values, retrieval time,
 revision and recorded area unchanged. An initial empty response creates no
-observation and remains eligible for retry. A partial response with usable
-measurements, including zero, is a new observation. Automatic retries end when the target
+observation and remains eligible for retry. Fewer samples for a measure
+can replace the old reading, with the new coverage. Zero is a reading.
+If a manual refresh loses an entire measure, the page lists what would be
+lost. Cancel or reload to keep the saved summary. Confirm within 15 minutes
+to replace it irreversibly without another network request to the provider.
+The retrieval time stays at the original attempt. A newer attempt, grant,
+setting, day revision or server restart invalidates the offer. Changing
+area replaces the whole summary without carrying over earlier values. Automatic retries end when the target
 day is no longer yesterday. There is one saved summary per key, no raw hourly
 cache and no cross-account reuse. Only aggregated values, source date,
 opaque area code, retirement and coverage flags, retrieval and attempt
@@ -604,6 +610,9 @@ replace the placeholder with the selected area's current token.
 ```
 
 Use `weather` or `air`. Send the current settings revision on every action.
+When the response includes `replacement`, show `lost` and keep its token only
+in the current page. For explicit acceptance, repeat the same request with
+action `confirm` and the token as `confirmation`. Never log the token.
 `refresh` and `start` require the current grant revision and selection.
 `refresh` and `withdraw` check the current day revision. `stop` disconnects
 without requiring a grant. Success returns updated state. Reload on conflict.

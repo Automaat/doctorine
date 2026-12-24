@@ -17,14 +17,15 @@ var (
 )
 
 type outdoorRequest struct {
-	Account   int    `json:"account_id"`
-	Action    string `json:"action"`
-	Purpose   string `json:"purpose"`
-	Day       string `json:"day"`
-	Selection string `json:"selection"`
-	Grant     int    `json:"grant_revision"`
-	Settings  int    `json:"settings_revision"`
-	Revision  int    `json:"day_revision"`
+	Confirmation string `json:"confirmation,omitempty"`
+	Account      int    `json:"account_id"`
+	Action       string `json:"action"`
+	Purpose      string `json:"purpose"`
+	Day          string `json:"day"`
+	Selection    string `json:"selection"`
+	Grant        int    `json:"grant_revision"`
+	Settings     int    `json:"settings_revision"`
+	Revision     int    `json:"day_revision"`
 }
 
 type outdoorState struct {
@@ -110,6 +111,13 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		if r.Action == "start" {
 			return o.startDaily(dbctx, tx, r, a)
 		}
+		if r.Action == "confirm" {
+			replacement, ok := o.verifyReplacement(r, s)
+			if !ok {
+				return ErrConflict
+			}
+			return saveOutdoor(dbctx, tx, r, replacement, a.id)
+		}
 		if auto && (s.Summary != nil || s.Withdrawn) {
 			return nil
 		}
@@ -120,15 +128,8 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		if _, _, ok := bounds(r.Day, a.zone); !ok {
 			return errBoundary
 		}
-		tag, err := tx.Exec(dbctx, `INSERT INTO outdoor_days(owner_id,purpose,local_day,attempted_at)
- VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,purpose,local_day) DO UPDATE
- SET attempted_at=EXCLUDED.attempted_at,no_coverage=false
- WHERE outdoor_days.attempted_at <= EXCLUDED.attempted_at-interval '6 hours'`, r.Account, r.Purpose, r.Day, now)
-		if err != nil {
+		if err := recordOutdoorAttempt(dbctx, tx, r, now); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return errCooldown
 		}
 		// Leave time to commit a failed attempt even after waiting for the grant lock.
 		deadline, _ := dbctx.Deadline()
@@ -147,15 +148,32 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
  WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day)
 			return err
 		}
-		_, err = tx.Exec(dbctx, `UPDATE outdoor_days SET payload=$4,fetched_at=attempted_at,revision=revision+1,withdrawn=false,
- area_code=$5,retired=false
- WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day, result, a.id)
-		return err
+		if !auto && s.Summary != nil {
+			if lost := missingMeasures(*s.Summary, result); len(lost) > 0 {
+				failure = o.proposeReplacement(r, now, result, lost)
+				return nil
+			}
+		}
+		return saveOutdoor(dbctx, tx, r, result, a.id)
 	})
 	if err != nil {
 		return err
 	}
 	return failure
+}
+
+func recordOutdoorAttempt(ctx context.Context, tx pgx.Tx, r outdoorRequest, now time.Time) error {
+	tag, err := tx.Exec(ctx, `INSERT INTO outdoor_days(owner_id,purpose,local_day,attempted_at)
+ VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,purpose,local_day) DO UPDATE
+ SET attempted_at=EXCLUDED.attempted_at,no_coverage=false
+ WHERE outdoor_days.attempted_at <= EXCLUDED.attempted_at-interval '6 hours'`, r.Account, r.Purpose, r.Day, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errCooldown
+	}
+	return nil
 }
 
 func withdrawOutdoor(ctx context.Context, tx pgx.Tx, r outdoorRequest, s outdoorState) error {
