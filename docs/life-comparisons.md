@@ -42,8 +42,10 @@ unless the row specifies the same night.
   films. Partial histories never establish total viewing time or zero.
   Each comparison stands alone. Activities can overlap across sources.
 - **Reading regularity.** Compare four or more dates with recorded reading
-  against fewer over seven consecutive dates with entries and stable offset.
-  A partial timer can show recorded activity. A missing day breaks the window.
+  against fewer in a seven-day window with records on the first and last
+  dates and a consistent recorded offset. This counts dates with positive
+  timer evidence, including partial days. Gaps between records stay unknown.
+  Both groups describe lower bounds. Selective imports can affect the result.
 - **Observed playbacks.** Compare at least two recorded plays with fewer.
   A restart can count the same film twice. The count and duration in history
   and digests cover observations only. Partial days stay out of the separate

@@ -105,3 +105,15 @@ it('shows a measured zero difference with its error and the days that count', ()
 	expect(day.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 Jan → 2 Jan and 5 Jan');
 	expect(screen.queryByText('not enough data')).toBeNull();
 });
+
+it.each([
+	['reading_regularity', 'reading', /Missing records do not mean/],
+	['movie_playbacks', 'movies', /compare observed playback counts/],
+	['nutrition_energy', 'nutrition', /compare logged meals/]
+] as const)('explains partial records for %s', (id, source, caution) => {
+	const q = { ...question, id, source_coverage: { ...coverage, source } };
+	render(Result, { props: { q } });
+	expect(screen.getByText(/Groups include partial records/)).toBeTruthy();
+	expect(screen.getByText(caution)).toBeTruthy();
+	expect(screen.queryByText(/Only full days|We compare viewing time/)).toBeNull();
+});

@@ -97,6 +97,16 @@ func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, er
 
 func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if c.Source == "open_meteo" && c.Granted {
+			// An identical retry is read-only. Do not queue behind a refresh while holding the owner lock.
+			var replay bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM source_consents
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3 AND granted AND revision=$4)`,
+				owner, c.Source, c.Purpose, c.Revision).Scan(&replay)
+			if err != nil || replay {
+				return err
+			}
+		}
 		if c.Source == "open_meteo" && !c.Granted && c.Revision > 1 {
 			// A slow provider holds only its grant. Never wait for it with
 			// the owner-wide write lock, which would stall unrelated purposes.

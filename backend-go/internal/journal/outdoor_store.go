@@ -128,15 +128,8 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		if _, _, ok := bounds(r.Day, a.zone); !ok {
 			return errBoundary
 		}
-		tag, err := tx.Exec(dbctx, `INSERT INTO outdoor_days(owner_id,purpose,local_day,attempted_at)
- VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,purpose,local_day) DO UPDATE
- SET attempted_at=EXCLUDED.attempted_at,no_coverage=false
- WHERE outdoor_days.attempted_at <= EXCLUDED.attempted_at-interval '6 hours'`, r.Account, r.Purpose, r.Day, now)
-		if err != nil {
+		if err := recordOutdoorAttempt(dbctx, tx, r, now); err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return errCooldown
 		}
 		// Leave time to commit a failed attempt even after waiting for the grant lock.
 		deadline, _ := dbctx.Deadline()
@@ -167,6 +160,20 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		return err
 	}
 	return failure
+}
+
+func recordOutdoorAttempt(ctx context.Context, tx pgx.Tx, r outdoorRequest, now time.Time) error {
+	tag, err := tx.Exec(ctx, `INSERT INTO outdoor_days(owner_id,purpose,local_day,attempted_at)
+ VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,purpose,local_day) DO UPDATE
+ SET attempted_at=EXCLUDED.attempted_at,no_coverage=false
+ WHERE outdoor_days.attempted_at <= EXCLUDED.attempted_at-interval '6 hours'`, r.Account, r.Purpose, r.Day, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errCooldown
+	}
+	return nil
 }
 
 func withdrawOutdoor(ctx context.Context, tx pgx.Tx, r outdoorRequest, s outdoorState) error {

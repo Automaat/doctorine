@@ -16,9 +16,10 @@ type Presence struct{}
 
 func (Presence) Signals(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) ([]journal.Signal, error) {
 	var tz string
-	err := tx.QueryRow(ctx, `SELECT h.timezone FROM home_assistant h
+	var now time.Time
+	err := tx.QueryRow(ctx, `SELECT h.timezone, now() FROM home_assistant h
  JOIN source_consents c USING(owner_id)
- WHERE h.owner_id=$1 AND c.source='home-assistant' AND c.purpose='presence' AND c.granted`, owner).Scan(&tz)
+ WHERE h.owner_id=$1 AND c.source='home-assistant' AND c.purpose='presence' AND c.granted`, owner).Scan(&tz, &now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -48,7 +49,7 @@ func (Presence) Signals(ctx context.Context, tx pgx.Tx, owner int, from, to time
 			return
 		}
 		for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-			s := summarizeContext(points, midnight(d), midnight(d.AddDate(0, 0, 1)))
+			s := summarizeContext(points, midnight(d), elapsedDayEnd(midnight(d.AddDate(0, 0, 1)), now))
 			if s.Covered == 0 {
 				continue
 			}

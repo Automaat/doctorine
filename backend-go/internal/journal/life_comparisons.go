@@ -163,6 +163,9 @@ func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool,
 	if start < 0 {
 		return false, false
 	}
+	if c.question.ID == "reading_regularity" {
+		return c.recordedReading(days[start:i+1], series)
+	}
 	var total float64
 	for j, d := range days[start : i+1] {
 		v, ok := series[d.date]
@@ -176,13 +179,7 @@ func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool,
 				return false, false
 			}
 		}
-		if c.question.ID == "reading_regularity" {
-			if v.number > 0 {
-				total++
-			}
-		} else {
-			total += v.number
-		}
+		total += v.number
 	}
 	exposed := total >= c.threshold
 	if c.question.ID == "work_sleep" {
@@ -192,6 +189,31 @@ func (c lifeContrast) arm(days []comparisonDay, series lifeSeries, i int) (bool,
 		}
 	}
 	return exposed, true
+}
+
+// Timer exports omit silent days. Compare lower bounds only between recorded endpoints.
+func (c lifeContrast) recordedReading(window []comparisonDay, series lifeSeries) (bool, bool) {
+	var offset *int
+	count := 0
+	for i, d := range window {
+		v, ok := series[d.date]
+		if d.conflict || v.excluded || (!ok && (i == 0 || i == len(window)-1)) {
+			return false, false
+		}
+		if !ok {
+			continue
+		}
+		if v.offset != nil {
+			if offset != nil && *offset != *v.offset {
+				return false, false
+			}
+			offset = v.offset
+		}
+		if v.number > 0 {
+			count++
+		}
+	}
+	return float64(count) >= c.threshold, true
 }
 
 func (a LifeContext) Observations(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) ([]ComparisonObservation, error) {

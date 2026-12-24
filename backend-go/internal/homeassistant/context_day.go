@@ -80,9 +80,7 @@ func (h handler) contextDayAt(r *http.Request, tx pgx.Tx, owner int, now time.Ti
 	y, m, d := day.Date()
 	start := time.Date(y, m, d, 0, 0, 0, 0, zone)
 	end := time.Date(y, m, d+1, 0, 0, 0, 0, zone)
-	if now.Before(end) {
-		end = now
-	}
+	end = elapsedDayEnd(end, now)
 	left, right := start, end
 	if night.Start.Before(left) {
 		left = night.Start
@@ -146,4 +144,11 @@ func (h handler) contextTypes(ctx context.Context, tx pgx.Tx, owner int, active 
 		types = append(types, t)
 	}
 	return types, rows.Err()
+}
+
+func elapsedDayEnd(midnight, now time.Time) time.Time {
+	if now.Before(midnight) {
+		return now
+	}
+	return midnight
 }

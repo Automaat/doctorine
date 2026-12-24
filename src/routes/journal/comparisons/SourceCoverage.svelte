@@ -30,6 +30,9 @@
 	let { days, question }: { days: SourceDays; question: string } = $props();
 	const total = $derived(days.complete + days.partial + days.missing);
 	const rolling = $derived(['work_energy', 'work_interest', 'work_sleep'].includes(question));
+	const recordedOnly = $derived(
+		['reading_regularity', 'movie_playbacks', 'nutrition_energy'].includes(question)
+	);
 	const covered = $derived(days.complete > 0 || days.partial > 0);
 
 	const caution = $derived.by(() => {
@@ -60,8 +63,13 @@
 			);
 		if (question === 'reading_regularity')
 			return tr(
-				'Potrzeba siedmiu kolejnych dni z zapisami. Częściowe dane opisują tylko odnotowane czytanie.',
-				'Seven consecutive days with records are required. Partial data describe only recorded reading.'
+				'Potrzeba zapisów w pierwszym i ostatnim dniu tygodniowego okresu. Liczymy tylko dni z odnotowanym czytaniem. Brak zapisu nie oznacza braku czytania.',
+				'The first and last days of the seven-day window need records. We count dates with recorded reading. Missing records do not mean you did not read.'
+			);
+		if (question === 'movie_playbacks')
+			return tr(
+				'Porównujemy liczbę zaobserwowanych odtworzeń. Ten sam film może być liczony kilka razy.',
+				'We compare observed playback counts. One film can count more than once.'
 			);
 		if (days.source === 'movies')
 			return tr(
@@ -91,7 +99,11 @@
 </script>
 
 <div class="grid gap-3">
-	<h4 class="font-semibold">{comparisonSource(days.source)}</h4>
+	<h4 class="font-semibold">
+		{question === 'movie_playbacks'
+			? tr('Zaobserwowane odtworzenia', 'Observed playbacks')
+			: comparisonSource(days.source)}
+	</h4>
 	{#if days.source === 'movies'}<PlaybackSummary {days} />{/if}
 	<FactList
 		facts={[
@@ -114,10 +126,17 @@
 	/>
 	<p class="text-sm text-secondary">
 		{#if covered}
-			{tr(
-				'Do grup trafiają tylko pełne dni bez sprzecznych danych.',
-				'Only full days without conflicting data enter a group.'
-			)}
+			{#if recordedOnly}
+				{tr(
+					'Do grup trafiają także częściowe zapisy bez sprzecznych danych.',
+					'Groups include partial records without conflicting data.'
+				)}
+			{:else}
+				{tr(
+					'Do grup trafiają tylko pełne dni bez sprzecznych danych.',
+					'Only full days without conflicting data enter a group.'
+				)}
+			{/if}
 			{caution}
 			{#if question === 'work_sleep'}
 				{tr(
