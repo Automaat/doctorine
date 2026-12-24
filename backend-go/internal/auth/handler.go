@@ -13,7 +13,7 @@ import (
 
 const (
 	sessionTTL  = 24 * time.Hour
-	rememberTTL = 5 * 24 * time.Hour
+	rememberTTL = 30 * 24 * time.Hour
 )
 
 type Handler struct {

@@ -292,8 +292,14 @@ type authRequest struct {
 
 func startOIDCLogin(t *testing.T, o *OIDCHandler, issuer string) authRequest {
 	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/auth/oidc/login", http.NoBody)
+	return beginLogin(t, o, issuer, req)
+}
+
+func beginLogin(t *testing.T, o *OIDCHandler, issuer string, req *http.Request) authRequest {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	o.Login(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/auth/oidc/login", http.NoBody))
+	o.Login(rec, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("login status = %d, want 302", rec.Code)
 	}
@@ -305,6 +311,9 @@ func startOIDCLogin(t *testing.T, o *OIDCHandler, issuer string) authRequest {
 		t.Fatalf("login redirect = %q, want provider authorize endpoint", got)
 	}
 	q := loc.Query()
+	if q.Has("remember_me") {
+		t.Fatal("local session preference forwarded to provider")
+	}
 	wantParams := map[string]string{
 		"response_type":         "code",
 		"client_id":             testClientID,
@@ -602,5 +611,46 @@ func TestOIDCDisabled(t *testing.T) {
 	enabled.Status(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/auth/oidc/status", http.NoBody))
 	if strings.TrimSpace(rec.Body.String()) != `{"enabled":true}` {
 		t.Fatalf("status body = %q", rec.Body.String())
+	}
+}
+
+func TestOIDCSessionLifetime(t *testing.T) {
+	const login = "/api/auth/oidc/login"
+	for _, tt := range []struct {
+		name, method, body string
+		remember           bool
+	}{
+		{"legacy link", http.MethodGet, "", false},
+		{"unchecked", http.MethodPost, "", false},
+		{"unexpected value", http.MethodPost, "remember_me=no", false},
+		{"checked", http.MethodPost, "remember_me=on", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fp := newFakeProvider(t)
+			user := &User{ID: 3, Username: "example"}
+			sessions := &fakeSessions{}
+			o := newTestOIDCHandler(fp.srv.URL, newMemStore(user), sessions)
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, login+"?remember_me=on", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			ar := beginLogin(t, o, fp.srv.URL, req)
+			fp.grant("code", fakeGrant{challenge: ar.challenge, nonce: ar.nonce, username: user.Username})
+			// A callback parameter must never override the original choice.
+			query := url.Values{"code": {"code"}, "state": {ar.state}, "remember_me": {"on"}}
+			ttl, maxAge := 24*time.Hour, 0
+			if tt.remember {
+				query.Set("remember_me", "off")
+				ttl = 30 * 24 * time.Hour
+				maxAge = int(ttl.Seconds())
+			}
+			before := time.Now()
+			rec := callback(o, query, ar.cookie)
+			cookie := findCookie(rec.Result().Cookies(), CookieName)
+			if cookie == nil || cookie.MaxAge != maxAge || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("expected private session cookie with Max-Age %d", maxAge)
+			}
+			if sessions.expiresAt.Before(before.Add(ttl)) || sessions.expiresAt.After(time.Now().Add(ttl)) {
+				t.Fatalf("expected stored lifetime %v, got expiry %v", ttl, sessions.expiresAt)
+			}
+		})
 	}
 }

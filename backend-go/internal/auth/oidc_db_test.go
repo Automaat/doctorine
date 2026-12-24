@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -49,7 +50,9 @@ func TestOIDCLoginCreatesStoredSession(t *testing.T) {
 		StateSecret:  "state-secret",
 	}, NewHandler(store, true, slog.New(slog.DiscardHandler)))
 
-	ar := startOIDCLogin(t, o, fp.srv.URL)
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/auth/oidc/login", strings.NewReader("remember_me=on"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ar := beginLogin(t, o, fp.srv.URL, req)
 	fp.grant("code-db", fakeGrant{challenge: ar.challenge, nonce: ar.nonce, username: username})
 	rec := callback(o, url.Values{"code": {"code-db"}, "state": {ar.state}}, ar.cookie)
 	if got := rec.Header().Get("Location"); got != "/" {
@@ -60,6 +63,11 @@ func TestOIDCLoginCreatesStoredSession(t *testing.T) {
 		t.Fatal("no session cookie set")
 	}
 
+	// Advance the session one day without waiting or changing the system clock.
+	_, err = pool.Exec(ctx, "UPDATE sessions SET expires_at = expires_at - interval '1 day' WHERE token_hash = $1", HashSessionToken(session.Value))
+	if err != nil {
+		t.Fatal(err)
+	}
 	me := meWithSession(store, session)
 	if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"username":"`+username+`"`) {
 		t.Fatalf("protected endpoint with OIDC session = %d %s", me.Code, me.Body.String())

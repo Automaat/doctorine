@@ -42,7 +42,7 @@ export const actions: Actions = {
 			httpOnly: true,
 			sameSite: 'lax',
 			secure: cookieSecure,
-			maxAge: rememberMe ? 5 * 24 * 60 * 60 : undefined
+			maxAge: rememberMe ? 30 * 24 * 60 * 60 : undefined
 		});
 		redirect(303, takeEvening(cookies) ?? '/');
 	}

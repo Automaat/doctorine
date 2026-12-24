@@ -390,7 +390,11 @@ unset to disable it. A partial set fails startup.
   same subject when the ID token omits it, as Authelia does by default)
   must exactly match an existing Doctorine username. No users are
   created; unknown users are refused.
-- A successful login creates the same session as the password login.
+- Both sign-in methods use the same session policy. By default the cookie
+  lasts for the browser session and the server expires it after 24 hours.
+  On a private device, select **Remember me for 30 days** before signing
+  in for a persistent session with a fixed 30-day expiry. Signing out
+  revokes the session. Existing sessions keep their original expiry.
   Password login and personal access tokens keep working, so they stay
   available as a fallback while the provider is down.
 - Provider discovery runs on first use and is retried until it

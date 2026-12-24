@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -142,6 +143,7 @@ func registerRoutes(r chi.Router, cfg Config, pool *pgxpool.Pool, logger *slog.L
 	oidcHandler := auth.NewOIDCHandler(cfg.OIDC, authHandler)
 	r.Get("/api/auth/oidc/status", oidcHandler.Status)
 	r.Get("/api/auth/oidc/login", oidcHandler.Login)
+	r.With(oidcLoginProtection(cfg.OIDC).Handler).Post("/api/auth/oidc/login", oidcHandler.Login)
 	r.Get("/api/auth/oidc/callback", oidcHandler.Callback)
 
 	drain := func(context.Context) {}
@@ -244,4 +246,21 @@ func splitOrigins(raw string) []string {
 		}
 	}
 	return out
+}
+
+// SvelteKit forwards the public origin to an API with a different internal host.
+// Only the configured callback origin needs to submit the sign-in form.
+func oidcLoginProtection(cfg *auth.OIDCConfig) *http.CrossOriginProtection {
+	protection := http.NewCrossOriginProtection()
+	if cfg == nil {
+		return protection
+	}
+	callback, err := url.Parse(cfg.RedirectURL)
+	if err != nil {
+		return protection
+	}
+	if err := protection.AddTrustedOrigin(callback.Scheme + "://" + callback.Host); err != nil {
+		return http.NewCrossOriginProtection()
+	}
+	return protection
 }

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stubDialogs } from '$lib/testDialogs';
@@ -23,16 +23,27 @@ function renderLogin(
 }
 
 describe('login page', () => {
-	it('shows the Authelia button as a full-page link when OIDC is enabled', () => {
+	it('sends only the selected preference when starting Authelia sign-in', async () => {
 		renderLogin({ oidcEnabled: true, oidcError: null });
-		const link = screen.getByRole('link', { name: 'Sign in with Authelia' });
-		expect(link.getAttribute('href')).toBe('/api/auth/oidc/login');
-		expect(link.hasAttribute('data-sveltekit-reload')).toBe(true);
+		const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign in with Authelia' });
+		const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+			name: 'Remember me for 30 days'
+		});
+		const oidc = button.form!;
+		expect(oidc.getAttribute('action')).toBe('/api/auth/oidc/login');
+		expect(oidc.method).toBe('post');
+		expect(oidc.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect([...new FormData(oidc)]).toEqual([]);
+		await fireEvent.click(checkbox);
+		expect([...new FormData(oidc)]).toEqual([['remember_me', 'on']]);
+		expect(new FormData(checkbox.form!).get('remember_me')).toBe('on');
+		await fireEvent.click(checkbox);
+		expect([...new FormData(oidc)]).toEqual([]);
 	});
 
 	it('hides the Authelia button when OIDC is disabled', () => {
 		renderLogin({ oidcEnabled: false, oidcError: null });
-		expect(screen.queryByRole('link', { name: 'Sign in with Authelia' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Sign in with Authelia' })).toBeNull();
 		expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
 	});
 
@@ -97,7 +108,7 @@ describe('login action', () => {
 
 	it.each([
 		[{}, undefined, false],
-		[{ remember_me: 'on' }, 5 * 24 * 60 * 60, true]
+		[{ remember_me: 'on' }, 30 * 24 * 60 * 60, true]
 	])(
 		'keeps the session cookie private and goes home, with %o',
 		async (extra, maxAge, remember_me) => {
