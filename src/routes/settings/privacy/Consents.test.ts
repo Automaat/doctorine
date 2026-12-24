@@ -78,7 +78,12 @@ it('names every consent the server offers and says in one line what it saves', (
 		document.documentElement.lang = lang;
 		const groups = consentGroups(catalog);
 		expect(groups.map(({ rows }) => rows.length)).toEqual([3, 2, 4, 2, 8, 5]);
-		for (const { name, why } of groups.flatMap(({ rows }) => rows)) {
+		const rows = groups.flatMap((group) => group.rows);
+		const movies = rows.find((row) => row.consent.purpose === 'movies');
+		expect(movies?.why).toMatch(
+			lang === 'pl' ? /liczbę zaobserwowanych odtworzeń/ : /number of observed playbacks/
+		);
+		for (const { name, why } of rows) {
 			expect(name).not.toMatch(/[_/]/);
 			expect(why).toMatch(lang === 'pl' ? /^(Zapisuje|Dodaje)/ : /^(Saves|Adds)/);
 		}

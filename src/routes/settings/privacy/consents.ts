@@ -158,8 +158,8 @@ function topics(): Topic[] {
 					'Saves calories, protein, iron, calcium and vitamin D'
 				),
 				movies: tr(
-					'Zapisuje liczbę filmów i czas oglądania',
-					'Saves the number of films and watching time'
+					'Zapisuje liczbę zaobserwowanych odtworzeń i czas oglądania',
+					'Saves the number of observed playbacks and watching time'
 				),
 				pressure: tr(
 					'Zapisuje każdy pomiar ciśnienia i tętna z pliku ciśnieniomierza',
