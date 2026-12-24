@@ -74,6 +74,23 @@ private let origin = URL(string: "https://example.invalid")!
   #expect(days[2].values == ["plays": 0, "skips": 1])
 }
 
+@Test func missingEndAcrossMidnight() throws {
+  var listening = Listening(zone: utc)
+  let data = """
+    \(header)
+    PLAY_END,2026-03-02T23:59:00Z,,120000,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-03T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    PLAY_END,2026-03-04T23:59:00Z,,120000,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-05T10:00:00Z,2026-03-05T10:00:12Z,12000,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-06T23:59:00Z,,60000,NATURAL_END_OF_TRACK,Example,1
+    PLAY_END,2026-03-07T10:00:00Z,,0,TRACK_SKIPPED_BACKWARDS,Example,1
+    """
+  try listening.read(Data(data.utf8))
+  let days = try listening.preview()
+  #expect(days.map { $0.values["listening_seconds"] } == [nil, nil, nil, 12, nil, 0])
+  #expect(days[1].values == ["plays": 0, "skips": 1])
+}
+
 @Test func playbackDiscontinuities() throws {
   var playback = Playback()
   let positions: [Double?] = [1, 2, nil, 2, 3, 0, 1, 50, 51, nil]

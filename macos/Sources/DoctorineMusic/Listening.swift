@@ -135,15 +135,16 @@ struct Listening {
         if reason == nil { days[day]?.unknownReason = true }
       }
       let end = date(row["Event End Timestamp"])
+      var uncertainUntil = max(interval.end, end ?? interval.end)
       if let raw = row["Play Duration Milliseconds"] as? String {
         guard let ms = Int(raw), (0...90_000_000).contains(ms) else { throw MusicError.invalid }
         if ms == 0 {
           days[day]?.zero = true
           continue
         }
+        let played = Double(ms) / 1000
         if let end, end > start {
           let elapsed = end.timeIntervalSince(start)
-          let played = Double(ms) / 1000
           if abs(elapsed - played) < 0.001 {
             try record(start: start, end: min(end, start.addingTimeInterval(played)))
             continue
@@ -154,9 +155,12 @@ struct Listening {
             continue
           }
         }
+        // Even without a usable end, playback cannot fit in a shorter span.
+        // This bound rules out zero without placing any listening seconds.
+        uncertainUntil = max(uncertainUntil, start.addingTimeInterval(played))
       }
       let previous = days[day]?.uncertainUntil ?? .distantPast
-      days[day]?.uncertainUntil = max(previous, interval.end, end ?? interval.end)
+      days[day]?.uncertainUntil = max(previous, uncertainUntil)
     }
   }
 }
