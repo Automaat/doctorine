@@ -2,12 +2,13 @@
 	import { onMount } from 'svelte';
 	import { Button, FormError, Link, Section } from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
-	import { clientStatus, enabledScopes, purposes, type Client } from '$lib/deviceSync';
+	import { clientStatus, enabledScopes, isHealthKit, purposes, type Client } from '$lib/deviceSync';
 
 	let { account }: { account: number } = $props();
 	let clients = $state<Client[]>([]);
 	let scopes = $state<Record<string, number> | null>(null);
 	let selected = $state<string[]>([]);
+	let healthOnly = $derived(selected.some(isHealthKit));
 	let created = $state<(Client & { token: string }) | null>(null);
 	let busy = $state(true);
 	let error = $state('');
@@ -16,6 +17,12 @@
 	onMount(() => {
 		void refresh();
 	});
+
+	function streamStatus(client: Client, key: string) {
+		const stream = client.healthkit?.[key];
+		const last = stream ? new Date(stream.last_sync).toLocaleString() : 'never';
+		return `Last sync ${last} · Cursor ${stream?.cursor ?? 0}`;
+	}
 
 	async function refresh() {
 		busy = true;
@@ -35,7 +42,14 @@
 
 	async function pair() {
 		const approved = scopes;
-		if (!approved || busy || !selected.length || created) return;
+		if (
+			!approved ||
+			busy ||
+			!selected.length ||
+			created ||
+			selected.some((key) => isHealthKit(key) !== healthOnly)
+		)
+			return;
 		busy = true;
 		try {
 			created = await api.post('/api/sync/clients', {
@@ -81,9 +95,20 @@
 					{busy ? 'Checking consent…' : 'Consent status unavailable.'}
 				</p>
 			{:else}
+				{#if Object.keys(scopes).some(isHealthKit)}
+					<p class="text-sm text-secondary">
+						Pair HealthKit separately from your journal and other devices. Select only the types you
+						want to read, then enable each one in Apple Health on the paired iPhone.
+					</p>
+				{/if}
 				{#each Object.keys(scopes) as key}
 					<label class="flex items-center gap-2 text-sm"
-						><input type="checkbox" value={key} bind:group={selected} />{purposes[key]}</label
+						><input
+							type="checkbox"
+							value={key}
+							bind:group={selected}
+							disabled={selected.length > 0 && isHealthKit(key) !== healthOnly}
+						/>{purposes[key]}</label
 					>
 				{:else}
 					<p class="text-sm">No purposes enabled.</p>
@@ -123,16 +148,21 @@
 						client.expires_at
 					).toLocaleString()}
 				</p>
-				<p>
-					Last sync {client.last_sync ? new Date(client.last_sync).toLocaleString() : 'never'} · Cursor
-					{client.cursor}
-				</p>
+				{#if !Object.keys(client.scopes).some(isHealthKit)}
+					<p>
+						Last sync {client.last_sync ? new Date(client.last_sync).toLocaleString() : 'never'} · Cursor
+						{client.cursor}
+					</p>
+				{/if}
 				<ul>
 					{#each Object.entries(client.scopes) as [key, revision]}
 						<li>
 							{purposes[key]} · revision {revision}{scopes && scopes[key] !== revision
 								? ' · consent changed, pair again'
 								: ''}
+							{#if isHealthKit(key)}
+								<span class="block text-secondary">{streamStatus(client, key)}</span>
+							{/if}
 						</li>
 					{/each}
 				</ul>

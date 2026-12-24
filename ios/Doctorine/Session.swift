@@ -12,6 +12,7 @@ final class Session: ObservableObject {
   @Published private(set) var syncing = false
   @Published var warning: String?
 
+  let health: HealthSync?
   private let vault: Vault
   private let keychain: CredentialStore
   private let authenticate: (LAContext) async throws -> Bool
@@ -25,6 +26,7 @@ final class Session: ObservableObject {
     vault: Vault = Vault(
       directory: URL.applicationSupportDirectory.appendingPathComponent("PrivateJournal")),
     keychain: CredentialStore = Keychain(),
+    health: HealthSync? = nil,
     authenticate: @escaping (LAContext) async throws -> Bool = {
       try await $0.evaluatePolicy(
         .deviceOwnerAuthentication, localizedReason: "Open your private journal")
@@ -32,6 +34,7 @@ final class Session: ObservableObject {
   ) {
     self.vault = vault
     self.keychain = keychain
+    self.health = health
     self.authenticate = authenticate
     self.send = send
   }
@@ -57,12 +60,15 @@ final class Session: ObservableObject {
     }
     do {
       guard let stored = try keychain.read(using: auth) else {
-        screen = vault.exists ? .recovery : .pairing
+        screen =
+          vault.exists || health?.pairing != nil || health?.storageError == true
+          ? .recovery : .pairing
         return
       }
       journal = try vault.load(stored)
       credentials = stored
       screen = .journal
+      health?.resume(journal: stored.pairing)
       sync()
     } catch {
       screen = .recovery
@@ -86,10 +92,21 @@ final class Session: ObservableObject {
     screen = .journal
   }
 
+  func pairHealth(client: Int32, token: String) throws {
+    guard active, screen == .journal, let credentials, let health, token != credentials.token
+    else { throw JournalError.invalidPairing }
+    try health.pair(journal: credentials.pairing, client: client, token: token)
+  }
+
+  func resumeBackgroundHealth() {
+    guard vault.exists else { return }
+    health?.resume(journal: journal?.pairing)
+  }
+
   func resignActive() {
     active = false
     // Authentication prompts temporarily deactivate the application.
-    if !authenticating { lock() }
+    if !authenticating { lockJournal() }
   }
 
   func becomeActive() {
@@ -98,6 +115,11 @@ final class Session: ObservableObject {
   }
 
   func lock() {
+    health?.lock()
+    lockJournal()
+  }
+
+  func lockJournal() {
     context?.invalidate()
     context = nil
     authenticating = false
@@ -113,14 +135,19 @@ final class Session: ObservableObject {
   func erase() {
     guard active, screen == .journal || screen == .recovery else { return }
     lock()
-    // Attempt both steps even if the device locks during deletion.
+    // Attempt each store even if the device locks during deletion.
+    let removedHealth: Void? = try? eraseHealth()
     let removedKey: Void? = try? keychain.erase()
     do {
       try vault.erase()
-      if removedKey == nil { throw JournalError.unavailable }
+      if removedKey == nil || removedHealth == nil { throw JournalError.unavailable }
     } catch {
       warning = "Erasure incomplete. Unlock and retry before changing accounts."
     }
+  }
+
+  private func eraseHealth() throws {
+    try health?.erase()
   }
 
   func save(_ entry: Entry) throws {

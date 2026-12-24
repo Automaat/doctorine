@@ -69,14 +69,23 @@ type pressureKey struct {
 
 // Pressure assembles complete pairs before applying daily source precedence.
 func (s *Store) Pressure(ctx context.Context, owner int, from, to time.Time) (PressureHistory, error) {
-	rows, err := s.List(ctx, owner, from, to)
+	rows, err := s.list(ctx, owner, from.AddDate(0, 0, -1), to.AddDate(0, 0, 1), []string{"blood_pressure"})
 	if err != nil {
 		return PressureHistory{}, err
 	}
-	return pressureHistory(rows, int(to.Sub(from)/(24*time.Hour))+1), nil
+	pairs := selectPressurePairs(rows)
+	first, last := from.Format(time.DateOnly), to.Format(time.DateOnly)
+	pairs = slices.DeleteFunc(pairs, func(p PressureReading) bool { return p.Day < first || p.Day > last })
+	return summarizePressure(pairs, int(to.Sub(from)/(24*time.Hour))+1), nil
 }
 
 func pressureHistory(rows []Reading, periodDays int) PressureHistory {
+	return summarizePressure(selectPressurePairs(rows), periodDays)
+}
+
+// Select complete groups before clipping by day. A UTC copy can be just
+// inside the requested range while the preferred source is just outside.
+func selectPressurePairs(rows []Reading) []PressureReading {
 	groups := make(map[pressureKey][]Reading)
 	for _, r := range rows {
 		if r.Metric == "blood_pressure" {
@@ -84,30 +93,46 @@ func pressureHistory(rows []Reading, periodDays int) PressureHistory {
 			groups[k] = append(groups[k], r)
 		}
 	}
-	h := PressureHistory{Readings: []PressureReading{}, Sessions: []PressureSession{}}
+	pairs := make([]PressureReading, 0, len(groups))
+	instants := make(map[int64]instantSources)
 	for _, parts := range groups {
 		if pair, ok := pressurePair(parts); ok {
-			h.Readings = append(h.Readings, pair)
+			pairs = append(pairs, pair)
+			// A copy of a device average is still an average, even if the
+			// importing adapter cannot identify it as such.
+			at := pair.ObservedAt.UnixMicro()
+			instants[at] = instants[at].add(pair.Source)
 		}
 	}
-	slices.SortFunc(h.Readings, func(a, b PressureReading) int {
-		return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), compareSources(a.Source, b.Source), cmp.Compare(a.GroupID, b.GroupID))
-	})
 	winners := make(map[string]Source)
-	for _, pair := range h.Readings {
-		if old, ok := winners[pair.Day]; !pair.DeviceAverage && (!ok || compareSources(pair.Source, old) < 0) {
+	for i, pair := range pairs {
+		if pair.DeviceAverage || instants[pair.ObservedAt.UnixMicro()].excludes(pair.Source) {
+			continue
+		}
+		pairs[i].Included = true
+		if old, ok := winners[pair.Day]; !ok || compareSources(pair.Source, old) < 0 {
 			winners[pair.Day] = pair.Source
 		}
 	}
+	for i, pair := range pairs {
+		pairs[i].Included = pair.Included && pair.Source == winners[pair.Day]
+	}
+	return pairs
+}
+
+func summarizePressure(pairs []PressureReading, periodDays int) PressureHistory {
+	h := PressureHistory{Readings: pairs, Sessions: []PressureSession{}}
+	slices.SortFunc(h.Readings, func(a, b PressureReading) int {
+		return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), compareSources(a.Source, b.Source), cmp.Compare(a.GroupID, b.GroupID))
+	})
 	var total pressureTotals
 	sessions := make(map[pressureKey]int)
 	totals := []pressureTotals{}
-	for i, pair := range h.Readings {
+	for _, pair := range h.Readings {
 		if pair.DeviceAverage {
 			continue
 		}
-		if pair.Source == winners[pair.Day] {
-			h.Readings[i].Included = true
+		if pair.Included {
 			total.add(pair)
 		}
 		if pair.SessionID == "" {

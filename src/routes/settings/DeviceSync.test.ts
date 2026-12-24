@@ -75,6 +75,48 @@ it('pairs pressure independently and keeps the approved revision when consent ch
 	expect(screen.queryByText(label + ' · revision 7')).toBeNull();
 });
 
+it('keeps HealthKit scopes independent and shows each approved type’s own cursor', async () => {
+	const steps = { source: 'device', purpose: 'healthkit_steps', revision: 3, granted: true };
+	const sleep = { ...steps, purpose: 'healthkit_sleep', revision: 5 };
+	const monitor = { ...steps, purpose: 'pressure' };
+	const client = {
+		id: 8,
+		account_id: 1,
+		scopes: { healthkit_steps: 3, healthkit_sleep: 5 },
+		cursor: 0,
+		healthkit: { healthkit_steps: { cursor: 9, last_sync: '2026-01-02T03:00:00Z' } }
+	};
+	vi.mocked(api.get)
+		.mockResolvedValueOnce([])
+		.mockResolvedValueOnce([...consent, steps, sleep, monitor])
+		.mockResolvedValueOnce([client])
+		.mockResolvedValueOnce([...consent, { ...steps, revision: 7 }, sleep, monitor]);
+	vi.mocked(api.post).mockResolvedValue({ ...client, token: 'synthetic-health-key' });
+	render(DeviceSync, { account: 1 });
+	const checkbox = await screen.findByLabelText<HTMLInputElement>('HealthKit · Steps');
+	expect(checkbox.checked).toBe(false);
+	const journal = screen.getByLabelText<HTMLInputElement>('Structured journal entries');
+	await fireEvent.click(journal);
+	expect(checkbox.disabled).toBe(true);
+	await fireEvent.click(journal);
+	await fireEvent.click(checkbox);
+	expect(journal.disabled).toBe(true);
+	expect(
+		screen.getByLabelText<HTMLInputElement>('Blood pressure and associated pulse').disabled
+	).toBe(true);
+	await fireEvent.click(screen.getByLabelText('HealthKit · Time asleep'));
+	await fireEvent.click(screen.getByText('Approve client'));
+	await screen.findByText('synthetic-health-key');
+	expect(api.post).toHaveBeenCalledWith('/api/sync/clients', {
+		account_id: 1,
+		scopes: client.scopes
+	});
+	await fireEvent.click(screen.getByText('Hide key'));
+	await screen.findByText('HealthKit · Steps · revision 3 · consent changed, pair again');
+	screen.getByText(/Last sync .* · Cursor 9/);
+	expect(screen.getAllByText('Last sync never · Cursor 0')).toHaveLength(1);
+});
+
 it('preserves the approved revisions in the handoff if refresh fails', async () => {
 	vi.mocked(api.get)
 		.mockResolvedValueOnce([])

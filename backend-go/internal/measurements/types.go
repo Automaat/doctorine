@@ -23,19 +23,20 @@ type Source struct {
 // Sample keeps a stable SampleID across corrections, unique across metrics
 // in one profile. GroupID links related readings, such as a blood pressure pair.
 type Sample struct {
-	SampleID   string     `json:"sample_id"`
-	Revision   int64      `json:"revision"`
-	Metric     string     `json:"metric"`
-	Definition string     `json:"definition"`
-	Unit       string     `json:"unit"`
-	Value      float64    `json:"value"`
-	ObservedAt *time.Time `json:"observed_at"`
-	EndedAt    *time.Time `json:"ended_at,omitempty"`
-	Timezone   string     `json:"timezone,omitempty"`
-	Quality    string     `json:"quality"`
-	RoomID     string     `json:"room_id,omitempty"`
-	GroupID    string     `json:"group_id,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
+	SampleID          string     `json:"sample_id"`
+	Revision          int64      `json:"revision"`
+	Metric            string     `json:"metric"`
+	Definition        string     `json:"definition"`
+	Unit              string     `json:"unit"`
+	Value             float64    `json:"value"`
+	ObservedAt        *time.Time `json:"observed_at"`
+	EndedAt           *time.Time `json:"ended_at,omitempty"`
+	Timezone          string     `json:"timezone,omitempty"`
+	Quality           string     `json:"quality"`
+	RoomID            string     `json:"room_id,omitempty"`
+	GroupID           string     `json:"group_id,omitempty"`
+	SessionID         string     `json:"session_id,omitempty"`
+	HealthKitClientID *int       `json:"-"`
 }
 
 type Reading struct {

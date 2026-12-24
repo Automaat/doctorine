@@ -7,6 +7,7 @@ export interface Client {
 	last_sync: string | null;
 	revoked_at: string | null;
 	cursor: number;
+	healthkit?: Record<string, { cursor: number; last_sync: string }>;
 }
 
 export const purposes: Record<string, string> = {
@@ -18,8 +19,17 @@ export const purposes: Record<string, string> = {
 	music: 'Apple Music totals',
 	nutrition: 'Dietary totals',
 	movies: 'Jellyfin movie totals',
-	pressure: 'Blood pressure and associated pulse'
+	pressure: 'Blood pressure and associated pulse',
+	healthkit_steps: 'HealthKit · Steps',
+	healthkit_sleep: 'HealthKit · Time asleep',
+	healthkit_resting_heart_rate: 'HealthKit · Resting heart rate',
+	healthkit_weight: 'HealthKit · Body mass',
+	healthkit_blood_pressure: 'HealthKit · Blood pressure pairs'
 };
+
+export function isHealthKit(key: string) {
+	return key.startsWith('healthkit_') && Object.hasOwn(purposes, key);
+}
 
 interface Grant {
 	source: string;

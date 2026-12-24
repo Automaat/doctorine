@@ -15,16 +15,22 @@ import (
 
 const devicePrefix = "dsync_"
 
+type healthStatus struct {
+	Cursor   int64     `json:"cursor"`
+	LastSync time.Time `json:"last_sync"`
+}
+
 type client struct {
-	ID        int              `json:"id"`
-	AccountID int              `json:"account_id"`
-	Scopes    map[string]int32 `json:"scopes"`
-	CreatedAt time.Time        `json:"created_at"`
-	ExpiresAt time.Time        `json:"expires_at"`
-	LastSync  *time.Time       `json:"last_sync"`
-	RevokedAt *time.Time       `json:"revoked_at"`
-	Cursor    int64            `json:"cursor"`
-	Token     string           `json:"token,omitempty"`
+	ID        int                     `json:"id"`
+	AccountID int                     `json:"account_id"`
+	Scopes    map[string]int32        `json:"scopes"`
+	CreatedAt time.Time               `json:"created_at"`
+	ExpiresAt time.Time               `json:"expires_at"`
+	LastSync  *time.Time              `json:"last_sync"`
+	RevokedAt *time.Time              `json:"revoked_at"`
+	Cursor    int64                   `json:"cursor"`
+	HealthKit map[string]healthStatus `json:"healthkit,omitempty"`
+	Token     string                  `json:"token,omitempty"`
 }
 
 func (h handler) registerClients(r chi.Router) {
@@ -41,15 +47,17 @@ func (h handler) clients(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid request")
 		return
 	}
-	rows, err := h.pool.Query(r.Context(), `SELECT id,owner_id,scopes,created_at,expires_at,last_sync,revoked_at,cursor
- FROM sync_clients WHERE owner_id=$1 ORDER BY id DESC`, auth.OwnerID(r.Context()))
+	rows, err := h.pool.Query(r.Context(), `SELECT id,owner_id,scopes,created_at,expires_at,last_sync,revoked_at,cursor,
+ (SELECT jsonb_object_agg('healthkit_' || s.metric, jsonb_build_object('cursor',s.cursor,'last_sync',s.last_sync))
+  FROM healthkit_streams s WHERE (s.owner_id,s.sync_client_id)=(c.owner_id,c.id))
+ FROM sync_clients c WHERE owner_id=$1 ORDER BY id DESC`, auth.OwnerID(r.Context()))
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (client, error) {
 		var c client
-		err := row.Scan(&c.ID, &c.AccountID, &c.Scopes, &c.CreatedAt, &c.ExpiresAt, &c.LastSync, &c.RevokedAt, &c.Cursor)
+		err := row.Scan(&c.ID, &c.AccountID, &c.Scopes, &c.CreatedAt, &c.ExpiresAt, &c.LastSync, &c.RevokedAt, &c.Cursor, &c.HealthKit)
 		return c, err
 	})
 	respond(w, list, err)
@@ -60,7 +68,7 @@ func checkPurpose(ctx context.Context, tx pgx.Tx, owner int, purpose string, rev
 	scope := Scope{"device", purpose}
 	if purpose == "journal" {
 		scope.Source = "doctorine"
-	} else if purpose != "pressure" && aggregateLimits[purpose] == nil {
+	} else if purpose != "pressure" && aggregateLimits[purpose] == nil && !healthPurpose(purpose) {
 		return ErrDenied
 	}
 	if revision < 1 {
@@ -83,7 +91,7 @@ func (h handler) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	owner := auth.OwnerID(ctx)
-	if !decodeUpload(w, r, 8192, &req) || req.AccountID != owner || len(req.Scopes) == 0 {
+	if !decodeUpload(w, r, 8192, &req) || req.AccountID != owner || len(req.Scopes) == 0 || mixedHealthScopes(req.Scopes) {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid client grant")
 		return
 	}

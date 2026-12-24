@@ -54,7 +54,8 @@ func (s *Store) Import(ctx context.Context, owner int, src Source, samples []Sam
 		}
 		batch.Queue(insertSample, owner, src.SourceID, src.Profile, sample.SampleID, sample.Revision,
 			sample.Metric, sample.Definition, sample.Unit, sample.Value, sample.ObservedAt, sample.EndedAt,
-			sample.Timezone, day, sample.Quality, sample.RoomID, sample.GroupID, sample.SessionID).Exec(checkRevision)
+			sample.Timezone, day, sample.Quality, sample.RoomID, sample.GroupID, sample.SessionID,
+			sample.HealthKitClientID).Exec(checkRevision)
 	}
 	now := time.Now()
 	for _, report := range reports {
@@ -85,8 +86,8 @@ func checkRevision(tag pgconn.CommandTag) error {
 const insertSample = `
 	INSERT INTO measurement_samples AS old (
 		owner_id, source_id, profile, sample_id, revision, metric, definition, unit, value,
-		observed_at, ended_at, timezone, local_day, quality, room_id, group_id, session_id
-	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+		observed_at, ended_at, timezone, local_day, quality, room_id, group_id, session_id, healthkit_client_id
+	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 	ON CONFLICT (owner_id, source_id, profile, sample_id, revision)
 	DO UPDATE SET revision = old.revision
 	WHERE old IS NOT DISTINCT FROM excluded`
@@ -113,7 +114,8 @@ func (s *Store) Health(ctx context.Context, owner int) ([]Health, error) {
 		SELECT source_id, profile, priority, metric, state, checked_at, last_success,
 			greatest(0, floor(extract(epoch FROM now() - last_success)))::bigint
 		FROM measurement_health JOIN measurement_sources USING (owner_id, source_id, profile)
-		WHERE owner_id=$1 ORDER BY source_id, profile, metric`, owner)
+		WHERE owner_id=$1 AND (source_id <> 'healthkit' OR $2)
+		ORDER BY source_id, profile, metric`, owner, auth.IsSession(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +152,15 @@ func (s *Store) list(ctx context.Context, owner int, from, to time.Time, metrics
 			) END AS activity_category
 		FROM measurement_samples m JOIN measurement_sources USING (owner_id, source_id, profile)
 		WHERE owner_id=$1 AND local_day BETWEEN $2 AND $3 AND m.quality <> 'retracted'
+			AND (m.source_id <> 'healthkit' OR ($5 AND m.profile='personal' AND EXISTS (
+				SELECT FROM healthkit_streams hs
+				JOIN sync_clients cl ON (cl.owner_id,cl.id)=(hs.owner_id,hs.sync_client_id)
+				JOIN source_consents c ON c.owner_id=hs.owner_id AND c.source='device'
+					AND c.purpose='healthkit_' || hs.metric
+				WHERE (hs.owner_id,hs.sync_client_id,hs.metric)=(m.owner_id,m.healthkit_client_id,m.metric)
+					AND cl.revoked_at IS NULL AND c.granted AND c.revision=hs.consent_revision
+					AND cl.scopes->>c.purpose=hs.consent_revision::text
+			)))
 			AND ($4::text[] IS NULL OR metric = ANY($4)) AND NOT EXISTS (
 			SELECT FROM measurement_samples newer
 			WHERE (newer.owner_id, newer.source_id, newer.profile, newer.sample_id) =

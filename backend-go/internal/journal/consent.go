@@ -39,6 +39,11 @@ var catalog = []Scope{
 	{"device", "nutrition"},
 	{"device", "movies"},
 	{"device", "pressure"},
+	{"device", "healthkit_steps"},
+	{"device", "healthkit_sleep"},
+	{"device", "healthkit_resting_heart_rate"},
+	{"device", "healthkit_weight"},
+	{"device", "healthkit_blood_pressure"},
 }
 
 type Consent struct {

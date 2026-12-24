@@ -129,6 +129,13 @@ private struct JournalView: View {
           Editor(session: session, editing: $editing)
             .id(editing?.id)
         }
+        if let health = session.health {
+          Section("Optional imports") {
+            NavigationLink("Apple Health") {
+              HealthView(session: session, health: health)
+            }
+          }
+        }
         Section("History on this device") {
           Text("Only entries from this installation. Other devices and Telegram are excluded.")
             .font(.footnote).foregroundStyle(.secondary)
@@ -218,7 +225,7 @@ private struct EraseSection: View {
     Section("Disconnect") {
       if confirm {
         Text(
-          "Permanently remove this key, history and unsent entries? Revoke the client separately in Doctorine. Server records remain."
+          "Permanently remove the journal and Apple Health keys, local history and unsent entries? Revoke both clients separately in Doctorine. Server records remain."
         )
         Button("Erase this device and sign out", role: .destructive) { session.erase() }
         Button("Cancel") { confirm = false }
