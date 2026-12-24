@@ -6,8 +6,10 @@
 	import {
 		binding,
 		byIngredient,
+		duplicates,
 		exceeds,
 		limits,
+		mineralName,
 		scheduled,
 		timing,
 		type Contribution
@@ -16,10 +18,7 @@
 	let { day }: { day: Day } = $props();
 	let population = $state('');
 	const groups = $derived(byIngredient(day));
-	const mineralLimits = $derived(limits.filter((limit) => groups.has(limit.name.toLowerCase())));
-	const duplicates = $derived(
-		[...groups.values()].map((group) => group.filter(scheduled)).filter((group) => group.length > 1)
-	);
+	const mineralLimits = $derived(limits.filter((limit) => groups.has(limit.mineral)));
 	const unpaired = $derived(
 		!day.levothyroxine.some((tablet) => tablet.offset === 0) &&
 			binding.some((key) => groups.has(key))
@@ -29,8 +28,9 @@
 {#snippet contribution(entry: Contribution)}
 	{const product = $derived(entry.product)}
 	{const ingredient = $derived(entry.ingredient)}
+	{const listed = $derived(product.components.includes(ingredient))}
 	<span class="block"
-		><strong>{product.name}</strong>, {componentName(ingredient)}
+		><strong>{product.name}</strong>, {listed ? componentName(ingredient) : ''}
 		{quantity(ingredient)} ({doseText(product.dose)}{scheduled(entry) && !product.dose.times?.length
 			? `, ${tr('bez godziny', 'time unknown')}`
 			: ''})</span
@@ -43,16 +43,16 @@ Safety checks of one day's recorded plans. Every warning says what it means in o
 links its source. No warning never means that the plan is safe, and the words say so.
 -->
 <section aria-label={tr('Sprawdzenie planu', 'Schedule checks')} class="checks">
-	{#each duplicates as active}
+	{#each duplicates(groups) as { key, entries } (key)}
 		<Callout
 			tone="warning"
-			title={`${tr('Możliwe powtórzenie', 'Possible duplicate')} · ${active[0].ingredient.name}`}
+			title={`${tr('Możliwe powtórzenie', 'Possible duplicate')} · ${mineralName(key) ?? entries[0].ingredient.name}`}
 		>
 			{tr(
 				'Ten sam składnik jest w więcej niż jednym wpisie.',
 				'The same ingredient is in more than one entry.'
 			)}
-			{#each active as entry (entry.product.supplement_id)}{@render contribution(entry)}{/each}
+			{#each entries as entry}{@render contribution(entry)}{/each}
 			<Link href="https://ods.od.nih.gov/factsheets/WYNTK-Consumer/" external
 				>{tr('Źródło: NIH, bezpieczeństwo suplementów', 'Source: NIH ODS, supplement safety')},
 				{formatDate('2023-01-04')}</Link
@@ -66,8 +66,8 @@ links its source. No warning never means that the plan is safe, and the words sa
 			title={`${conflict ? tr('Możliwy konflikt godzin', 'Possible timing conflict') : tr('Godzin nie da się sprawdzić', 'Timing unresolved')} · ${tablet.name || tr('Lewotyroksyna', 'Levothyroxine')}`}
 		>
 			{tr(
-				'Żelazo lub wapń w ciągu czterech godzin od tabletki lewotyroksyny może osłabić jej wchłanianie.',
-				'For oral levothyroxine tablets, iron or calcium within four hours can reduce absorption.'
+				'Żelazo lub wapń w ciągu czterech godzin od lewotyroksyny może osłabić jej wchłanianie.',
+				'Iron or calcium within four hours of oral levothyroxine can reduce its absorption.'
 			)}
 			{conflict
 				? tr(
@@ -76,7 +76,7 @@ links its source. No warning never means that the plan is safe, and the words sa
 					)
 				: ''}
 			<span class="block"
-				><strong>{tr('Tabletka', 'Tablet')}</strong>, {formatDate(tablet.date)}, {tablet.uncertain
+				><strong>{tr('Lek', 'Medicine')}</strong>, {formatDate(tablet.date)}, {tablet.uncertain
 					? tr('daty leczenia są niepełne lub sprzeczne', 'treatment dates missing or conflicting')
 					: tablet.time || tr('godzina nieznana', 'medication time unknown')}</span
 			>
@@ -106,7 +106,7 @@ links its source. No warning never means that the plan is safe, and the words sa
 			<label class="field-label">
 				<span
 					>{tr('Górna norma USA', 'US upper limit')} · {mineralLimits
-						.map(({ label }) => label())
+						.map(({ mineral }) => mineralName(mineral))
 						.join(', ')}</span
 				>
 				<select class="native-field" bind:value={population}>
@@ -127,14 +127,16 @@ links its source. No warning never means that the plan is safe, and the words sa
 						'Upper limits apply to usual intake over time. One day above does not establish habitual excess.'
 					)}
 				</p>
-				{#each mineralLimits as limit (limit.name)}
-					{const key = $derived(limit.name.toLowerCase())}
-					{const total = $derived(day.elemental_mg[key])}
+				{#each mineralLimits as limit (limit.mineral)}
+					{const total = $derived(day.elemental_mg[limit.mineral])}
 					{const averageAbove = $derived(exceeds(total.average, limit.mg))}
 					{const dayAbove = $derived(exceeds(total.day, limit.mg))}
 					<div class="limit">
 						<h4 class="font-semibold">
-							{limit.label()} · {tr(`do ${limit.mg} mg dziennie`, `up to ${limit.mg} mg/day`)}
+							{mineralName(limit.mineral)} · {tr(
+								`do ${limit.mg} mg dziennie`,
+								`up to ${limit.mg} mg/day`
+							)}
 						</h4>
 						<p class={{ 'font-semibold': averageAbove }}>
 							{tr('Średnio na dzień', 'Average a day')} · {#if total.average}{amountText(
@@ -163,13 +165,13 @@ links its source. No warning never means that the plan is safe, and the words sa
 								)}
 							{/if}
 						</p>
-						{#each groups.get(key) ?? [] as entry (entry.product.supplement_id)}
+						{#each groups.get(limit.mineral) ?? [] as entry}
 							<p class="text-secondary">
 								{@render contribution(entry)}
 							</p>
 						{/each}
 						<Link href={limit.url} external
-							>{tr('Źródło', 'Source')}: NIH ODS, {limit.name}, {tr('tabela', 'Table')} 3, {formatDate(
+							>{tr('Źródło', 'Source')}: NIH ODS, {limit.source}, {tr('tabela', 'Table')} 3, {formatDate(
 								'2026-01-06'
 							)}</Link
 						>
@@ -199,8 +201,8 @@ links its source. No warning never means that the plan is safe, and the words sa
 		<ul class="notes">
 			<li>
 				{tr(
-					'Powtórzenia: te same nazwy składników tego dnia. Każdy wpis liczy się raz, także przy tej samej nazwie produktu.',
-					'Duplicates: matching ingredient names on this day. Each entry counts once, even for the same product name.'
+					'Powtórzenia: ten sam minerał pod dowolną nazwą albo ta sama nazwa innego składnika w dwóch wpisach.',
+					'Duplicates: the same mineral under any name, or another ingredient with the same name, in two entries.'
 				)}
 			</li>
 			<li>
@@ -211,21 +213,21 @@ links its source. No warning never means that the plan is safe, and the words sa
 			</li>
 			<li>
 				{tr(
-					'Godziny: calcium, calcium carbonate, iron i ferrous sulfate razem z tabletkami lewotyroksyny. Zmiana czasu się nie liczy.',
-					'Timing: calcium, calcium carbonate, iron and ferrous sulfate with oral levothyroxine tablets. Clock changes are ignored.'
+					'Godziny: wapń i żelazo razem z lewotyroksyną. Polska charakterystyka leku Euthyrox zaleca przyjąć go co najmniej 2 godziny przed nimi. My sprawdzamy ostrożniej, 4 godziny w obie strony, jak w ulotkach z USA. Zmiana czasu się nie liczy.',
+					'Timing: calcium and iron with oral levothyroxine. The Polish Euthyrox label says to take it at least 2 hours before them. We check the stricter 4 hours either way, as US labels do. Clock changes are ignored.'
 				)}
 			</li>
 			<li>
 				{tr('Lek bierzemy z', 'The medicine comes from')}
 				<Link href="/treatments">{tr('historii leczenia', 'treatment history')}</Link>. {tr(
-					'Rozpoznajemy nazwy Levothyroxine, Levothyroxine sodium, Levothyroxine sodium tablets i Synthroid. Zalecenie musi być samą godziną, np. 08:00 lub Daily 08:00.',
-					'Recognized names are Levothyroxine, Levothyroxine sodium, Levothyroxine sodium tablets and Synthroid. Instructions must be a daily local time such as 08:00 or Daily 08:00.'
+					'Rozpoznajemy lewotyroksynę oraz leki Althyxin, Eferox, Eltroxin, Euthyrox, Letrox, Medithyrox, Novothyral, Synthroid i Tirosint. Zalecenie musi być samą godziną, np. 08:00 lub codziennie 08:00.',
+					'Recognized names are levothyroxine, Althyxin, Eferox, Eltroxin, Euthyrox, Letrox, Medithyrox, Novothyral, Synthroid and Tirosint. Instructions must be a daily local time such as 08:00 or Daily 08:00.'
 				)}
 			</li>
 			<li>
 				{tr(
-					'Nazwy składników rozpoznajemy po angielsku: magnesium, zinc, calcium, iron. Wpisy bez planu i składniki spoza listy są pominięte.',
-					'Ingredient names are recognized in English. Entries without a schedule and unlisted ingredients are excluded.'
+					'Magnez, cynk, wapń i żelazo rozpoznajemy po polsku i angielsku, także w solach i w nazwie produktu. Nazw handlowych suplementów nie znamy, więc wpisz ich składniki. Wpisy bez planu są pominięte.',
+					'Magnesium, zinc, calcium and iron are recognized in Polish and English, also in salts and in the product name. Supplement brand names are not, so list their ingredients. Entries without a schedule are excluded.'
 				)}
 			</li>
 		</ul>

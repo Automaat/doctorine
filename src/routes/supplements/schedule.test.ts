@@ -251,7 +251,8 @@ it('lists a day by the hour, with doses without an hour last and days off apart'
 		dose: { servings, times },
 		product: { amount: '', unit: '' as const },
 		product_cycle_average: '',
-		components: []
+		components: [],
+		minerals: []
 	});
 	render(DayPlan, {
 		props: {

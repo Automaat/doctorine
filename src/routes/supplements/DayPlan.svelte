@@ -65,7 +65,7 @@ What to take on one day, by the hour, then what the recorded plans add up to and
 {/if}
 
 {#if day.products.length}
-	{#if day.levothyroxine && day.elemental_mg}
+	{#if day.levothyroxine && day.elemental_mg && day.products.every(({ minerals }) => minerals)}
 		<Checks {day} />
 	{:else}
 		<p class="mt-4 text-sm text-secondary">

@@ -126,21 +126,39 @@ The preview uses the signed-in account's schedules and corrected treatment
 history. Checks run in Doctorine without sending records to reference sites.
 These limited checks cannot establish safety or verify actual intake.
 
-- **Possible duplicates** match ingredient names ignoring case across
-  products on the selected day. A separate product ID counts separately,
-  even with the same label. Unknown amounts stay visible. Days off, zero
+- **Names** of calcium, iron, magnesium and zinc are recognized in Polish,
+  English and Latin, ignoring case and accents. Salts count as their mineral,
+  so `Magnez`, `cytrynian magnezu` and `Magnesium citrate` are one ingredient.
+  Calcium pantothenate, calcium folates and magnesium stearate do not count,
+  because they hold next to none of the mineral. A product name such as
+  `Żelazo` counts with an unknown amount when no listed ingredient covers
+  that mineral.
+  Supplement brand names are not recognized. The list of names is in
+  `backend-go/internal/supplements/names.go`.
+- **Possible duplicates** match these minerals, and the names of other
+  ingredients ignoring case, across products on the selected day. A separate
+  product ID counts separately, even with the same label. Two salts in one
+  product are not a duplicate. Unknown amounts stay visible. Days off, zero
   amounts, paused and stopped products do not trigger duplicate or timing
   alerts. See [NIH ODS, Safety and Risk, January 2023](https://ods.od.nih.gov/factsheets/WYNTK-Consumer/).
-- **Timing** covers oral levothyroxine tablets and the ingredient names
-  `calcium`, `calcium carbonate`, `iron` and `ferrous sulfate`. The US labels
+- **Timing** covers oral levothyroxine with calcium and iron. The US labels
   describe reduced absorption within four hours. See section 17 of
   [levothyroxine sodium tablets, v108, October 28, 2026](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=d79526e0-d327-4545-a50c-99678766d817&type=display)
-  and [Synthroid, v1537, February 29, 2024](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=1e11ad30-1041-4520-10b0-8f9d30d30fcc).
-  The names `Levothyroxine`, `Levothyroxine sodium`, `Levothyroxine sodium tablets`
-  and `Synthroid` share one timeline. The last effective start or change
-  applies until a stop. A missing date or multiple events on the latest
-  effective date leave the treatment uncertain. Only a single daily clock
-  time written as `HH:MM` or `Daily HH:MM` is recognized. Other instructions
+  and [Synthroid, v1537, February 29, 2024](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=1e11ad30-1041-4520-10b0-8f9d30d30fcc),
+  and section 7.1 of [Tirosint-SOL](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5d378add-f13d-40f2-99dc-0f2340ab44b7).
+  The Polish Euthyrox N label says to take it at least two hours before iron
+  and calcium salts (section 4.5). The check keeps the stricter four, either
+  way. Levothyroxine is recognized by its Polish, English and Latin names, by
+  `Synthroid` and by the products in the
+  [Polish register](https://rejestry.ezdrowie.gov.pl/rpl/search/public) in
+  December 2026: Althyxin, Eferox, Eltroxin, Euthyrox, Letrox, Levothyroxine
+  Accord, Medithyrox, Novothyral and Tirosint, with or without a strength.
+  All these names share one timeline. The last effective start or
+  change applies until a stop. A missing date, multiple events on the latest
+  effective date or a stop that names a different product leave the treatment
+  uncertain. `Euthyrox` and `Euthyrox N 50` are the same product. `Euthyrox N 50`
+  and `Euthyrox N 75` are not. Only a single daily clock time written as
+  `HH:MM`, `Daily HH:MM` or `Codziennie HH:MM` is recognized. Other instructions
   remain unknown. The comparison uses local clock minutes on the selected
   and adjacent dates, including midnight, without time zone or DST adjustment.
 - **US tolerable upper intake levels** apply here only when the viewer selects
@@ -150,7 +168,8 @@ These limited checks cannot establish safety or verify actual intake.
   covers supplements and medicines (350 mg/day), excluding food.
   [Zinc](https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/) covers
   food and supplements together (40 mg/day). Only known elemental masses
-  named `magnesium` or `zinc` count. Food and medication amounts are unknown.
+  of magnesium or zinc count. An ingredient that names several minerals leaves
+  their totals incomplete. Food and medication amounts are unknown.
   The [habitual intake limit](https://www.ncbi.nlm.nih.gov/books/NBK109818/)
   is compared with the repeating cycle average. A single day above the same
   number is shown separately. A known subtotal above the reference establishes
@@ -158,7 +177,8 @@ These limited checks cannot establish safety or verify actual intake.
   because food or medicine amounts are missing.
 
 Each preview date includes per-ingredient `cycle_average` in the original
-unit, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
+unit and recognized `minerals`, per-product `minerals` found only in the
+product name, `elemental_mg` subtotals (`day`, `average`, `incomplete`) and
 `levothyroxine` times with local date offsets −1, 0 and 1. A known subtotal
 can remain available when the full total is unknown. Unparsed treatment
 instructions are never included in the preview.

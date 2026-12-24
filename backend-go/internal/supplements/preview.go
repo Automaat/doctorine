@@ -25,11 +25,14 @@ type Scheduled struct {
 	Product             Quantity             `json:"product"`
 	ProductCycleAverage string               `json:"product_cycle_average"`
 	Components          []scheduledComponent `json:"components"`
+	// Minerals in the product name that no listed ingredient covers.
+	Minerals []string `json:"minerals"`
 }
 
 type scheduledComponent struct {
 	Component
-	CycleAverage string `json:"cycle_average"`
+	CycleAverage string   `json:"cycle_average"`
+	Minerals     []string `json:"minerals"`
 }
 
 type Total struct {
@@ -80,10 +83,13 @@ func PreviewDay(items []Supplement, local time.Time) Day {
 			Components: []scheduledComponent{},
 		}
 		entry.Product.Amount = scaled(p.Product, dose.Servings)
+		listed := []string{}
 		for _, c := range p.Components {
 			average := p.cycleAverage(c.Quantity)
 			c.Amount = scaled(c.Quantity, dose.Servings)
-			entry.Components = append(entry.Components, scheduledComponent{c, average})
+			names := minerals(c.Name)
+			listed = append(listed, names...)
+			entry.Components = append(entry.Components, scheduledComponent{c, average, names})
 			// Only convert like masses. Keep IU, volume and elemental amounts separate.
 			shift := int32(0)
 			switch c.Unit {
@@ -97,10 +103,8 @@ func PreviewDay(items []Supplement, local time.Time) Day {
 				c.Amount = shiftAmount(c.Amount, shift)
 				average = shiftAmount(average, shift)
 			}
+			day.addElemental(names, c, average)
 			k := key{strings.ToLower(c.Name), c.Unit, c.Elemental}
-			if k.name == "zinc" || k.name == "magnesium" {
-				day.Elemental[k.name] = day.Elemental[k.name].include(c, average)
-			}
 			if i, found := indexes[k]; found {
 				t := &day.Totals[i]
 				t.Amount = add(t.Amount, c.Amount)
@@ -110,6 +114,8 @@ func PreviewDay(items []Supplement, local time.Time) Day {
 				day.Totals = append(day.Totals, Total{Component: c, CycleAverage: average})
 			}
 		}
+		entry.Minerals = slices.DeleteFunc(minerals(s.Name), func(m string) bool { return slices.Contains(listed, m) })
+		day.addElemental(entry.Minerals, Component{}, "")
 		day.Products = append(day.Products, entry)
 	}
 	return day

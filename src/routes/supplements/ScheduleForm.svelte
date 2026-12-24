@@ -330,7 +330,7 @@
 						>
 						<p class="text-sm text-secondary">
 							{tr(
-								'Składniki służą do sprawdzania powtórzeń, norm i godzin. Wpisz je po angielsku, np. magnesium, zinc, calcium, iron, każdy osobno.',
+								'Składniki służą do sprawdzania powtórzeń, norm i godzin. Dodaj każdy osobno, np. magnez, cynk, EPA i DHA.',
 								'Ingredients are used to check duplicates, limits and times. Add each one separately, including EPA and DHA.'
 							)}
 						</p>
