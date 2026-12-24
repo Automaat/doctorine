@@ -1,0 +1,14 @@
+{
+	"account_id": 7,
+	"cursor": 0,
+	"aggregates": [
+		{
+			"family": "music",
+			"day": "2026-03-15",
+			"offset_minutes": 0,
+			"revision": 1,
+			"coverage": "partial",
+			"values": { "listening_seconds": 125, "plays": 2, "skips": 1 }
+		}
+	]
+}
