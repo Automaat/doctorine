@@ -45,6 +45,14 @@ new port or server credential. Lightroom cloud, mobile and web are unsupported.
    `photography` alone. After a matching receipt, repeat for each other
    day. Open the date in Journal to see coverage, counts and durations.
 
+To update a day, select the **whole set** of originals for that day again,
+including the earlier photos. The client keeps the latest accepted daily
+aggregate and revision per day in this pairing's Keychain queue. Identical
+totals and offset need no upload. A changed row replaces the entire day at
+the next revision. Check the previous totals before saving. Only a matching
+receipt updates the local record. For older uploads without a local record,
+review the saved day in Doctorine and use owner correction.
+
 ## What gets counted
 
 - The [Classic selection API](https://lrc.mcor.dev/modules/LrCatalog.html)
@@ -88,7 +96,7 @@ new port or server credential. Lightroom cloud, mobile and web are unsupported.
   404, 408, 425, 429 or a server error, wait before retrying `send` with
   the same grant. The client never follows redirects.
   The exact pending bytes and cursor survive a restart. A matching receipt
-  advances the cursor once. An identical submission at revision 1 cannot
+  advances the cursor once. An identical submission at the same revision cannot
   add a second daily total.
 - **409 conflict.** The client pauses without advancing the cursor. Run
   `macos/.build/debug/DoctorinePhotography reconcile` to see the pending
@@ -105,6 +113,11 @@ new port or server credential. Lightroom cloud, mobile and web are unsupported.
   again, even after restart. You can change the choice before a queued
   request is sent. Once attempted, a request with an uncertain outcome
   must be retried unchanged.
+- **Cursor outside that range.** Two lost receipts with intervening owner
+  corrections can leave the server more than one ahead. Stop and keep the
+  queue paused. Never guess a cursor. Review each pending day and held edit
+  in the owner session before clearing local data. Revoke the old client,
+  then pair a fresh client for new days only.
 - **Keep the original day local.** Use
   `macos/.build/debug/DoctorinePhotography conflicts` to review the held
   batch and later local edits in Keychain. Further `queue` submissions for
@@ -129,8 +142,8 @@ new port or server credential. Lightroom cloud, mobile and web are unsupported.
 - To disconnect, revoke the client in Settings and disable photography
   consent in Journal. Disable or remove the plug-in. Run
   `macos/.build/debug/DoctorinePhotography clear` and type `CLEAR` to delete
-  both local Keychain items, including unsent days, conflicts and local
-  edits. Review held versions first. Clear terminal
+  both local Keychain items, including accepted totals, unsent days, conflicts
+  and local edits. Review held versions first. Clear terminal
   scrollback. The empty home-directory lock file contains no records.
   Remove the client to roll back. No schema change is involved.
 - Revocation preserves history. Withdraw a saved day in the owner session.

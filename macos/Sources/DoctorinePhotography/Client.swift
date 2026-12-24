@@ -151,7 +151,14 @@ struct Client {
       try queue.enqueue(row)
       print("Partial day \(row.day) · Offset \(row.offset) min · \(row.values)")
       let held = queue.conflicts?[row.day] != nil
-      if held { print("This day has a conflict. The edit will stay local only.") }
+      if held {
+        print("This day has a conflict. The edit will stay local only.")
+      } else if queue.pending == nil {
+        print("Unchanged since the last receipt. Nothing queued.")
+        return
+      } else if let previous = queue.accepted?[row.day] {
+        print("This replaces the entire day. Last accepted totals: \(previous.values)")
+      }
       if try ask("Type SAVE to keep this day offline") == "SAVE" {
         try state.save(queue)
         print(held ? "Local edit saved. Nothing queued for this day." : "Queued. Nothing sent.")

@@ -43,10 +43,10 @@ struct Photography: Codable {
     self.values = values
   }
 
-  var aggregate: Batch.Aggregate {
+  func aggregate(revision: Int) -> Batch.Aggregate {
     Batch.Aggregate(
       family: "photography", day: day, offsetMinutes: offset,
-      revision: 1, coverage: "partial", values: values)
+      revision: revision, coverage: "partial", values: values)
   }
 }
 
@@ -74,6 +74,8 @@ struct PhotographyQueue: Codable {
   // An older paused queue has no status. Never infer that it was a 409.
   private(set) var pauseStatus: Int?
   private(set) var conflicts: [String: Conflict]?
+  // Older queues have no receipt history. Never guess a revision from a held request.
+  private(set) var accepted: [String: Batch.Aggregate]?
 
   var canCorrectCursor: Bool { selectedCursor != nil && !paused && !attempted }
 
@@ -84,8 +86,11 @@ struct PhotographyQueue: Codable {
       return
     }
     guard pending == nil else { throw PhotographyError.busy }
+    let previous = accepted?[preview.day]
+    if previous?.values == preview.values && previous?.offsetMinutes == preview.offset { return }
+    let row = preview.aggregate(revision: (previous?.revision ?? 0) + 1)
     pending = try JSONEncoder().encode(
-      Batch(accountID: account, cursor: uploadCursor, aggregates: [preview.aggregate]))
+      Batch(accountID: account, cursor: uploadCursor, aggregates: [row]))
   }
 
   mutating func prepare(binding: UUID) throws -> Data {
@@ -95,11 +100,15 @@ struct PhotographyQueue: Codable {
   }
 
   mutating func receive(status: Int, receipt: Int?) {
-    guard !paused, attempted, pending != nil else { return }
+    guard !paused, attempted, let pending else { return }
     if status == 200, receipt == uploadCursor + 1 {
+      guard let batch = try? checkedBatch(pending), batch.cursor == uploadCursor else { return }
+      let row = batch.aggregates[0]
+      if accepted == nil { accepted = [:] }
+      accepted?[row.day] = row
       cursor = uploadCursor + 1
       selectedCursor = nil
-      pending = nil
+      self.pending = nil
       attempted = false
     } else if (400...499).contains(status), ![404, 408, 425, 429].contains(status) {
       paused = true
@@ -111,7 +120,7 @@ struct PhotographyQueue: Codable {
     let batch = try JSONDecoder().decode(Batch.self, from: data)
     guard batch.accountID == account, batch.aggregates.count == 1,
       let total = batch.aggregates.first, total.family == "photography",
-      total.revision == 1
+      total.revision == (accepted?[total.day]?.revision ?? 0) + 1
     else { throw PhotographyError.unavailable }
     return batch
   }
@@ -135,7 +144,9 @@ struct PhotographyQueue: Codable {
         throw PhotographyError.unavailable
       }
       if conflicts == nil { conflicts = [:] }
-      conflicts?[rejected] = Conflict(original: pending, usedManualCursor: selectedCursor != nil)
+      // Only a previously unsaved day can be retried after correcting a cursor.
+      conflicts?[rejected] = Conflict(
+        original: pending, usedManualCursor: selectedCursor != nil && accepted?[rejected] == nil)
       self.pending = nil
       attempted = false
       paused = false

@@ -90,6 +90,65 @@ struct PhotographyTests {
     try JSONDecoder().decode(PhotographyQueue.self, from: JSONEncoder().encode(state))
   }
 
+  @Test func sameDayReplacementUsesOnlyReceiptedRevisions() throws {
+    var state = queue()
+    let first = try Photography("LRC1 2026-01-02 0 2 - 10")
+    let replacement = try Photography("LRC1 2026-01-02 0 3 1 30")
+    try state.enqueue(first)
+    _ = try state.prepare(binding: state.binding)
+    state.receive(status: 200, receipt: 1)
+    state = try restart(state)
+    try state.enqueue(first)
+    #expect(state.pending == nil)
+    try state.enqueue(replacement)
+    let request = try state.prepare(binding: state.binding)
+    let batch = try JSONDecoder().decode(Batch.self, from: request)
+    #expect(batch.cursor == 1)
+    #expect(batch.aggregates.first?.revision == 2)
+    #expect(batch.aggregates.first?.values == replacement.values)
+    state.receive(status: 200, receipt: 9)
+    state = try restart(state)
+    #expect(state.accepted?[first.day]?.revision == 1)
+    let replay = try state.prepare(binding: state.binding)
+    #expect(replay == request)
+    state.receive(status: 200, receipt: 2)
+    state = try restart(state)
+    try state.enqueue(Photography("LRC1 2026-01-03 0 1 - -"))
+    let other = try state.prepare(binding: state.binding)
+    let next = try JSONDecoder().decode(Batch.self, from: other)
+    #expect(next.aggregates.first?.revision == 1)
+    state.receive(status: 200, receipt: 3)
+    try state.enqueue(Photography("LRC1 2026-01-02 60 3 1 30"))
+    let offsetChange = try state.prepare(binding: state.binding)
+    let updated = try JSONDecoder().decode(Batch.self, from: offsetChange)
+    #expect(updated.aggregates.first?.revision == 3)
+    #expect(updated.aggregates.first?.offsetMinutes == 60)
+  }
+
+  @Test func rejectedReplacementAndLaterEditsStayLocalOnManualCursor() throws {
+    var state = queue()
+    let first = try Photography("LRC1 2026-01-02 0 2 - 10")
+    try state.enqueue(first)
+    _ = try state.prepare(binding: state.binding)
+    state.receive(status: 200, receipt: 1)
+    for line in ["LRC1 2026-01-03 0 1 - -", "LRC1 2026-01-02 0 3 - 10"] {
+      try state.enqueue(Photography(line))
+      _ = try state.prepare(binding: state.binding)
+      state.receive(status: 409, receipt: nil)
+      state = try restart(state)
+      try state.reconcile(
+        binding: state.binding, account: 7, client: 2, consentRevision: 3, confirmedCursor: 1)
+    }
+    state = try restart(state)
+    #expect(state.conflicts?[first.day]?.canRetry == false)
+    try state.enqueue(Photography("LRC1 2026-01-02 0 4 - 20"))
+    state = try restart(state)
+    #expect(state.cursor == 1)
+    #expect(state.accepted?[first.day]?.revision == 1)
+    #expect(state.conflicts?[first.day]?.edits.first?.values["captures"] == 4)
+    #expect(state.pending == nil)
+  }
+
   @Test(arguments: [307, 404, 408, 425, 429, 502])
   func transientResponseKeepsExactRequest(status: Int) throws {
     var state = queue()
