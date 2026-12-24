@@ -219,6 +219,11 @@ function reconcile(
 	const unaffected = state.choice?.unaffected ?? {};
 	for (const row of pending) {
 		if (disputed.includes(row.day)) {
+			// A rejected edit does not settle the earlier provisional revision.
+			if (sentAhead && unaffected[row.day]?.revision === row.revision - 1) {
+				state.localEdits[row.day] = row;
+				continue;
+			}
 			// Only the cursor used for the rejected upload can qualify a new hold.
 			if (
 				state.choice &&
@@ -428,7 +433,7 @@ export async function importReading(args: string[], readKey = deviceKey) {
 			throw new ImportError('Use --retry for the unaffected days first.');
 		const { preview, changes, held } = summarize(positionals, from, to, zone, {
 			saved: state.choice ? { ...state.saved, ...state.choice.unaffected } : state.saved,
-			conflicts: state.conflicts
+			conflicts: { ...state.localEdits, ...state.conflicts }
 		});
 		if (!apply) return preview;
 		if (preview.replacements && !replace)
@@ -436,9 +441,11 @@ export async function importReading(args: string[], readKey = deviceKey) {
 		let edited = false;
 		for (const row of held) {
 			const { reading_seconds, sessions } = row.values;
+			const original =
+				state.conflicts[row.day] ?? state.choice?.unaffected[row.day] ?? state.saved[row.day];
 			const last = state.localEdits[row.day];
 			if (
-				sameReading(state.conflicts[row.day], row.offset_minutes, reading_seconds, sessions) ||
+				(original && sameReading(original, row.offset_minutes, reading_seconds, sessions)) ||
 				(last && sameReading(last, row.offset_minutes, reading_seconds, sessions))
 			)
 				continue;

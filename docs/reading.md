@@ -166,6 +166,12 @@ are the last receipt number and one higher.
   with `--apply --retry`. If you selected 1 and Settings shows 2, use
   `--apply --select-cursor 2` with `--ack-day` for each verified unaffected
   day. These selection commands alone never send a request.
+- If an edit to a provisionally acknowledged day got a 409 at cursor 2,
+  name the edited day with `--conflict-day` when archiving the rejection.
+  If Settings shows 1, returning to 1 restores the original revision for
+  `--apply --retry`. The rejected edit stays local under `heldDays`, even
+  after that retry succeeds. Review it in Doctorine before correcting the
+  saved total. Reimporting the original values does not erase the proposal.
 - If an unrelated January 3 import already got a 409 at the wrong cursor,
   first set that day aside using the refreshed cursor, for example
   `--apply --archive-conflict-at 2 --conflict-day 2026-01-03`.

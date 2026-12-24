@@ -297,6 +297,69 @@ it('reverses a mistaken next cursor after restart without losing an unaffected r
 	expect(request).toHaveBeenCalledTimes(3);
 });
 
+it.each([0, 1])(
+	'restores the provisional batch after a rejected edit at the next cursor (last receipt %i)',
+	async (cursor) => {
+		const apply = [...pairing, '--apply'];
+		const replace = [...apply, '--replace', ...range, file];
+		const archive = [...apply, '--archive-conflict-at'];
+		const first = '2026-01-01';
+		const third = '2026-01-03';
+		const next = String(cursor + 1);
+		if (cursor) {
+			timers(file, '1767312200,30');
+			request.mockResolvedValueOnce(Response.json({ cursor }));
+			await importReading(replace, key);
+		}
+		const original = '1767311940,30\n1767312200,80\n1767398600,20';
+		timers(file, original);
+		request.mockResolvedValueOnce(new Response(null, { status: 409 }));
+		await expect(importReading(replace, key)).rejects.toThrow(/paused/);
+		const { pending, saved } = readState();
+		await importReading(
+			[...archive, next, '--conflict-day', first, '--ack-day', day, '--ack-day', third],
+			key
+		);
+		timers(file, '1767312200,90');
+		request.mockResolvedValueOnce(new Response(null, { status: 409 }));
+		await expect(importReading(replace, key)).rejects.toThrow(/paused/);
+		const [edit] = readState().pending;
+		expect(edit).toMatchObject({ day, revision: cursor + 2, values: { reading_seconds: 90 } });
+		await importReading([...archive, cursor ? next : '0', '--conflict-day', day], key);
+		if (cursor) await importReading([...apply, '--select-cursor', String(cursor)], key);
+		expect(readState()).toMatchObject({
+			cursor,
+			saved,
+			choice: { cursor, unaffected: { [day]: pending[1], [third]: pending[2] } },
+			localEdits: { [day]: edit }
+		});
+		const retry = [...apply, '--retry'];
+		request.mockRejectedValueOnce(new Error('offline'));
+		await expect(importReading(retry, key)).rejects.toThrow(/offline/);
+		const body = request.mock.calls.at(-1)?.[1]?.body;
+		expect(JSON.parse(String(body))).toEqual({
+			account_id: 1,
+			cursor,
+			aggregates: pending.slice(1)
+		});
+		request.mockResolvedValueOnce(Response.json({ cursor: cursor + 1 }));
+		await importReading(retry, key);
+		expect(request.mock.calls.at(-1)?.[1]?.body).toBe(body);
+		timers(file, original);
+		expect(await importReading(replace, key)).toMatchObject({ changes: 0, heldDays: [first, day] });
+		expect(readState()).toMatchObject({
+			cursor: cursor + 1,
+			saved: { [day]: pending[1], [third]: pending[2] },
+			conflicts: { [first]: pending[0] },
+			localEdits: { [day]: edit }
+		});
+		timers(file, '1767312200,95');
+		await importReading(replace, key);
+		expect(readState().localEdits[day].values.reading_seconds).toBe(95);
+		expect(request).toHaveBeenCalledTimes(cursor + 4);
+	}
+);
+
 it.each([false, true])(
 	'recovers a stale cursor and retries only the unrelated held day (interrupted %s)',
 	async (interrupted) => {
