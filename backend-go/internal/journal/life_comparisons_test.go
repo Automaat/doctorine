@@ -199,3 +199,25 @@ func TestLifeStoredSources(t *testing.T) {
 		t.Fatal(rows, coverage)
 	}
 }
+
+func TestRecordedReadingWindows(t *testing.T) {
+	days := comparisonFixture(8)
+	c := lifeQuestion(t, "reading_regularity")
+	series := lifeSeries{}
+	for i, d := range days {
+		v := lifeValue{}
+		if i < 4 {
+			v.number = 60
+			v.partial = true
+		}
+		series[d.date] = v
+	}
+	rows, coverage := c.classify(days, series)
+	if len(rows) != 2 || !rows[0].Exposed || rows[1].Exposed || coverage.Partial != 4 || coverage.Zero != 4 {
+		t.Fatal(rows, coverage)
+	}
+	delete(series, days[3].date)
+	if rows, coverage = c.classify(days, series); len(rows) != 0 || coverage.Missing != 1 {
+		t.Fatal("missing date became a zero", rows, coverage)
+	}
+}

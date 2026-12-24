@@ -13,12 +13,15 @@ type lifeValues map[string]lifeSeries
 func (a LifeContext) load(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, selected []lifeContrast) (lifeValues, error) {
 	values := lifeValues{}
 	var devices, outdoors, home []string
+	var pressure bool
 	for _, c := range selected {
 		if values[c.field] != nil {
 			continue
 		}
 		values[c.field] = lifeSeries{}
 		switch c.source {
+		case "pressure":
+			pressure = true
 		case "weather", "air":
 			outdoors = append(outdoors, c.source)
 		case "temperature", "humidity", "light":
@@ -28,6 +31,14 @@ func (a LifeContext) load(ctx context.Context, tx pgx.Tx, owner int, from, to ti
 				devices = append(devices, c.source)
 			}
 		}
+	}
+	if pressure {
+		if err := values.loadPressure(ctx, tx, owner, from, to); err != nil {
+			return nil, err
+		}
+	}
+	if slices.Contains(devices, "movies") {
+		values["movies"], values["watching_seconds"] = lifeSeries{}, lifeSeries{}
 	}
 	if len(devices) > 0 {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (family,local_day) payload FROM sync_aggregates a
@@ -109,4 +120,45 @@ func (values lifeValues) outdoor(s summary) {
 			field[s.Day] = lifeValue{number: *r.Value, partial: r.Quality != "complete" || r.Samples != s.Hours}
 		}
 	}
+}
+
+func (series lifeSeries) observedTotal() *int {
+	if len(series) == 0 {
+		return nil
+	}
+	total := 0
+	for _, v := range series {
+		total += int(v.number)
+	}
+	return &total
+}
+
+func (values lifeValues) loadPressure(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) error {
+	// Select current readings before grouping. A correction can move a reading out of the range.
+	rows, err := tx.Query(ctx, `SELECT to_char(p.local_day,'YYYY-MM-DD'),
+ avg((p.payload->>'systolic_mmhg')::float8),avg((p.payload->>'pulse_bpm')::float8)
+ FROM sync_pressures p
+ JOIN source_consents c ON c.owner_id=p.owner_id AND c.source='device' AND c.purpose='pressure' AND c.granted
+ WHERE p.owner_id=$1 AND p.local_day BETWEEN $2 AND $3
+ AND NOT EXISTS (SELECT FROM sync_pressures n WHERE n.owner_id=p.owner_id AND n.monitor_id=p.monitor_id
+ AND n.reading_id=p.reading_id AND n.revision>p.revision)
+ GROUP BY p.local_day`, owner, from, to)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var day string
+		var systolic, pulse *float64
+		if err := rows.Scan(&day, &systolic, &pulse); err != nil {
+			return err
+		}
+		if field := values["systolic_mmhg"]; field != nil && systolic != nil {
+			field[day] = lifeValue{number: *systolic}
+		}
+		if field := values["pulse_bpm"]; field != nil && pulse != nil {
+			field[day] = lifeValue{number: *pulse}
+		}
+	}
+	return rows.Err()
 }

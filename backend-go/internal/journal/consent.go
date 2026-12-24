@@ -97,12 +97,19 @@ func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, er
 
 func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := lockOwner(ctx, tx, owner); err != nil {
+		if c.Source == "open_meteo" && !c.Granted && c.Revision > 1 {
+			// A slow provider holds only its grant. Never wait for it with
+			// the owner-wide write lock, which would stall unrelated purposes.
+			var id int
+			if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR KEY SHARE", owner).Scan(&id); err != nil {
+				return err
+			}
+		} else if err := lockOwner(ctx, tx, owner); err != nil {
 			return err
 		}
 		var old Consent
 		err := tx.QueryRow(ctx, `SELECT granted,revision FROM source_consents
- WHERE owner_id=$1 AND source=$2 AND purpose=$3`, owner, c.Source, c.Purpose).Scan(&old.Granted, &old.Revision)
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3 FOR UPDATE`, owner, c.Source, c.Purpose).Scan(&old.Granted, &old.Revision)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

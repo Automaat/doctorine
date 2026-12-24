@@ -25,6 +25,8 @@ export interface ComparisonRequest {
 }
 /** How many local days one source covers in the chosen period. */
 export interface SourceDays {
+	observed_playbacks?: number;
+	observed_seconds?: number;
 	source: string;
 	complete: number;
 	zero: number;

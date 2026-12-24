@@ -17,14 +17,15 @@ var (
 )
 
 type outdoorRequest struct {
-	Account   int    `json:"account_id"`
-	Action    string `json:"action"`
-	Purpose   string `json:"purpose"`
-	Day       string `json:"day"`
-	Selection string `json:"selection"`
-	Grant     int    `json:"grant_revision"`
-	Settings  int    `json:"settings_revision"`
-	Revision  int    `json:"day_revision"`
+	Confirmation string `json:"confirmation,omitempty"`
+	Account      int    `json:"account_id"`
+	Action       string `json:"action"`
+	Purpose      string `json:"purpose"`
+	Day          string `json:"day"`
+	Selection    string `json:"selection"`
+	Grant        int    `json:"grant_revision"`
+	Settings     int    `json:"settings_revision"`
+	Revision     int    `json:"day_revision"`
 }
 
 type outdoorState struct {
@@ -110,6 +111,13 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
 		if r.Action == "start" {
 			return o.startDaily(dbctx, tx, r, a)
 		}
+		if r.Action == "confirm" {
+			replacement, ok := o.verifyReplacement(r, s)
+			if !ok {
+				return ErrConflict
+			}
+			return saveOutdoor(dbctx, tx, r, replacement, a.id)
+		}
 		if auto && (s.Summary != nil || s.Withdrawn) {
 			return nil
 		}
@@ -147,10 +155,13 @@ func (o Outdoors) apply(ctx context.Context, pool *pgxpool.Pool, r outdoorReques
  WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day)
 			return err
 		}
-		_, err = tx.Exec(dbctx, `UPDATE outdoor_days SET payload=$4,fetched_at=attempted_at,revision=revision+1,withdrawn=false,
- area_code=$5,retired=false
- WHERE owner_id=$1 AND purpose=$2 AND local_day=$3`, r.Account, r.Purpose, r.Day, result, a.id)
-		return err
+		if !auto && s.Summary != nil {
+			if lost := missingMeasures(*s.Summary, result); len(lost) > 0 {
+				failure = o.proposeReplacement(r, now, result, lost)
+				return nil
+			}
+		}
+		return saveOutdoor(dbctx, tx, r, result, a.id)
 	})
 	if err != nil {
 		return err

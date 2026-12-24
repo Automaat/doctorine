@@ -39,7 +39,8 @@
 		fetched_at: string | null;
 		summary: { day: string; hours: number; readings: Reading[] } | null;
 	};
-	type Snapshot = { areas: Area[]; states: State[] };
+	type Offer = { lost: string[]; token: string };
+	type Snapshot = { replacement?: Offer; areas: Area[]; states: State[] };
 	let { account, day, consents }: { account: number; day: string; consents: Consent[] } = $props();
 	const names = $derived<Record<string, string>>({
 		temperature_2m: tr('Temperatura', 'Temperature'),
@@ -73,6 +74,8 @@
 	let failed = $state(false);
 	let error = $state('');
 	let asking = $state(false);
+	let confirming = $state(false);
+	let pending = $state<{ offer: Offer; saved: State; grant: Consent; selection: string }>();
 	let removing = $state<State>();
 	const idle = $derived(
 		!!snapshot &&
@@ -92,7 +95,7 @@
 			snapshot = undefined;
 		}
 	}
-	async function update(s: State, action: string, grant?: Consent) {
+	async function update(s: State, action: string, grant?: Consent, offer?: Offer) {
 		busy = true;
 		error = '';
 		try {
@@ -101,12 +104,19 @@
 				day,
 				purpose: s.purpose,
 				action,
-				selection: selection[s.purpose],
+				selection: offer ? pending?.selection : selection[s.purpose],
+				...(offer ? { confirmation: offer.token } : {}),
 				grant_revision: grant?.revision,
 				settings_revision: s.settings_revision,
 				day_revision: s.day_revision
 			});
-			toast({ title: outcome(action, s.purpose) });
+			if (snapshot.replacement && grant && action === 'refresh') {
+				pending = { offer: snapshot.replacement, saved: s, grant, selection: selection[s.purpose] };
+				confirming = true;
+			} else {
+				pending = undefined;
+				toast({ title: outcome(action, s.purpose) });
+			}
 			selection[s.purpose] = '';
 		} catch (e) {
 			error =
@@ -159,8 +169,8 @@
 					);
 		if (s.attempted_at && s.attempted_at !== s.fetched_at && !s.withdrawn)
 			return tr(
-				'Ostatnie pobieranie się nie udało. Spróbuj ponownie za sześć godzin',
-				'The last refresh failed. Try again in six hours'
+				'Ostatnie pobieranie nie zmieniło danych. Ponowna próba po sześciu godzinach',
+				'The last refresh did not change the summary. Retry after six hours'
 			);
 		if (s.summary) return '';
 		return s.withdrawn
@@ -315,6 +325,25 @@
 		</p>
 	{/if}
 </Section>
+
+<ConfirmDialog
+	bind:open={confirming}
+	oncancel={() => {
+		pending = undefined;
+		if (snapshot) delete snapshot.replacement;
+	}}
+	title={tr('Zastąpić zapisane podsumowanie?', 'Replace the saved summary?')}
+	consequence={tr('Znikną następujące dane', 'These readings will be lost') +
+		' · ' +
+		(pending?.offer.lost.map((k) => names[k] ?? k).join(', ') ?? '') +
+		'. ' +
+		tr('Tej zmiany nie można cofnąć.', 'This cannot be undone.')}
+	confirmLabel={tr('Zastąp podsumowanie', 'Replace summary')}
+	tone="stop"
+	onconfirm={async () => {
+		if (pending) await update(pending.saved, 'confirm', pending.grant, pending.offer);
+	}}
+/>
 
 <ConfirmDialog
 	bind:open={asking}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PlaybackSummary from '../journal/comparisons/PlaybackSummary.svelte';
 	import { Button, Disclosure, ErrorState, Link, Section } from '@smykla-skalski/sui';
 	import { lags, outcomes, type Comparison } from '$lib/comparisons';
 	import { formatDate, formatDelta, formatNumber, formatRange } from '$lib/format';
@@ -108,6 +109,7 @@
 				]}{/if}
 		</p>
 		<p>{evidence(q)}</p>
+		{#if q.source_coverage?.source === 'movies'}<PlaybackSummary days={q.source_coverage} />{/if}
 		{#if prior}
 			<p class="text-secondary">
 				{[

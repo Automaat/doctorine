@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { FactList, Pill } from '@smykla-skalski/sui';
-	import { formatDate } from '$lib/format';
+	import { formatDate, formatNumber } from '$lib/format';
 	import { tr } from '$lib/i18n';
 	import { sourceName } from '$lib/metrics';
 	import { contexts } from '../journal';
@@ -40,12 +40,23 @@ with nothing recorded stays almost silent.
 		{#if facts.length}<FactList {facts} />{/if}
 		{#each day.signals ?? [] as signal (signal.source + signal.label)}
 			<p class="text-sm text-secondary">
-				{sourceName(signal.source)}: {tr('możliwe', 'possibly')}
-				{(contexts()[signal.label] ?? signal.label).toLowerCase()}{#if signal.as_of !== day.day}, {tr(
-						'dane z',
-						'data from'
-					)}
-					{formatDate(signal.as_of, 'day')}{/if}
+				{#if signal.presence}
+					Home Assistant · {tr('seria', 'series')}
+					{signal.source.split(':')[1]}
+					· {tr('obserwacje w domu', 'observed home')}
+					{formatNumber(signal.presence.home_seconds)} s · {tr('poza domem', 'observed away')}
+					{formatNumber(signal.presence.away_seconds)} s
+					{#if signal.presence.gap_seconds > 0}
+						· {tr('częściowe dane, brak', 'partial coverage, missing')}
+						{formatNumber(signal.presence.gap_seconds)} s
+					{/if}
+				{:else}
+					{sourceName(signal.source)}: {tr('możliwe', 'possibly')}
+					{(contexts()[signal.label] ?? signal.label).toLowerCase()}{#if signal.as_of !== day.day}, {tr(
+							'dane z',
+							'data from'
+						)}
+						{formatDate(signal.as_of, 'day')}{/if}{/if}
 			</p>
 		{/each}
 		{#if empty}<p class="text-muted">{tr('brak danych', 'no data')}</p>{/if}

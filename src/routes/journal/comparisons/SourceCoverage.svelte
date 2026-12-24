@@ -4,6 +4,8 @@
 	/** Names the source behind a comparison. */
 	export function comparisonSource(source: string): string {
 		const names: Record<string, string> = {
+			nutrition: tr('Zapisane posiłki', 'Logged meals'),
+			pressure: tr('Ciśnieniomierz', 'Blood pressure monitor'),
 			work: tr('Praca przy komputerze', 'Computer work'),
 			calendar: tr('Kalendarz', 'Calendar'),
 			reading: tr('Czytanie', 'Reading'),
@@ -22,6 +24,7 @@
 
 <script lang="ts">
 	import { FactList } from '@smykla-skalski/sui';
+	import PlaybackSummary from './PlaybackSummary.svelte';
 	import type { SourceDays } from '$lib/comparisons';
 
 	let { days, question }: { days: SourceDays; question: string } = $props();
@@ -44,6 +47,21 @@
 			return tr(
 				'Nakładające się spotkania liczymy raz. Kalendarz nie potwierdza udziału w spotkaniu.',
 				'Overlapping meetings count once. A calendar does not confirm that you attended.'
+			);
+		if (days.source === 'nutrition')
+			return tr(
+				'Porównujemy zapisane posiłki. Dziennik może być niepełny. Próg nie jest celem żywieniowym.',
+				'We compare logged meals. Records can be incomplete. The cutoff is not a dietary target.'
+			);
+		if (days.source === 'pressure')
+			return tr(
+				'Średnie z odczytów ciśnieniomierza. Pory pomiarów mogą się różnić. Progi służą wyłącznie do porównań.',
+				'Monitor averages can reflect different measurement times. Cutoffs only define comparison groups.'
+			);
+		if (question === 'reading_regularity')
+			return tr(
+				'Potrzeba siedmiu kolejnych dni z zapisami. Częściowe dane opisują tylko odnotowane czytanie.',
+				'Seven consecutive days with records are required. Partial data describe only recorded reading.'
 			);
 		if (days.source === 'movies')
 			return tr(
@@ -74,6 +92,7 @@
 
 <div class="grid gap-3">
 	<h4 class="font-semibold">{comparisonSource(days.source)}</h4>
+	{#if days.source === 'movies'}<PlaybackSummary {days} />{/if}
 	<FactList
 		facts={[
 			{ label: tr('Pełne dni', 'Full days'), value: `${days.complete}/${total}` },

@@ -18,11 +18,18 @@ type AggregateAdapter interface {
 	Signals(context.Context, pgx.Tx, int, time.Time, time.Time) ([]Signal, error)
 }
 
+type PresenceCoverage struct {
+	Home float64 `json:"home_seconds"`
+	Away float64 `json:"away_seconds"`
+	Gap  float64 `json:"gap_seconds"`
+}
+
 type Signal struct {
-	Source string `json:"source"`
-	Day    string `json:"day"`
-	AsOf   string `json:"as_of"`
-	Label  string `json:"label"`
+	Presence *PresenceCoverage `json:"presence,omitempty"`
+	Source   string            `json:"source"`
+	Day      string            `json:"day"`
+	AsOf     string            `json:"as_of"`
+	Label    string            `json:"label"`
 }
 
 type Timeline struct {
@@ -214,10 +221,10 @@ func (d *TimelineDay) checkConflict(label string) {
 func (t *Timeline) addSignal(s Signal) {
 	d := t.day(s.Day)
 	_, err := time.Parse(time.DateOnly, s.AsOf)
-	if d == nil || err != nil || s.AsOf > s.Day || !clientID.MatchString(s.Source) || dimension(s.Label) == "" {
+	if d == nil || err != nil || s.AsOf > s.Day || !clientID.MatchString(s.Source) || (dimension(s.Label) == "" && (s.Label != "presence" || s.Presence == nil)) {
 		return
 	}
-	if s.Day == s.AsOf {
+	if s.Day == s.AsOf && s.Presence == nil {
 		d.checkConflict(s.Label)
 	}
 	d.Signals = append(d.Signals, s)

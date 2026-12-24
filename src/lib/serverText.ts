@@ -332,6 +332,17 @@ const english: Record<string, string> = {
 		'Rise vs fall between consecutive results in the same unit',
 	'Prywatna data i energia': 'Private date and energy',
 	'28 dni po vs 28 dni przed wybraną datą': '28 days after vs 28 days before the chosen date',
+	'Regularność czytania': 'Reading regularity',
+	'≥4 vs <4 dni z odnotowanym czytaniem w 7 dniach':
+		'≥4 vs <4 days with recorded reading in 7 days',
+	'Energia z zapisanych posiłków': 'Energy in logged meals',
+	'≥1500 vs <1500 zapisanych kcal': '≥1500 vs <1500 logged kcal',
+	'Ciśnienie skurczowe z pomiarów': 'Measured systolic pressure',
+	'Średnia dzienna ≥120 vs <120 mmHg': 'Daily mean ≥120 vs <120 mmHg',
+	'Tętno z pomiarów': 'Measured pulse',
+	'Średnia dzienna ≥70 vs <70 uderzeń/min': 'Daily mean ≥70 vs <70 beats/min',
+	'Zaobserwowane odtworzenia': 'Observed playbacks',
+	'≥2 vs <2 zaobserwowane odtworzenia': '≥2 vs <2 observed playbacks',
 	'Praca i energia': 'Work and energy',
 	'Pomiar aktywności przez 3 dni, ≥18 vs <18 godz. łącznie':
 		'Measured activity over 3 days, ≥18 vs <18 h in total',

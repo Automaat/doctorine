@@ -163,3 +163,38 @@ it('asks before removing a summary and marks a partly covered value', async () =
 		expect.objectContaining({ action: 'withdraw', purpose: 'weather', day_revision: 4 })
 	);
 });
+
+it.each(['Cancel', 'Replace summary'])(
+	'requires a decision before losing a saved measure · %s',
+	async (decision) => {
+		vi.mocked(api.get).mockResolvedValue(response);
+		vi.mocked(api.post)
+			.mockResolvedValueOnce({
+				...response,
+				replacement: { lost: ['cloud_cover'], token: 'proposal' }
+			})
+			.mockResolvedValueOnce(response);
+		render(OutdoorContext, { day, account: 7, consents: [weather, air] });
+		await fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'choice' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Refresh this day' }));
+		await screen.findByText(/Clouds.*cannot be undone/);
+		expect(fact('Clouds')).toBe('0 %');
+		await fireEvent.click(screen.getByRole('button', { name: decision }));
+		if (decision === 'Cancel') {
+			expect(api.post).toHaveBeenCalledTimes(1);
+			return;
+		}
+		await waitFor(() =>
+			expect(api.post).toHaveBeenLastCalledWith(
+				'/api/journal/outdoors',
+				expect.objectContaining({
+					action: 'confirm',
+					confirmation: 'proposal',
+					selection: 'choice',
+					day_revision: 4,
+					grant_revision: 3
+				})
+			)
+		);
+	}
+);

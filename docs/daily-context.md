@@ -86,9 +86,15 @@ journal entries overlapping the range or supplying a recovery marker) and
 
 ## Optional aggregate adapter
 
-The default journal registration uses no adapter. A server integration can
-use `journal.RegisterWithSignals(router, pool, bot, adapter)` in place of
-`journal.Register`. Implement `journal.AggregateAdapter.Signals(ctx, tx, owner,
+The registered server uses Home Assistant presence only with the current
+presence grant. The timeline reads saved points in the same snapshot as the
+manual periods. Each series has its own home, away and gap seconds for the
+local date in the saved time zone. Unknown endpoints and intervals over
+15 minutes contribute no coverage. Series can overlap. Never add them or
+read a gap as absence. These observations cannot mark travel, move a return
+date or override a manual period. Revoke presence and reload to hide them.
+
+Other integrations can implement `journal.AggregateAdapter.Signals(ctx, tx, owner,
 from, to)` using the provided read-only transaction and authenticated owner.
 Read only authorized local aggregates. Apply the source's consent and erasure
 rules. Return no signals for missing or revoked sources. Never fetch remote
