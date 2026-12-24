@@ -37,6 +37,23 @@ struct HealthPoint: Codable, Equatable {
   static func day(_ date: Date) -> String {
     String(date.ISO8601Format().prefix(10))
   }
+
+  func valid(for metric: HealthMetric) -> Bool {
+    guard value.isFinite, at.timeIntervalSince1970 >= -2_208_988_800 else { return false }
+    switch metric {
+    case .pressure:
+      guard let diastolic else { return false }
+      return diastolic > 0 && diastolic < value && value < 1000
+    case .weight, .restingHeart:
+      return value > 0 && value < 1000
+    case .steps:
+      return value >= 0 && value <= 1_000_000 && value.rounded() == value
+        && at.timeIntervalSince1970.truncatingRemainder(dividingBy: 86400) == 0
+    case .sleep:
+      guard let end else { return false }
+      return (0.001...172800).contains(end.timeIntervalSince(at))
+    }
+  }
 }
 
 struct HealthDelta {
@@ -103,7 +120,7 @@ enum HealthProjection {
       })
   }
 
-  // Union simultaneous sleep stages across sources before totaling by wake day.
+  // Union stages first so overlapping devices cannot count the same minutes twice.
   private static func sleep(_ sorted: [HealthPoint]) -> [String: HealthPoint] {
     var merged: [DateInterval] = []
     for p in sorted {
@@ -114,15 +131,26 @@ enum HealthProjection {
         merged.append(DateInterval(start: p.at, end: end))
       }
     }
-    var nights: [String: HealthPoint] = [:]
+    // Keep brief awakenings inside the session but out of its duration.
+    // A separate nap must not extend the overnight room measurement window.
+    var sessions: [HealthPoint] = []
     for interval in merged {
-      let day = HealthPoint.day(interval.end)
-      let previous = nights[day]
-      nights[day] = HealthPoint(
-        id: day, at: previous?.at ?? interval.start,
-        value: (previous?.value ?? 0) + interval.duration / 60, end: interval.end)
+      var start = interval.start
+      var minutes = interval.duration / 60
+      if let previous = sessions.last, let end = previous.end,
+        start.timeIntervalSince(end) <= 30 * 60
+      {
+        start = previous.at
+        minutes += previous.value
+        sessions.removeLast()
+      }
+      sessions.append(
+        HealthPoint(id: HealthPoint.day(interval.end), at: start, value: minutes, end: interval.end)
+      )
     }
-    return nights
+    return Dictionary(
+      sessions.filter { $0.valid(for: .sleep) }.map { ($0.id, $0) },
+      uniquingKeysWith: { earlier, later in earlier.value > later.value ? earlier : later })
   }
 }
 
@@ -167,7 +195,7 @@ struct HealthReceipt: Codable {
 
 struct HealthStream: Codable {
   enum Status: String, Codable {
-    case waiting, noReadableData, current, queued, unavailable, denied, conflict, stopped
+    case waiting, noReadableData, current, queued, unavailable, denied, conflict, stopped, rejected
   }
 
   let metric: HealthMetric
@@ -185,14 +213,25 @@ struct HealthStream: Codable {
 
   var enabled: Bool { ![.denied, .conflict, .stopped].contains(status) }
 
-  mutating func ingest(_ delta: HealthDelta, readAt: Date = Date()) {
-    guard delta.readable else { return }
+  @discardableResult
+  mutating func ingest(_ delta: HealthDelta, readAt: Date = Date()) -> Bool {
+    guard delta.readable else { return false }
     let before = metric.daily ? HealthProjection.readings(metric, points) : [:]
-    if delta.replaceSteps && metric == .steps { points.removeAll() }
-    for p in delta.added { points[p.id] = p }
+    if delta.replaceSteps && metric == .steps {
+      points = points.filter { $0.value.at > readAt }
+    }
+    var deferred = false
+    for p in delta.added where p.valid(for: metric) && !delta.removed.contains(p.id) {
+      if (p.end ?? p.at) > readAt {
+        deferred = true
+        continue
+      }
+      points[p.id] = p
+    }
     for id in delta.removed { points[id] = nil }
-    anchor = delta.anchor
-    guard metric.daily else { return }
+    // Re-read deferred samples from the settled anchor once the clock catches up.
+    if !deferred { anchor = delta.anchor }
+    guard metric.daily else { return deferred }
     let first = HealthPoint.day(since)
     let today = HealthPoint.day(readAt)
     var coverage: [String: HealthCoverage] = [:]
@@ -208,6 +247,7 @@ struct HealthStream: Codable {
       }
     }
     dayCoverage = coverage
+    return deferred
   }
 
   func probe(_ pairing: HealthPairing) -> HealthBatch {

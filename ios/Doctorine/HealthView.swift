@@ -174,6 +174,8 @@ extension HealthStream.Status {
     case .current: return "Up to date"
     case .queued: return "Pending upload"
     case .unavailable: return "Read unavailable. Retrying while unlocked."
+    case .rejected:
+      return "Upload rejected. Check measurements and the device clock, then sync again."
     case .denied: return "Access ended. No retries. Revoke the old client before pairing again."
     case .conflict:
       return

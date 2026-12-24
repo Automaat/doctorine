@@ -30,9 +30,34 @@ extension HealthMetric {
 }
 
 @MainActor
+final class HealthRegistrations {
+  private var pending: [HealthMetric: Task<Void, Error>] = [:]
+
+  // A lock cancels the caller. A subsequent unlock must still see the
+  // outcome of the system registration that is already in progress.
+  func start(_ metric: HealthMetric, _ register: @escaping @MainActor () async throws -> Void)
+    -> Task<Void, Error>
+  {
+    if let current = pending[metric] { return current }
+    let task = Task {
+      defer { if !Task.isCancelled { pending[metric] = nil } }
+      try Task.checkCancellation()
+      try await register()
+    }
+    pending[metric] = task
+    return task
+  }
+
+  func stop(_ metric: HealthMetric) {
+    pending.removeValue(forKey: metric)?.cancel()
+  }
+}
+
+@MainActor
 final class AppleHealthReader: HealthReading {
   private lazy var store = HKHealthStore()
   private var queries: [HealthMetric: HKObserverQuery] = [:]
+  private let registrations = HealthRegistrations()
 
   func authorize(_ metric: HealthMetric) async throws {
     guard HKHealthStore.isHealthDataAvailable() else { throw JournalError.unavailable }
@@ -40,6 +65,14 @@ final class AppleHealthReader: HealthReading {
   }
 
   func observe(_ metric: HealthMetric, update: @escaping @MainActor (Bool) async -> Void)
+    async throws
+  {
+    try await registrations.start(metric) { [self] in
+      try await register(metric, update: update)
+    }.value
+  }
+
+  private func register(_ metric: HealthMetric, update: @escaping @MainActor (Bool) async -> Void)
     async throws
   {
     guard queries[metric] == nil else { return }
@@ -64,6 +97,7 @@ final class AppleHealthReader: HealthReading {
   }
 
   func stop(_ metric: HealthMetric) {
+    registrations.stop(metric)
     if let query = queries.removeValue(forKey: metric) { store.stop(query) }
     store.disableBackgroundDelivery(for: metric.type) { _, _ in }
   }
@@ -159,16 +193,18 @@ final class AppleHealthReader: HealthReading {
         end: sample.endDate)
     case .pressure:
       guard let pair = sample as? HKCorrelation else { throw JournalError.invalidEntry }
-      func component(_ type: HKQuantityTypeIdentifier) throws -> Double {
+      func component(_ type: HKQuantityTypeIdentifier) -> Double? {
         let objects = pair.objects(for: HKQuantityType(type))
         guard objects.count == 1, let value = objects.first as? HKQuantitySample else {
-          throw JournalError.invalidEntry
+          return nil
         }
         return value.quantity.doubleValue(for: .millimeterOfMercury())
       }
-      return try HealthPoint(
-        id: id, at: at, value: component(.bloodPressureSystolic),
-        diastolic: component(.bloodPressureDiastolic))
+      guard let high = component(.bloodPressureSystolic),
+        let low = component(.bloodPressureDiastolic)
+      else { return nil }
+      let point = HealthPoint(id: id, at: at, value: high, diastolic: low)
+      return point.valid(for: metric) ? point : nil
     }
   }
 }

@@ -78,13 +78,21 @@ func selectDailyPressure(rows []Reading) []Reading {
 	if len(days) == 0 {
 		return rows
 	}
-	selected := make(map[pressureKey]bool)
+	// Daily history retains device averages. Only the individual-reading
+	// summary excludes them, so its winner need not be the daily winner.
+	winners := make(map[string]Source)
+	eligible := make(map[pressureKey]bool)
 	for _, p := range selectPressurePairs(rows) {
-		if p.Included {
-			selected[pressureKey{p.SourceID, p.Profile, p.GroupID}] = true
+		if !days[p.Day] || (p.SourceID == "healthkit" && !p.Included) {
+			continue
+		}
+		eligible[pressureKey{p.SourceID, p.Profile, p.GroupID}] = true
+		if old, ok := winners[p.Day]; !ok || compareSources(p.Source, old) < 0 {
+			winners[p.Day] = p.Source
 		}
 	}
 	return slices.DeleteFunc(rows, func(r Reading) bool {
-		return r.Metric == "blood_pressure" && days[r.Day] && !selected[pressureKey{r.SourceID, r.Profile, r.GroupID}]
+		return r.Metric == "blood_pressure" && days[r.Day] &&
+			(r.Source != winners[r.Day] || !eligible[pressureKey{r.SourceID, r.Profile, r.GroupID}])
 	})
 }

@@ -235,14 +235,19 @@ final class HealthSync: ObservableObject {
         return
       }
       let previous = stream.anchor
-      stream.ingest(delta, readAt: readAt)
+      let deferred = stream.ingest(delta, readAt: readAt)
+      let settledAnchor = stream.anchor
       // Preserve an uncertain delivery until the server confirms its cursor.
       if stream.pending == nil { stream.prepare(credentials.pairing) }
       // Re-read uncertain changes from the last settled anchor. This also
       // preserves evidence for a deleted final sample after an offline retry.
       if stream.pending != nil { stream.anchor = previous }
+      if deferred && stream.pending == nil { stream.status = .waiting }
       try persist(stream)
-      guard stream.pending != nil else { return }
+      guard stream.pending != nil else {
+        if deferred { retry(metric) }
+        return
+      }
       let last = try await request(stream.probe(credentials.pairing), credentials)
       if last.cursor == stream.cursor {
         guard last.batchID == stream.lastBatchID else { throw JournalError.conflict }
@@ -250,27 +255,34 @@ final class HealthSync: ObservableObject {
         try stream.acknowledge(last)
       }
       stream.prepare(credentials.pairing)
-      if stream.pending == nil { stream.anchor = delta.anchor }
+      if stream.pending == nil { stream.anchor = settledAnchor }
       try persist(stream)
       while let pending = stream.pending {
         let receipt = try await request(pending, credentials)
         try stream.acknowledge(receipt)
         stream.prepare(credentials.pairing)
-        if stream.pending == nil { stream.anchor = delta.anchor }
+        if stream.pending == nil { stream.anchor = settledAnchor }
+        if deferred && stream.pending == nil { stream.status = .waiting }
         try persist(stream)
       }
       backoff[metric] = nil
+      if deferred { retry(metric) }
     } catch {
       guard !Task.isCancelled, unlocked(), var saved = streams[metric] else { return }
       switch error {
       case SyncError.denied: saved.status = .denied
+      case SyncError.rejected:
+        // A rejected write has no receipt. Rebuild from the last settled
+        // anchor after a correction or manual retry, never after a lost reply.
+        saved.pending = nil
+        saved.status = .rejected
       case JournalError.conflict: saved.status = .conflict
       default: saved.status = saved.pending == nil ? .unavailable : .queued
       }
       if !saved.enabled { reader.stop(metric) }
       do {
         try persist(saved)
-        if saved.enabled { retry(metric) }
+        if saved.enabled && saved.status != .rejected { retry(metric) }
       } catch {
         lock()
       }
@@ -287,7 +299,7 @@ final class HealthSync: ObservableObject {
     }
   }
 
-  private enum SyncError: Error { case denied }
+  private enum SyncError: Error { case denied, rejected }
 
   private func request(_ batch: HealthBatch, _ credentials: HealthCredentials) async throws
     -> HealthReceipt
@@ -302,7 +314,8 @@ final class HealthSync: ObservableObject {
     switch status {
     case 200: return try JSONDecoder().decode(HealthReceipt.self, from: data)
     case 401, 403: throw SyncError.denied
-    case 400, 409: throw JournalError.conflict
+    case 400 where batch.changes != nil: throw SyncError.rejected
+    case 409: throw JournalError.conflict
     default: throw JournalError.unavailable
     }
   }

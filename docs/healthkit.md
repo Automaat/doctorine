@@ -24,7 +24,7 @@ earlier observations from that day.
 | Device purpose                 | Measurement                           | Selection                                                                                        |
 | ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `healthkit_steps`              | Steps, count                          | HealthKit cumulative statistics reconcile overlapping devices.                                   |
-| `healthkit_sleep`              | Time asleep, min                      | Union overlapping asleep intervals and sum by wake day. Exclude awake and in-bed stages.         |
+| `healthkit_sleep`              | Time asleep, min                      | Longest sleep session by UTC wake day, excluding awake and in-bed stages.                        |
 | `healthkit_resting_heart_rate` | Resting heart rate, bpm               | Latest resting sample each day. Stable sample identity breaks ties.                              |
 | `healthkit_weight`             | Body mass, kg                         | Individual readings.                                                                             |
 | `healthkit_blood_pressure`     | Systolic and diastolic pressure, mmHg | One HealthKit correlation containing one of each component. Never join separate samples by time. |
@@ -84,7 +84,12 @@ history views but preserves the account export. Approving a new client or
 revision does not make old readings eligible. A new upload under the new
 grant creates a new revision even when the value has not changed.
 
-The phone counts overlapping sleep intervals once. The journal timeline
+The phone counts overlapping sleep intervals once. It groups intervals
+separated by up to 30 minutes into a session, without counting the gap
+as sleep. The last wake time determines the UTC day. Only the session
+with the most asleep minutes for that day is imported. A tie goes to
+the later session. Separate shorter naps do not extend the overnight
+room measurement window or add to the imported duration. The journal timeline
 prefers the higher-priority source when sleep spans overlap across wake
 dates. The daily view compares adjacent step buckets only when both have
 explicit intervals and those intervals overlap. A complete UTC step day
@@ -96,6 +101,8 @@ date boundary. Distinct HealthKit weights or pressure groups at the same
 instant remain in history but are ambiguous and excluded from selection.
 The daily view never fills a preferred pair's missing pulse from HealthKit.
 Matching values alone cannot identify duplicate samples or pressure pairs.
+The daily view retains preferred device averages. They do not enter
+individual pressure summaries, even via a HealthKit copy at the same instant.
 
 Step, sleep and resting heart identities use the UTC date. Weight and
 pressure identities use a 64-character lowercase SHA-256 digest of the
@@ -156,6 +163,13 @@ delivery is opportunistic. Device lock cancels work. Storage and queries
 must be available before resuming. Unavailable inputs and network errors
 retry with backoff. A rejected grant or conflicting cursor stops the type.
 Re-enabling server consent cannot revive an earlier grant.
+
+Samples outside the supported value ranges and incomplete or inverted
+pressure pairs are skipped. Future observations are deferred until the
+phone clock catches up. If the receiver rejects a write with HTTP 400,
+the phone retains the last confirmed cursor and anchor. Check the device
+clock and correct the source data. The next update or manual sync rebuilds
+the rejected batch. An uncertain delivery keeps its original batch ID.
 
 On HTTP 409, compare the affected type’s last confirmed cursor in the
 app with Device sync and inspect the server history before disconnecting.

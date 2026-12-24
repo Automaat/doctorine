@@ -98,10 +98,10 @@ func selectPressurePairs(rows []Reading) []PressureReading {
 	for _, parts := range groups {
 		if pair, ok := pressurePair(parts); ok {
 			pairs = append(pairs, pair)
-			if !pair.DeviceAverage {
-				at := pair.ObservedAt.UnixMicro()
-				instants[at] = instants[at].add(pair.Source)
-			}
+			// A copy of a device average is still an average, even if the
+			// importing adapter cannot identify it as such.
+			at := pair.ObservedAt.UnixMicro()
+			instants[at] = instants[at].add(pair.Source)
 		}
 	}
 	winners := make(map[string]Source)

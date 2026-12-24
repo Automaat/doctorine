@@ -21,11 +21,25 @@ import LocalAuthentication
     @MainActor func testHealthKitBackground() async throws {
       try await HealthScenarios.background()
     }
+    @MainActor func testHealthKitWakeSession() async throws { try HealthScenarios.wakeSession() }
+    @MainActor func testHealthKitRejectedWrite() async throws {
+      try await HealthScenarios.rejectedWrite()
+    }
+    @MainActor func testHealthKitRegistration() async throws {
+      try await HealthScenarios.registration()
+    }
   }
 #else
   @main
   private struct LocalHealthTests {
     static func main() async throws {
+      try HealthScenarios.wakeSession()
+      try await HealthScenarios.rejectedWrite()
+      try await HealthScenarios.registration()
+      if CommandLine.arguments.contains("--corrections-only") {
+        print("HealthKit wake session, rejected write and registration scenarios passed")
+        return
+      }
       try await HealthScenarios.lifecycle()
       try await HealthScenarios.receiptConflict()
       if CommandLine.arguments.contains("--wiring") {
@@ -38,7 +52,7 @@ import LocalAuthentication
       try await HealthScenarios.corrections()
       try await HealthScenarios.stop()
       try await HealthScenarios.background()
-      print("Eight synthetic HealthKit scenarios passed")
+      print("Eleven synthetic HealthKit scenarios passed")
     }
   }
 #endif
@@ -112,6 +126,7 @@ private final class HealthFixture {
   var uploads: [Data] = []
   var receipt = HealthReceipt(cursor: 0, batchID: nil)
   var failure: Int?
+  var rejectWrite = false
   var loseReceipt = false
   var offline = false
   var onSend: (() -> Void)?
@@ -153,6 +168,7 @@ private final class HealthFixture {
     if let batch = object["batch_id"] as? String {
       uploads.append(data)
       onSend?()
+      if rejectWrite { return (400, Data()) }
       if offline { return (0, Data()) }
       receipt = HealthReceipt(cursor: receipt.cursor + 1, batchID: batch)
       if loseReceipt { return (0, Data()) }
@@ -305,6 +321,70 @@ private enum HealthScenarios {
     let zero = HealthPoint(id: "day", at: now, value: 0)
     try verify(HealthProjection.readings(.steps, ["day": zero]).values.first?.value == 0)
     try verify(HealthProjection.readings(.steps, [:]).isEmpty)
+  }
+
+  static func wakeSession() throws {
+    func fragment(_ id: String, _ start: Int, _ end: Int) -> HealthPoint {
+      HealthPoint(
+        id: id, at: now.addingTimeInterval(Double(start * 60)), value: Double(end - start),
+        end: now.addingTimeInterval(Double(end * 60)))
+    }
+    let first = fragment("first", -90, -20)
+    let second = fragment("second", -10, 390)
+    let nap = fragment("nap", 840, 900)
+    let readings = HealthProjection.readings(
+      .sleep, ["nap": nap, "second": second, "first": first])
+    let night = readings["2026-01-01"]
+    try verify(readings.count == 1 && night?.value == 470)
+    try verify(night?.at == first.at && night?.end == second.end)
+    let earlier = fragment("earlier", -70, 390)
+    let separate = HealthProjection.readings(.sleep, ["night": earlier, "nap": nap])
+    try verify(separate["2026-01-01"]?.value == 460 && separate["2026-01-01"]?.end == earlier.end)
+  }
+
+  static func rejectedWrite() async throws {
+    let f = try HealthFixture()
+    defer { try? f.vault.erase() }
+    var pressure = HealthStream(metric: .pressure, revision: 3, since: now)
+    let invalid = HealthPoint(id: "bad", at: now, value: 80, diastolic: 120)
+    let valid = HealthPoint(id: "good", at: now, value: 120, diastolic: 80)
+    let future = HealthPoint(id: "later", at: now.addingTimeInterval(60), value: 117, diastolic: 73)
+    let delta = HealthDelta(anchor: Data([3]), added: [invalid, future, valid])
+    try verify(pressure.ingest(delta, readAt: now))
+    pressure.prepare(f.credentials.pairing)
+    try verify(pressure.pending?.changes?.map(\.id) == ["good"] && pressure.anchor == nil)
+    try verify(!pressure.ingest(delta, readAt: future.at))
+    try verify(pressure.points["later"] == future && pressure.points["bad"] == nil)
+
+    f.reader.delta = added
+    f.rejectWrite = true
+    let sync = try f.open()
+    try await sync.enable(.weight, revision: 3, now: now)
+    await sync.jobs[.weight]?.value
+    let held = sync.streams[.weight]
+    try verify(held?.status == .rejected && held?.cursor == 0 && held?.anchor == nil)
+    try verify(held?.pending == nil && f.uploads.count == 1)
+    f.rejectWrite = false
+    let corrected = HealthPoint(id: point.id, at: now, value: 72)
+    f.reader.delta = HealthDelta(anchor: Data([2]), added: [corrected])
+    try await f.reader.notify()
+    try verify(f.uploads.count == 2 && f.reader.anchors == [nil, nil])
+    try verify(sync.streams[.weight]?.acknowledged[point.id]?.value == 72)
+    try verify(sync.streams[.weight]?.cursor == 1 && sync.streams[.weight]?.anchor == Data([2]))
+    try sync.erase()
+  }
+
+  static func registration() async throws {
+    let registrations = HealthRegistrations()
+    let first = registrations.start(.steps) { throw JournalError.unavailable }
+    let second = registrations.start(.steps) { throw HealthFailure(line: #line) }
+    for waiter in [first, second] {
+      do {
+        try await waiter.value
+        throw HealthFailure(line: #line)
+      } catch JournalError.unavailable {}
+    }
+    try await registrations.start(.steps) {}.value
   }
 
   static func restart() async throws {

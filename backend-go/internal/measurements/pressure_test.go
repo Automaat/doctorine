@@ -106,6 +106,35 @@ func TestPressureSelectionAfterPairing(t *testing.T) {
 	}
 }
 
+func TestHealthKitDeviceAveragePrecedence(t *testing.T) {
+	withings := Source{"withings", "personal", 10}
+	phone := Source{"healthkit", "personal", 40}
+	for _, delay := range []time.Duration{0, time.Minute} {
+		var rows []Reading
+		for _, part := range cuff("average", 125, 80) {
+			part.Quality = "device_average"
+			rows = append(rows, Reading{Source: withings, Sample: part, Day: "2026-03-01"})
+		}
+		copyParts := cuff("phone", 125, 80)
+		pulse := copyParts[0]
+		pulse.SampleID, pulse.Definition, pulse.Unit, pulse.Value = "pulse", "pulse", "bpm", 65
+		for _, part := range append(copyParts, pulse) {
+			at := part.ObservedAt.Add(delay)
+			part.ObservedAt = &at
+			part.SessionID = ""
+			rows = append(rows, Reading{Source: phone, Sample: part, Day: "2026-03-01"})
+		}
+		h := pressureHistory(rows, 1)
+		if len(h.Readings) != 2 || (delay == 0 && h.Summary.Count != 0) || (delay != 0 && h.Summary.Count != 1) {
+			t.Fatalf("wrong individual count at %v: %+v", delay, h)
+		}
+		daily := selectDailyPressure(rows)
+		if len(daily) != 2 || daily[0].Source != withings || daily[1].Source != withings {
+			t.Fatalf("average displaced or borrowed pulse at %v: %+v", delay, daily)
+		}
+	}
+}
+
 func TestPressurePrecedenceAndSessions(t *testing.T) {
 	s, owner, other := setup(t)
 	ctx := t.Context()
