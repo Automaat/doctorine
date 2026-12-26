@@ -33,11 +33,14 @@ type Signal struct {
 }
 
 type Timeline struct {
-	Periods []Entry       `json:"periods"`
-	Days    []TimelineDay `json:"days"`
+	RatingAccess
+	AccountID int           `json:"account_id"`
+	Periods   []Entry       `json:"periods"`
+	Days      []TimelineDay `json:"days"`
 }
 
 type TimelineDay struct {
+	Changes     map[string]int               `json:"changes,omitempty"`
 	Day         string                       `json:"day"`
 	Labels      []string                     `json:"labels"`
 	Conflicts   []string                     `json:"conflicts"`
@@ -50,15 +53,17 @@ type TimelineDay struct {
 }
 
 type Rating struct {
-	TelegramContext string `json:"telegram_context,omitempty"`
-	ReceivedAt      string `json:"received_at,omitempty"`
-	Score           string `json:"score,omitempty"`
-	Value           int    `json:"value,omitempty"`
-	Source          string `json:"source"`
-	ObservedAt      string `json:"observed_at"`
-	Mood            int    `json:"mood,omitempty"`
-	Energy          int    `json:"energy,omitempty"`
-	Recovery        int    `json:"recovery,omitempty"`
+	Provenance      Provenance `json:"provenance,omitempty"`
+	Sleepiness      int        `json:"sleepiness,omitempty"`
+	TelegramContext string     `json:"telegram_context,omitempty"`
+	ReceivedAt      string     `json:"received_at,omitempty"`
+	Score           string     `json:"score,omitempty"`
+	Value           int        `json:"value,omitempty"`
+	Source          string     `json:"source"`
+	ObservedAt      string     `json:"observed_at"`
+	Mood            int        `json:"mood,omitempty"`
+	Energy          int        `json:"energy,omitempty"`
+	Recovery        int        `json:"recovery,omitempty"`
 }
 
 func (h handler) timeline(w http.ResponseWriter, r *http.Request) {
@@ -84,19 +89,25 @@ const recoveryDays = 7
 
 // ReadTimeline projects a bounded range of calendar dates from a single owner snapshot.
 func ReadTimeline(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, adapter AggregateAdapter) (Timeline, error) {
-	result := Timeline{Periods: []Entry{}}
-	for date := from; !date.After(to); date = date.AddDate(0, 0, 1) {
-		result.Days = append(result.Days, TimelineDay{Day: date.Format(time.DateOnly), ClockStatus: "absent"})
-	}
-	entries, err := timelineEntries(ctx, tx, owner, from, to)
+	grants, history, err := readGrants(ctx, tx, owner)
 	if err != nil {
 		return Timeline{}, err
 	}
+	access := ratingAccess(grants, history)
+	result := Timeline{RatingAccess: access, AccountID: owner, Periods: []Entry{}}
+	for date := from; !date.After(to); date = date.AddDate(0, 0, 1) {
+		result.Days = append(result.Days, TimelineDay{Day: date.Format(time.DateOnly), ClockStatus: "absent"})
+	}
+	entries, err := timelineEntries(ctx, tx, owner, from, to, access.JournalEnabled)
+	if err != nil {
+		return Timeline{}, err
+	}
+	offsets := make(dayOffsets)
 	for _, e := range entries {
 		if e.Kind == "context" {
 			result.addPeriod(e)
 		} else {
-			result.addRating(e)
+			result.addRating(e, offsets)
 		}
 	}
 	ratings, err := ReadTelegramRatings(ctx, tx, owner, from, to, TelegramTimeline)
@@ -138,19 +149,27 @@ func ReadTimeline(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time,
 		return Timeline{}, err
 	}
 	result.align(clocks, samples)
+	if grants[Scope{"garmin-personal", "context"}] {
+		offsets.addSleep(clocks)
+	}
+	for i := range result.Days {
+		d := &result.Days[i]
+		d.orderRatings(offsets[d.Day])
+	}
 	return result, nil
 }
 
-func timelineEntries(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) ([]Entry, error) {
+func timelineEntries(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, journal bool) ([]Entry, error) {
 	rows, err := tx.Query(ctx, `SELECT payload FROM journal_entries j
  WHERE owner_id=$1 AND source IN ('doctorine','device') AND NOT withdrawn AND
- ((local_day BETWEEN $2 AND $3 AND (payload->'scores' ?| ARRAY['energy','mood'] OR payload ? 'recovery'))
+ (($6 AND local_day BETWEEN $2 AND $3 AND (payload->'scores' ?| ARRAY['energy','mood','sleepiness','focus']
+   OR payload->>'kind' IN ('sleepiness','meal','nap') OR payload ? 'recovery'))
    OR (payload->>'kind'='context' AND local_day <= $4 AND
     (local_day >= $5 OR left(payload->>'ended_at',10)::date >= $5 OR
      (payload->>'context'='travel' AND NOT payload ? 'ended_at'))))
  AND NOT EXISTS (SELECT FROM journal_entries n WHERE n.owner_id=j.owner_id AND n.source=j.source
  AND n.client_id=j.client_id AND n.revision>j.revision)
- ORDER BY observed_at DESC,source,client_id`, owner, from, to, to.AddDate(0, 0, 2), from.AddDate(0, 0, -recoveryDays))
+ ORDER BY observed_at DESC,source,client_id`, owner, from, to, to.AddDate(0, 0, 2), from.AddDate(0, 0, -recoveryDays), journal)
 	if err != nil {
 		return nil, err
 	}
@@ -166,10 +185,21 @@ func (t *Timeline) day(key string) *TimelineDay {
 	return nil
 }
 
-func (t *Timeline) addRating(e Entry) {
-	r := Rating{Source: e.Source, ObservedAt: e.ObservedAt, Mood: e.Scores["mood"], Energy: e.Scores["energy"]}
+func (t *Timeline) addRating(e Entry, offsets dayOffsets) {
+	r := Rating{
+		Source: e.Source, ObservedAt: e.ObservedAt, Provenance: e.Provenance,
+		Mood: e.Scores["mood"], Energy: e.Scores["energy"], Sleepiness: e.Scores["sleepiness"],
+	}
+	if e.Kind == "sleepiness" && e.Intensity != nil {
+		r.Sleepiness = *e.Intensity
+	}
 	if e.Recovery != nil {
 		r.Recovery = *e.Recovery
+	}
+	if r.Energy == 0 && r.Mood == 0 && r.Sleepiness == 0 && r.Recovery == 0 {
+		// A focus score, meal or nap supplies a clock, never an empty rating.
+		offsets.addObservation(e.Day, e.ObservedAt)
+		return
 	}
 	if d := t.day(e.Day); d != nil {
 		d.Ratings = append(d.Ratings, r)

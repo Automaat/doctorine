@@ -18,8 +18,9 @@
 	import { count, tr } from '$lib/i18n';
 	import { measureText, sourceName } from '$lib/metrics';
 	import Page from '$lib/ui/Page.svelte';
-	import { contexts, localTime, type Consent } from '../journal';
+	import { contexts, localTime } from '../journal';
 	import DayRow from './DayRow.svelte';
+	import WithinDay from './WithinDay.svelte';
 	import PeriodEditor from './PeriodEditor.svelte';
 	import {
 		clockStatus,
@@ -38,8 +39,8 @@
 	}: { account: number; initial?: string; adding?: boolean } = $props();
 	let from = $state('');
 	let today = $state('');
-	let active = $state(false);
 	let report = $state<Report>();
+	const active = $derived(report?.journal_enabled === true);
 	let draft = $state<Period>();
 	let removing = $state<Period>();
 	let asking = $state(false);
@@ -74,15 +75,15 @@
 		report = undefined;
 		from = day;
 		try {
-			const consents = await api.get<Consent[]>('/api/consents');
-			if (request !== latest) return;
-			active = consents.some(
-				(c) => c.source === 'doctorine' && c.purpose === 'journal' && c.granted
-			);
 			const week = await api.get<Report>('/api/journal/timeline', {
 				query: { from, to: until }
 			});
-			if (request === latest) report = week;
+			if (request !== latest) return;
+			if (week.account_id !== account) {
+				failed = true;
+				return;
+			}
+			report = week;
 		} catch {
 			if (request === latest) failed = true;
 		} finally {
@@ -239,13 +240,25 @@
 			{/if}
 		</div>
 		{#if report}
+			{const snapshot = $derived(report)}
+			{#if report.journal_enabled && report.telegram_reporting && report.telegram_history === 'new'}
+				<p class="text-sm text-secondary">
+					{tr(
+						'Na osi czasu i w liczbie dni z danymi uwzględniamy tylko oceny z Telegrama zapisane od ostatniego wyrażenia zgody na raportowanie.',
+						'The timeline and days with data include only Telegram ratings recorded since you last enabled reporting.'
+					)}
+				</p>
+			{/if}
 			<ol role="list">
 				{#each report.days as day (day.day)}<DayRow {day} />{/each}
 			</ol>
 			<div class="mt-3">
+				<Disclosure summary={tr('Oceny w ciągu dnia', 'Within-day ratings')}>
+					<WithinDay report={snapshot} />
+				</Disclosure>
 				<Disclosure summary={tr('Ile dni ma dane', 'Days with data')}>
 					<FactList
-						facts={coverage(report.days).map(({ label, days }) => ({
+						facts={coverage(report.days, report.journal_enabled).map(({ label, days }) => ({
 							label,
 							value: `${days}/${report?.days.length}`
 						}))}

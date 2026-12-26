@@ -30,7 +30,9 @@ interface Reading {
 	original_day: string;
 	alignment: string;
 }
+export type Measure = 'energy' | 'mood' | 'sleepiness';
 export interface Day {
+	changes?: Partial<Record<Measure, number>>;
 	day: string;
 	labels: string[] | null;
 	conflicts: string[] | null;
@@ -41,6 +43,8 @@ export interface Day {
 		| {
 				source: string;
 				observed_at: string;
+				provenance?: string;
+				sleepiness?: number;
 				telegram_context?: string;
 				received_at?: string;
 				score?: string;
@@ -60,23 +64,40 @@ export interface Day {
 		  }[]
 		| null;
 }
+export type Rating = NonNullable<Day['ratings']>[number];
+
 export interface Report {
+	account_id: number;
+	journal_enabled: boolean;
+	telegram_reporting: boolean;
+	telegram_history?: 'new' | 'all';
 	periods: Period[];
 	days: Day[];
 }
 
+export function score(rating: Rating, key: Measure) {
+	return rating.score === key ? rating.value : rating[key];
+}
+
 /** Counts the days of a week that hold at least one value of each kind. */
-export function coverage(days: Day[]) {
+export function coverage(days: Day[], enabled: boolean) {
 	const metrics = (keys: string[]) =>
 		days.filter((d) => d.readings?.some((r) => keys.includes(r.metric))).length;
-	const scores = (key: 'mood' | 'energy' | 'recovery') =>
-		days.filter((d) => d.ratings?.some((r) => r[key] !== undefined)).length;
-	return [
+	const scores = (key: Measure | 'recovery') =>
+		days.filter((d) =>
+			d.ratings?.some((r) => (key === 'recovery' ? r.recovery : score(r, key)) !== undefined)
+		).length;
+	const device = [
 		{ label: tr('Sen', 'Sleep'), days: metrics(['sleep']) },
 		{ label: 'HRV', days: metrics(['hrv']) },
-		{ label: tr('Ruch', 'Activity'), days: metrics(['session', 'steps', 'activity']) },
+		{ label: tr('Ruch', 'Activity'), days: metrics(['session', 'steps', 'activity']) }
+	];
+	if (!enabled) return device;
+	return [
+		...device,
 		{ label: tr('Nastrój', 'Mood'), days: scores('mood') },
 		{ label: tr('Energia', 'Energy'), days: scores('energy') },
+		{ label: tr('Senność', 'Sleepiness'), days: scores('sleepiness') },
 		{ label: tr('Regeneracja', 'Recovery'), days: scores('recovery') }
 	];
 }
@@ -86,14 +107,16 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 	const facts = new Map<string, string[]>();
 	const add = (label: string, value: string) =>
 		facts.set(label, [...(facts.get(label) ?? []), value]);
-	for (const rating of (day.ratings ?? []).toSorted((a, b) =>
-		a.observed_at.localeCompare(b.observed_at)
+	for (const rating of (day.ratings ?? []).toSorted(
+		(a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at)
 	)) {
 		if (rating.source === 'telegram') {
 			const context = telegramContext(rating.telegram_context);
-			const key = rating.score ?? (rating.energy !== undefined ? 'energy' : 'mood');
+			const key =
+				rating.score ??
+				(rating.energy !== undefined ? 'energy' : rating.mood !== undefined ? 'mood' : undefined);
 			const value = rating.value ?? rating.energy ?? rating.mood;
-			if (value !== undefined) {
+			if (key && value !== undefined) {
 				const receipt = telegramReceipt(day.day, rating.received_at);
 				add(scales()[key] ?? key, `${value}/5 · Telegram · ${context} · ${receipt}`);
 			}
@@ -101,6 +124,7 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 		}
 		if (rating.energy) add(tr('Energia', 'Energy'), `${rating.energy}/5`);
 		if (rating.mood) add(tr('Nastrój', 'Mood'), `${rating.mood}/5`);
+		if (rating.sleepiness) add(tr('Senność', 'Sleepiness'), `${rating.sleepiness}/5`);
 		if (rating.recovery) add(tr('Regeneracja', 'Recovery'), `${rating.recovery}/5`);
 	}
 	const order = ['sleep', 'hrv', 'session', 'steps'];
@@ -110,14 +134,14 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 	return [...facts].map(([label, values]) => ({ label, value: values.join(', ') }));
 }
 
-function telegramReceipt(day: string, received?: string) {
+export function telegramReceipt(day: string, received?: string) {
 	if (!received) return tr('czas odpowiedzi nieznany', 'reply time unknown');
 	const date = received.slice(0, 10) === day ? '' : `${formatDate(received)}, `;
 	const offset = received.endsWith('Z') ? '' : received.slice(-6);
 	return `${tr('odebrano', 'received')} ${date}${received.slice(11, 16)} UTC${offset}`;
 }
 
-function telegramContext(kind?: string) {
+export function telegramContext(kind?: string) {
 	switch (kind) {
 		case 'morning':
 			return tr('ankieta poranna', 'morning interview');

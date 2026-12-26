@@ -57,6 +57,15 @@ The journal lists these entries on the start date.
 inclusive dates. The private session response contains `periods` (current
 journal entries overlapping the range or supplying a recovery marker) and
 `days` in ascending order. Empty collections within a day can be null.
+The client checks `account_id` against the signed-in account before display.
+The same owner snapshot supplies `journal_enabled` and `telegram_reporting`.
+The latter requires both journal grants plus the Telegram reporting grant.
+Only when all three grants are active does `telegram_history` return
+`all` or `new`. For `new`, the timeline and coverage include only answers
+under the current reporting grant. The notice depends on the grant alone
+and reveals neither the presence nor the number of earlier answers.
+With journal consent off, the timeline omits ratings and changes. Owners
+can still review and withdraw periods.
 
 - `day` is a local date. `labels` contains distinct manual labels only.
   `conflicts` flags competing schedule or presence labels, contradictory
@@ -66,7 +75,8 @@ journal entries overlapping the range or supplying a recovery marker) and
   can overlap. Compare the observed series and self-reported recovery.
   No score, trend or health conclusion is inferred.
 - `ratings` contains the journal source, original timestamp and available
-  mood, energy or event recovery scores. With [Telegram reporting](journal.md#consent),
+  mood, energy, sleepiness or event recovery scores. The optional
+  `provenance` records routine and spontaneous observations. With [Telegram reporting](journal.md#consent),
   the timeline also shows authorized Telegram ratings. Each has a
   `telegram_context` of `morning`, `daytime`, `evening`, `menu` or `unknown`
   and a `received_at` timestamp when captured. Additional scales use `score`
@@ -86,6 +96,48 @@ journal entries overlapping the range or supplying a recovery marker) and
   For overlapping sleep intervals with the same definition and unit, the
   preferred source wins before date filtering, even across a clock change.
   Separate HRV definitions and activities remain distinct.
+
+## Within-day ratings
+
+Open **Within-day ratings** on the timeline for energy, mood and sleepiness.
+Each local date shows separate observations in instant order, even during
+a repeated hour. Times retain their recorded offset. The Telegram clock
+comes from the bot configuration. Neither an offset nor a time of day
+establishes a location or an interview slot. The callback receipt is
+separate from the journal time.
+
+The optional `changes` map contains the last minus the first routine score
+for each measure on that date. Only explicitly routine journal entries
+and verified Telegram interviews qualify. A difference needs distinct
+instants and agreement among any scores tied at each endpoint. An unchanged
+score gives zero. Missing endpoints, conflicting ties and single observations
+leave the key absent. No score fills a gap between observations.
+
+Telegram ratings keep their bot date and original timestamp. The timeline
+checks offsets from current manual and device ratings (including focus),
+meals and naps. With Garmin context consent, each device-recorded sleep
+endpoint also supplies an offset on its own local date. Profile times do
+not count. These additional clocks add no ratings or coverage.
+
+When the offsets agree, the timeline omits a change if its endpoints fall
+on different local dates. For example, 09:00 at UTC+09 and 17:00 at UTC+01
+on the same recorded date span midnight at UTC+09. Without a consistent
+offset, the timeline uses the recorded date and makes no assumption about
+the owner's location. This check affects only `changes`. It never moves
+observations or alters the comparisons API.
+
+Individual Telegram actions, spontaneous ratings, device entries and
+unknown historical context stay visible as observations. They count toward
+days with data, separately from eligibility for change. A sleepiness event
+supplies its explicit intensity. Yawning supplies sleepiness only when
+separately rated. A generic event intensity, recovery or overall day
+score never substitutes for energy, mood or sleepiness.
+
+For comparisons use `journal.ReadRatingAccess` and
+`journal.ReadTelegramRatings` with `TelegramComparisons` for the same owner
+inside one read-only repeatable-read transaction. Recheck access for each
+new report. An effective grant can return no rows under its history choice.
+Keep event identifiers and prompt keys internal to that snapshot.
 
 ## Optional aggregate adapter
 
