@@ -19,6 +19,7 @@ type comparisonData struct {
 	coverage   map[string]LifeCoverage
 	entries    map[string][]Entry
 	interviews []TelegramRating
+	offsets    dayOffsets
 }
 
 func newComparisonData(from, to time.Time) *comparisonData {
@@ -118,6 +119,13 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 		}
 	} else {
 		samples = slices.DeleteFunc(samples, func(r measurements.Reading) bool { return r.SourceID == "garmin-personal" })
+	}
+	data.offsets = dayOffsets{}
+	data.offsets.addSleep(clocks)
+	for day, rows := range data.entries {
+		for _, row := range rows {
+			data.offsets.addObservation(day, row.ObservedAt)
+		}
 	}
 	samples = timeline.align(clocks, comparisonSamples(samples))
 	nights := sleepIntervals(samples)
@@ -230,8 +238,19 @@ func (data *comparisonData) summarize() {
 	}
 }
 
+func trendQuestion(id string) bool {
+	switch id {
+	case "topic_energy", "short_high", "racing_thoughts", "after_start", "yawn_context", "morning_reluctance":
+		return true
+	}
+	return false
+}
+
 func questionResult(q ComparisonQuestion, r ComparisonRequest) ComparisonResult {
 	lag := q.PrimaryLag
+	if trendQuestion(q.ID) {
+		r.Lag, r.Pattern = "", ""
+	}
 	if r.Lag != "" && q.ID != "treatment" {
 		lag = r.Lag
 	}
@@ -308,6 +327,7 @@ type comparisonSelection struct {
 	catalog []ComparisonQuestion
 	sources []comparisonSource
 	grants  map[Scope]bool
+	access  RatingAccess
 }
 
 // ReadComparisons uses the authenticated owner and a single read-only snapshot.
@@ -324,11 +344,11 @@ func ReadComparisons(ctx context.Context, tx pgx.Tx, owner int, r ComparisonRequ
 	if err != nil {
 		return ComparisonReport{}, err
 	}
-	grants, err := comparisonGrants(ctx, tx, owner)
+	grants, history, err := readGrants(ctx, tx, owner)
 	if err != nil {
 		return ComparisonReport{}, err
 	}
-	selection := comparisonSelection{catalog: catalog, sources: sources, grants: grants}
+	selection := comparisonSelection{catalog: catalog, sources: sources, grants: grants, access: ratingAccess(grants, history)}
 	current, err := selection.read(ctx, tx, owner, r, from, to)
 	if err != nil {
 		return ComparisonReport{}, err
@@ -380,6 +400,7 @@ func (s comparisonSelection) read(ctx context.Context, tx pgx.Tx, owner int, r C
 			return nil, err
 		}
 	}
+	var observations []trendDay
 	for _, q := range s.catalog {
 		if r.IncludePrevious && (!enabled || q.Private) {
 			continue
@@ -399,6 +420,11 @@ func (s comparisonSelection) read(ctx context.Context, tx pgx.Tx, owner int, r C
 				}
 			}
 			result.Missing = append(result.Missing, result.Next)
+		case trendQuestion(q.ID):
+			if observations == nil {
+				observations = data.trendDays()
+			}
+			result.describeTrend(data.days, observations, s.access, s.grants[Scope{"garmin-personal", "context"}])
 		case q.ID == "treatment":
 			result.beforeAfter(data.days, r.TreatmentDay)
 		default:

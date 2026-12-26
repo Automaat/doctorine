@@ -10,6 +10,7 @@
 	import { formatDate, formatDelta, formatNumber } from '$lib/format';
 	import { tr } from '$lib/i18n';
 	import { serverText } from '$lib/serverText';
+	import Trend from './Trend.svelte';
 	import SourceCoverage from './SourceCoverage.svelte';
 
 	let {
@@ -86,63 +87,72 @@
 One comparison: the difference between two groups of days, or what it still needs. The numbers
 behind it and the days that count wait in a disclosure.
 -->
-<article class="result">
-	<div class="copy">
-		<h3>
-			{serverText(q.title)}
-			{#if locked}<Pill>{tr('wymaga zgody', 'needs consent')}</Pill>
-			{:else if q.readiness === 'insufficient'}
-				{#if advice}<Pill>{tr('za mało danych', 'not enough data')}</Pill>
-				{:else if q.independent_pairs < needed}
-					<Pill>{q.independent_pairs} {tr(`z ${needed} par`, `of ${needed} pairs`)}</Pill>
+{#if q.trend && !locked}
+	<article class="result">
+		<div class="more grid gap-2">
+			<h3>{serverText(q.title)}</h3>
+			<Trend trend={q.trend} contrast={q.contrast} />
+		</div>
+	</article>
+{:else}
+	<article class="result">
+		<div class="copy">
+			<h3>
+				{serverText(q.title)}
+				{#if locked}<Pill>{tr('wymaga zgody', 'needs consent')}</Pill>
+				{:else if q.readiness === 'insufficient'}
+					{#if advice}<Pill>{tr('za mało danych', 'not enough data')}</Pill>
+					{:else if q.independent_pairs < needed}
+						<Pill>{q.independent_pairs} {tr(`z ${needed} par`, `of ${needed} pairs`)}</Pill>
+					{/if}
 				{/if}
-			{/if}
-			{#if q.exploratory}<Pill tone="info">{tr('eksploracyjne', 'exploratory')}</Pill>{/if}
-		</h3>
-		<p class="text-sm text-secondary">{serverText(q.contrast)}</p>
-		{#if advice && q.readiness !== 'ready'}<p class="text-sm">{comparisonNeed(q.next)}</p>{/if}
-	</div>
-	{#if !locked && q.difference != null}
-		<div class="outcome">
-			<p class="figure">{formatDelta(q.difference)} <span>{unit}</span></p>
-			<p class="text-sm">
-				{outcome}{#if window}, {window}{/if}
-			</p>
-			<p class="text-sm text-secondary">{direction}</p>
+				{#if q.exploratory}<Pill tone="info">{tr('eksploracyjne', 'exploratory')}</Pill>{/if}
+			</h3>
+			<p class="text-sm text-secondary">{serverText(q.contrast)}</p>
+			{#if advice && q.readiness !== 'ready'}<p class="text-sm">{comparisonNeed(q.next)}</p>{/if}
 		</div>
-	{/if}
-	{#if !locked}
-		<div class="more">
-			<Disclosure summary={tr('Szczegóły', 'Details')}>
-				<div class="grid max-w-prose gap-4">
-					<FactList layout="rows" {facts} />
-					{#if reasons.length}
-						<ul class="text-sm text-secondary">
-							{#each reasons as reason (reason)}<li>{reason}</li>{/each}
-						</ul>
-					{/if}
-					{#if !q.private && q.source_coverage}
-						<SourceCoverage days={q.source_coverage} question={q.id} />
-					{/if}
-					{#if q.pairs.length}
-						<div class="grid gap-2">
-							<h4 class="font-semibold">{tr('Dni, które się liczą', 'Days that count')}</h4>
-							<ul class="pairs text-sm text-secondary tabular-nums">
-								{#each q.pairs as pair (pair.exposed + pair.reference)}
-									<li>
-										{side(pair.exposed, pair.exposure_dates)}
-										{tr('i', 'and')}
-										{side(pair.reference, pair.reference_dates)}
-									</li>
-								{/each}
+		{#if !locked && q.difference != null}
+			<div class="outcome">
+				<p class="figure">{formatDelta(q.difference)} <span>{unit}</span></p>
+				<p class="text-sm">
+					{outcome}{#if window}, {window}{/if}
+				</p>
+				<p class="text-sm text-secondary">{direction}</p>
+			</div>
+		{/if}
+		{#if !locked}
+			<div class="more">
+				<Disclosure summary={tr('Szczegóły', 'Details')}>
+					<div class="grid max-w-prose gap-4">
+						<FactList layout="rows" {facts} />
+						{#if reasons.length}
+							<ul class="text-sm text-secondary">
+								{#each reasons as reason (reason)}<li>{reason}</li>{/each}
 							</ul>
-						</div>
-					{/if}
-				</div>
-			</Disclosure>
-		</div>
-	{/if}
-</article>
+						{/if}
+						{#if !q.private && q.source_coverage}
+							<SourceCoverage days={q.source_coverage} question={q.id} />
+						{/if}
+						{#if q.pairs.length}
+							<div class="grid gap-2">
+								<h4 class="font-semibold">{tr('Dni, które się liczą', 'Days that count')}</h4>
+								<ul class="pairs text-sm text-secondary tabular-nums">
+									{#each q.pairs as pair (pair.exposed + pair.reference)}
+										<li>
+											{side(pair.exposed, pair.exposure_dates)}
+											{tr('i', 'and')}
+											{side(pair.reference, pair.reference_dates)}
+										</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
+					</div>
+				</Disclosure>
+			</div>
+		{/if}
+	</article>
+{/if}
 
 <style>
 	.result {

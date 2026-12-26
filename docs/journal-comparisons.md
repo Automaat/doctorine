@@ -177,6 +177,69 @@ residual dependence, multiple comparisons or changes in routine. A small
 standard error does not resolve these limitations. No score, diagnosis,
 treatment recommendation or causal interpretation follows.
 
+## Six fixed journal questions
+
+These public questions use fixed timing even when the report changes lag or
+pattern for other questions. They need no new fields, grants or scheduled
+prompts. The same rules apply separately inside each period.
+
+- `topic_energy` compares intense absorption explicitly marked single-topic
+  with other explicitly classified absorption. Intervals must end on their
+  start date. Mixed or unknown topics exclude the day. Subtract the first
+  routine energy rating from the next calendar day's first rating in the
+  same six-hour band. The second rating must follow the interval.
+- `short_high` compares sleep at least 60 minutes below the person's mean
+  with sleep at or above it. High energy means at least one point above
+  the person's mean for that six-hour band on the 1–5 scale. Use the first
+  routine rating only if after the measured sleep interval. Each mean needs
+  seven observations in the preceding 28 days inside this period. A constant
+  sleep duration supplies no short nights.
+- `racing_thoughts` compares a single evening entry from 18:00 with racing
+  thoughts against an explicit “none”. Use the sleep that ended earlier that
+  day and the mood-change score on that entry, separately. Count co-reported
+  impulsive decisions among racing entries. An unchecked signal stays unknown,
+  so this count cannot estimate the prevalence of impulsivity.
+- `after_start` uses the first complete routine start each day. Subtract
+  difficulty before starting from difficulty afterwards on **the same entry**.
+  Only actual starts enter the coverage denominator. Both groups describe
+  the same days. Neither unsuccessful attempts nor unpaired ratings fill gaps.
+- `yawn_context` uses the first routine check-in with both answers for each
+  contrast. Compare reported yawning by boredom (yes versus no) and
+  sleepiness (4–5 versus 1–2). Separate spontaneous events have no negative
+  denominator. Show their context counts only among answered fields.
+  Compare logged daily caffeine totals of at least 100 mg with lower totals,
+  including explicit zero. This grouping is descriptive. Any unknown dose
+  or volume alone excludes the day and an empty log stays unclassified.
+  Match by the six-hour band of the last dose. Use the first routine yawning,
+  energy or unease answer strictly after it, within four hours on the same
+  day, separately for each outcome. Use the selected sleep ending the next
+  day only if it began after the dose and within 24 hours.
+- `morning_reluctance` contrasts first morning drive of 1–2 with 4–5 from
+  05:00 to before noon. Count low drive to act (1–2) on the last routine
+  answer from noon to midnight. Skip entries with no opportunity. This
+  compares two ratings, without inferring what happened in between.
+
+Use `question.trend.metrics` for these questions, never legacy scalar defaults.
+A question is ready when any metric is ready. Pair periods by question and
+metric ID, unit and window. Each metric gives days, exclusions, classified
+counts, counts with outcomes, group means before matching and dated pairs.
+Binary means are percentages and differences are percentage points.
+Unclassified days are the remainder after exclusions and classified days.
+The two groups overlap only for linked starts. A zero value is observed.
+An absent mean, difference or standard error is unavailable.
+
+Routine scores include verified interviews only where permitted and where
+an observed offset confirms the local date. The reported permission is
+independent of how many answers exist. The journal grant gates all metrics.
+Sleep needs an identified interval from the selected reading. Inconsistent
+offsets and conflicting context exclude days. Each outcome needs coverage
+on at least half the classified days per group and four pairs. Except for
+linked starts, match nearest disjoint windows of the same day types with
+a one-day gap. The standard error describes variation in paired differences.
+Shared baselines, repeated ratings, selective reporting, multiple contrasts
+and unmeasured context limit interpretation. These comparisons do not
+establish cause or support a diagnosis.
+
 ## Adapter contract for #498 and #504
 
 Pass an optional `journal.ComparisonAdapter` to `RegisterComparisons` or

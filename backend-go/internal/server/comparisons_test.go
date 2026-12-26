@@ -129,6 +129,13 @@ func TestComparisonTelegramCoverage(t *testing.T) {
 				}
 				report = *report.Previous
 			}
+			for _, q := range report.Questions {
+				if q.ID == "topic_energy" {
+					if q.Trend == nil || len(q.Trend.Metrics) != 1 || (q.Trend.Metrics[0].Telegram == "all") != enabled {
+						t.Fatal(q)
+					}
+				}
+			}
 			if !reflect.DeepEqual(report.Coverage, want) || len(report.OffsetDays) != 0 {
 				t.Fatalf("expected %v, got %v, offsets %v", want, report.Coverage, report.OffsetDays)
 			}
@@ -243,5 +250,48 @@ func TestComparisonTravelRangeEnd(t *testing.T) {
 	if len(report.ContextDays) != 1 || report.ContextDays[0] != "2026-04-01" ||
 		len(report.Questions) != 1 || report.Questions[0].ExposureDays != 1 || report.Questions[0].ReferenceDays != 12 {
 		t.Fatal(report.ContextDays, report.Questions)
+	}
+}
+
+func TestTrendCurrentRevision(t *testing.T) {
+	f := newSyncFixture(t)
+	f.consent(t)
+	const body = `{"account_id":1,"from":"2026-03-02","to":"2026-03-02","question":"all","include_previous":true}`
+	const event = `{"account_id":1,"entry":{"source":"doctorine","client_id":"trial","revision":1,"observed_at":"2026-03-01T10:00:00Z","kind":"check_in","provenance":"routine","activity_attempt":"attempted","scores":{"initiation_difficulty":5},"after_start_difficulty":2}}`
+	read := func(now, prior int) {
+		t.Helper()
+		raw := f.call(t, "alice", "POST", "journal/comparisons", body, 200)
+		var r journal.ComparisonReport
+		if err := json.Unmarshal([]byte(raw), &r); err != nil || r.Previous == nil || strings.Contains(raw, "trial") {
+			t.Fatal("invalid report", err)
+		}
+		for period, want := range map[*journal.ComparisonReport]int{&r: now, r.Previous: prior} {
+			count := 0
+			for _, q := range period.Questions {
+				if q.Trend == nil {
+					continue
+				}
+				count++
+				if q.Private || q.ID == "after_start" && len(q.Trend.Metrics[0].Pairs) != want {
+					t.Fatal(q)
+				}
+			}
+			if count != 6 {
+				t.Fatal(count)
+			}
+		}
+	}
+	for range 2 {
+		f.call(t, "alice", "POST", "journal", event, 200)
+	}
+	read(0, 1)
+	f.call(t, "alice", "POST", "journal", strings.NewReplacer(`"revision":1`, `"revision":2`, "03-01", "03-02").Replace(event), 200)
+	read(1, 0)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"trial","revision":3,"withdrawn":true}}`, 200)
+	read(0, 0)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"doctorine","purpose":"journal","revision":2,"granted":false}`, 200)
+	raw := f.call(t, "alice", "POST", "journal/comparisons", strings.Replace(body, `"all","include_previous":true`, `"after_start"`, 1), 200)
+	if strings.Contains(raw, `"trend":`) || !strings.Contains(raw, `"locked"`) {
+		t.Fatal("revocation")
 	}
 }

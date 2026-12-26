@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import type { Comparison, ComparisonRequest } from '$lib/comparisons';
+import type { Comparison, ComparisonRequest, TrendMetric, JournalTrend } from '$lib/comparisons';
 import { stubDialogs } from '$lib/testDialogs';
 import WeeklyDigest from './WeeklyDigest.svelte';
 import { digestPeriods } from './digest';
@@ -289,4 +289,79 @@ it('reads in Polish by default and prints server texts in the reader’s languag
 	await click('Show summary');
 	await screen.findByText('Clock changes and HRV', { selector: 'summary *' });
 	expect(screen.getByText('Keep going at comparable times')).toBeTruthy();
+});
+
+it('keeps new outcomes separate across periods with different ready metrics', async () => {
+	const base: TrendMetric = {
+		id: 'energy',
+		window: 'four_hours',
+		unit: 'pkt',
+		days: 91,
+		excluded: 1,
+		exposure: 8,
+		reference: 10,
+		exposure_observed: 0,
+		reference_observed: 0,
+		readiness: 'insufficient',
+		pairs: []
+	};
+	function available(metric: TrendMetric, delta: number): TrendMetric {
+		return {
+			...metric,
+			readiness: 'ready',
+			difference: delta,
+			uncertainty: 0,
+			exposure_observed: 6,
+			reference_observed: 6,
+			pairs: [1, 3, 5, 7].map((n) => ({
+				first: '2026-01-0' + n,
+				second: '2026-02-0' + n,
+				value: delta,
+				reference: 0
+			}))
+		};
+	}
+	const other = { ...base, id: 'uneasy', unit: 'pp' };
+	function question(metrics: TrendMetric[]): Comparison {
+		const trend: JournalTrend = {
+			metrics,
+			spontaneous: 0,
+			bored: 0,
+			bored_known: 0,
+			sleepy: 0,
+			sleepy_known: 0,
+			unknown_dose: 0,
+			racing: 0,
+			impulsive: 0
+		};
+		return {
+			...sparse,
+			id: 'yawn_context',
+			title: 'Ziewanie i kofeina',
+			contrast: 'Znudzenie, senność i zapisana dawka kofeiny',
+			outcome: 'trend',
+			readiness: 'ready',
+			trend
+		};
+	}
+	const current = question([available(base, 0), other, { ...base, id: 'yawned', unit: 'pp' }]);
+	const previous = question([
+		available(other, 25),
+		base,
+		available({ ...base, id: 'yawned', unit: 'pp', window: 'next' }, 90)
+	]);
+	fixture((req) => response(req, [current], 0, [previous]));
+	await click('Show summary');
+	await screen.findByText('Yawning and caffeine');
+	await click('Yawning and caffeine');
+	const energy = screen.getByText(/Energy within 4 hours/).parentElement;
+	expect(energy?.textContent).toContain('standard error');
+	expect(energy?.textContent).toContain('Before · Too little data');
+	const uneasy = screen.getByText(/Unease within 4 hours/).parentElement;
+	expect(uneasy?.textContent).toContain('Too little data');
+	expect(uneasy?.textContent).toContain('25 pp');
+	expect(screen.getByText(/Yawning within 4 hours/).parentElement?.textContent).not.toContain(
+		'90 pp'
+	);
+	expect(screen.queryByText(/independent pairs 0/)).toBeNull();
 });

@@ -50,6 +50,7 @@ type ComparisonQuestion struct {
 
 type ComparisonResult struct {
 	ComparisonQuestion
+	Trend            *JournalTrend    `json:"trend,omitempty"`
 	Lag              string           `json:"lag"`
 	Exploratory      bool             `json:"exploratory"`
 	Readiness        string           `json:"readiness"`
@@ -112,6 +113,12 @@ func comparisonCatalog() []ComparisonQuestion {
 		{"weekend", "Typ dnia", "Weekend vs dzień roboczy", "energy", "pkt", "same", false},
 		{"season", "Pory roku", "Czerwiec–sierpień vs grudzień–luty", "energy", "pkt", "same", false},
 		{"spring", "Pory przejściowe", "Marzec–maj vs wrzesień–listopad", "energy", "pkt", "same", false},
+		{"topic_energy", "Jeden temat i energia", "Pochłonięcie jednym tematem a pochłonięcie wieloma tematami", "trend", "pkt", "next", false},
+		{"short_high", "Krótki sen i wysoka energia", "Sen krótszy o co najmniej godzinę od własnej średniej a sen co najmniej tak długi jak średnia", "trend", "pp", "same", false},
+		{"racing_thoughts", "Gonitwa myśli", "Gonitwa myśli a wyraźnie zaznaczony brak sygnałów", "trend", "mixed", "same", false},
+		{"after_start", "Trudność po rozpoczęciu", "Trudność po rozpoczęciu a trudność przed rozpoczęciem tej samej czynności", "trend", "pkt", "same", false},
+		{"yawn_context", "Ziewanie i kofeina", "Znudzenie, senność i zapisana dawka kofeiny", "trend", "mixed", "same", false},
+		{"morning_reluctance", "Poranna niechęć do działania", "Mała chęć rozpoczęcia dnia (1–2) a duża (4–5)", "trend", "pp", "same", false},
 		{"private_sleep", "Prywatna ocena i sen", "Sen <7 h vs 7–9 h", "libido", "pkt", "same", true},
 		{"private_mood", "Prywatna ocena i nastrój", "Nastrój 4–5 vs 1–2", "libido", "pkt", "same", true},
 		{"private_activity", "Prywatna ocena i ruch", "≥5000 vs <5000 kroków", "libido", "pkt", "same", true},

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Trend from '../journal/comparisons/Trend.svelte';
 	import PlaybackSummary from '../journal/comparisons/PlaybackSummary.svelte';
 	import { Button, Disclosure, ErrorState, Link, Section } from '@smykla-skalski/sui';
 	import { lags, outcomes, type Comparison } from '$lib/comparisons';
@@ -101,27 +102,31 @@
 
 {#snippet question(q: Comparison, prior: Comparison | undefined)}
 	<div class="grid gap-2 text-sm">
-		<p>
-			{serverText(q.contrast)} → {outcomes()[q.outcome] ?? q.outcome} · {lags()[q.lag]}
-			{#if q.exploratory}
-				· {tr('dodatkowe spojrzenie, główne okno', 'extra look, main window')}: {lags()[
-					q.primary_lag
-				]}{/if}
-		</p>
-		<p>{evidence(q)}</p>
-		{#if q.source_coverage?.source === 'movies'}<PlaybackSummary days={q.source_coverage} />{/if}
-		{#if prior}
-			<p class="text-secondary">
-				{[
-					tr('Poprzednio', 'Before'),
-					prior.readiness === 'insufficient' ? tr('za mało danych', 'too little data') : '',
-					evidence(prior)
-				]
-					.filter(Boolean)
-					.join(' · ')}
+		{#if q.trend}
+			<Trend trend={q.trend} contrast={q.contrast} prior={prior?.trend} />
+		{:else}
+			<p>
+				{serverText(q.contrast)} → {outcomes()[q.outcome] ?? q.outcome} · {lags()[q.lag]}
+				{#if q.exploratory}
+					· {tr('dodatkowe spojrzenie, główne okno', 'extra look, main window')}: {lags()[
+						q.primary_lag
+					]}{/if}
 			</p>
+			<p>{evidence(q)}</p>
+			{#if q.source_coverage?.source === 'movies'}<PlaybackSummary days={q.source_coverage} />{/if}
+			{#if prior}
+				<p class="text-secondary">
+					{[
+						tr('Poprzednio', 'Before'),
+						prior.readiness === 'insufficient' ? tr('za mało danych', 'too little data') : '',
+						evidence(prior)
+					]
+						.filter(Boolean)
+						.join(' · ')}
+				</p>
+			{/if}
+			{#each new Set([...q.missing, q.next]) as reason (reason)}<p>{serverText(reason)}</p>{/each}
 		{/if}
-		{#each new Set([...q.missing, q.next]) as reason (reason)}<p>{serverText(reason)}</p>{/each}
 		<p>
 			<Link href={'/journal/comparisons?question=' + encodeURIComponent(q.id)}
 				>{tr('Zobacz porównanie', 'Open comparison')} · {serverText(q.title)}</Link

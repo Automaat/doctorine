@@ -283,6 +283,24 @@ const polish: Record<string, string> = {
 
 /** Comparison texts the server writes in Polish, for readers of English. */
 const english: Record<string, string> = {
+	'Jeden temat i energia': 'One topic and energy',
+	'Pochłonięcie jednym tematem a pochłonięcie wieloma tematami':
+		'Absorbed in one topic versus multiple topics',
+	'Krótki sen i wysoka energia': 'Short sleep and high energy',
+	'Sen krótszy o co najmniej godzinę od własnej średniej a sen co najmniej tak długi jak średnia':
+		'Sleep at least an hour below your average versus at or above average',
+	'Gonitwa myśli': 'Racing thoughts',
+	'Gonitwa myśli a wyraźnie zaznaczony brak sygnałów':
+		'Racing thoughts versus explicitly reporting no signals',
+	'Trudność po rozpoczęciu': 'Difficulty after starting',
+	'Trudność po rozpoczęciu a trudność przed rozpoczęciem tej samej czynności':
+		'Difficulty after starting versus before starting the same activity',
+	'Ziewanie i kofeina': 'Yawning and caffeine',
+	'Znudzenie, senność i zapisana dawka kofeiny': 'Boredom, sleepiness and logged caffeine dose',
+	'Poranna niechęć do działania': 'Low drive in the morning',
+	'Mała chęć rozpoczęcia dnia (1–2) a duża (4–5)':
+		'Low drive to start the day (1–2) versus high drive (4–5)',
+	'Sprawdź wymagane wpisy i okna czasowe': 'Check the required entries and time windows',
 	'Sen i energia': 'Sleep and energy',
 	'Sen krótszy o ≥60 min od własnej średniej vs co najmniej średnia':
 		'Sleep ≥60 min below your own average vs at or above it',
