@@ -362,6 +362,7 @@ func (f *fakeTelegram) RoundTrip(req *http.Request) (*http.Response, error) {
 			} `json:"reply_markup"`
 		}
 		if json.Unmarshal(data, &sent) != nil || sent.Chat != 42 || !sent.Protect || (sent.Text != "Połączyć z Doctorine?" && sent.Text != "Energia · 1 (mało) – 5 (dużo)" &&
+			!strings.HasPrefix(sent.Text, "Dzień dobry! Zanim sprawdzisz pomiary, oceń swój poranek.") &&
 			!strings.HasPrefix(sent.Text, "Oceń wybrane pozycje") && !strings.HasPrefix(sent.Text, "Zapisz jedno zdarzenie")) {
 			f.t.Fatal("unsafe prompt")
 		}

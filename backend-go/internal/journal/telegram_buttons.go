@@ -14,7 +14,14 @@ type question struct {
 }
 
 var interviews = map[string][]question{
-	"morning": {{"morning_rest", "Wypoczęcie"}, {"energy", "Energia"}, {"mood", "Nastrój"}},
+	"morning": {
+		{"morning_rest", "Jak bardzo czujesz się wyspany?"},
+		{"energy", "Ile masz teraz energii?"},
+		{"mood", "W jakim nastroju się obudziłeś? (1 zły, 5 dobry)"},
+		{"getting_up", "Jak trudno było Ci wstać?"},
+		{"sleepiness", "Jak bardzo chce Ci się jeszcze spać?"},
+		{"morning_drive", "Jak bardzo chce Ci się zacząć dzień?"},
+	},
 	"daytime": {{"sleepiness", "Senność"}, {"interest", "Zainteresowanie"}, {"focus", "Skupienie"}},
 	"evening": {{"initiation_difficulty", "Trudność z rozpoczęciem działania"}, {"pleasure", "Przyjemność"}, {"overload", "Przeciążenie"}, {"day_rating", "Ocena dnia"}},
 }
@@ -65,12 +72,12 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 	}
 	text := "Oceń wybrane pozycje w ciągu " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania ankiety. 1 – bardzo nisko, 5 – bardzo wysoko."
 	if kind == "morning" {
-		text += " Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
+		text = "Dzień dobry! Zanim sprawdzisz pomiary, oceń swój poranek. 1 – wcale, 5 – bardzo. Wystarczy jedna odpowiedź. Masz " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania."
 	}
 	var legend strings.Builder
 	rows := [][]button{}
 	for i, q := range questions {
-		letter := "ABCD"[i : i+1]
+		letter := string(rune('A' + i))
 		legend.WriteString("\n" + letter + " · " + q.label)
 		if answered&(1<<i) != 0 {
 			legend.WriteString(" ✅")
@@ -86,6 +93,9 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 		controls = append(controls, button{"Za 15 min", prefix + "later"})
 	}
 	rows = append(rows, controls)
+	if kind == "morning" {
+		return text + legend.String() + "\nWięcej w Doctorine → Dziennik → Dodaj wpis → Poranek.", rows
+	}
 	return text + legend.String() + detailsHint, rows
 }
 

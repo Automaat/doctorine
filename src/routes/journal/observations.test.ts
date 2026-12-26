@@ -307,3 +307,27 @@ it.each(['rest', 'absorption'])(
 		});
 	}
 );
+
+it('records a single morning answer even when it is false', async () => {
+	edit({ morning: {} });
+	const fog = select('Brain fog?');
+	expect(fog.selectedIndex).toBe(0);
+	fog.selectedIndex = 2;
+	await fireEvent.change(fog);
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, revision: 1, morning: { fog: false } }
+	});
+});
+
+it('preserves zero snoozes and corrects one rating in a morning entry', async () => {
+	const morning = { wake: 'natural' as const, snoozes: 0, awakenings: false, awake_minutes: 12 };
+	edit({ morning, revision: 1 });
+	await rate('Difficulty getting out of bed', 4);
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, revision: 2, morning, scores: { getting_up: 4 } }
+	});
+});

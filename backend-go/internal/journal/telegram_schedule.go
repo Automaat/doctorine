@@ -50,6 +50,7 @@ func (b *Telegram) view(s telegramState) any {
 }
 
 type schedule struct {
+	AfterWake  bool          `json:"after_wake,omitempty"`
 	Morning    string        `json:"morning"`
 	Daytime    int           `json:"daytime"`
 	Window     daytimeWindow `json:"daytime_window,omitzero"`
@@ -161,6 +162,9 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 				p.Window = daytimeWindow{}
 			} else if p.Window == (daytimeWindow{}) {
 				p.Window = s.schedule.Window
+			}
+			if p.Morning == "" {
+				p.AfterWake = false
 			}
 			s.schedule = p
 			s.progress.ResumeAt = time.Time{}

@@ -120,11 +120,11 @@ Check the displayed bot time zone. Leave unwanted times blank, set the
 daytime count to Off, One or Two and choose **Save schedule**. Only this
 account can change delivery. A silent prompt still appears in Telegram.
 
-| Local time                                                                    | Optional 1–5 ratings                                         |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Morning before 11:00                                                          | Rest, energy, mood                                           |
-| One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                  |
-| Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day |
+| Local time                                                                    | Optional 1–5 ratings                                               |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Morning before 11:00                                                          | Rest, energy, mood, getting up, sleepiness, drive to start the day |
+| One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                        |
+| Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day       |
 
 When the server has a public HTTPS origin, the evening slot sends only
 **Podsumuj dzień**. The button points to `/journal/evening/YYYY-MM-DD`
@@ -188,7 +188,19 @@ replace a snoozed daytime interview.
 Refresh the journal to review or withdraw entries. After recording morning
 rest, **Show device summary** optionally reads the day's available sleep
 duration and score in Doctorine. No device reading is needed for a rating.
-The bot never requests or sends device data.
+The bot never calls Garmin or sends measurements. In Telegram settings,
+**Ask earlier after waking** opts into local timing from the enabled Garmin
+profile with context consent. A single device-timed sleep interval of at
+least three hours must match the local wake day and offset. A poll 10 to
+under 15 minutes after waking can use today's morning slot before its
+scheduled time, respecting quiet hours. Otherwise the normal time applies.
+The delivery time itself can reveal approximate waking time.
+
+**Journal → Add entry → Morning** opens optional details. A check-in from
+Doctorine can include a nonempty `morning` object with `wake` (natural,
+alarm or other), `snoozes` (0–99), `awake_minutes` (0–1439) and boolean
+`awakenings`, `anxiety`, `fog`. False and zero are different from skipping.
+One detail alone is enough. Correct or withdraw it like any check-in.
 
 **Send persistent quick menu** enables a reusable **Otwórz menu** button.
 Keep that original message. Tap one of **Drzemka**, **Posiłek**, **Hobby**
@@ -327,7 +339,7 @@ belong to the same day.
 - `check_in` accepts a nonempty `scores` object of optional integers 1–5
   or an explicit activity attempt answer. See the [observation contract](journal-observations.md)
   for owner-only `provenance`, `activity_attempt`, `desire_to_act` and event kinds.
-  Keys are `morning_rest`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
+  Keys are `morning_rest`, `getting_up`, `morning_drive`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
   `initiation_difficulty`, `pleasure`, `overload`, `day_rating` and `libido`.
 - Quick event kinds are `energy`, `focus`, `nap`, `caffeine`, `meal`, `supplement`, `supplement_missed`,
   `symptom`, `sensory_load` and `hobby`. Optional fields include `ended_at`,

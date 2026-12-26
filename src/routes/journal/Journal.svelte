@@ -165,13 +165,13 @@
 			);
 		}
 	}
-	function startOnSelectedDay(kind = 'check_in') {
+	function startOnSelectedDay(kind = 'check_in', morning = false) {
 		const current = localTime(new Date());
 		const observed_at =
 			day === current.slice(0, 10)
 				? current
 				: localTime(new Date(day + 'T' + current.slice(11, 19)));
-		start({ observed_at, kind });
+		start({ observed_at, kind, ...(morning ? { morning: {} } : {}) });
 	}
 	function start(proposal: Partial<Entry>) {
 		draft = {
@@ -250,6 +250,11 @@
 				label: tr('Podsumuj dzień', 'Review the day'),
 				icon: 'moon',
 				onselect: () => void goto('/journal/evening/' + day)
+			},
+			{
+				label: tr('Poranek', 'Morning'),
+				icon: 'sun',
+				onselect: () => startOnSelectedDay('check_in', true)
 			},
 			{
 				label: kinds().check_in,
