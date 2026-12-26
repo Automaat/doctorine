@@ -28,13 +28,20 @@ Use [Travel and daily context](daily-context.md) for manual schedules, presence,
 confirmed trips and recovery days. These periods share the journal grant and
 revision history.
 
+To record caffeine, choose **Add entry → Caffeine**. Enter the local time
+and check the UTC offset. Add the dose in mg if known. Leave the field blank
+for unknown or enter 0 mg for a known zero dose. Use ml for drink volume only.
+Switching units clears the field. To change the time or dose, choose **Correct**
+on that entry. Record another drink as a separate entry.
+
 For a Polish preview, enter one event like “Drzemka o 14:30 przez 20 minut”,
 “Kawa o 10:00 80 mg” or “Nastrój 4/5 o 08:15”. Supported phrases use one
 exact clock time on the selected day. Ratings support energia, nastrój,
 senność and skupienie. Events support drzemka, hobby, skupienie, kawa and
-posiłek. Enter ambiguous descriptions and repeated local clock times manually,
-with the intended offset. Parsing runs in the browser.
-Inspect and edit the structured preview, then **Confirm entry** or **Discard**.
+posiłek. Caffeine also accepts English, for example “Coffee at 10:00” or
+“Caffeine at 02:30 +01:00 45 mg”. Supply the offset for a repeated local time
+or use the editor. Parsing runs in the browser.
+Inspect and edit the structured preview, then **Save entry** or **Cancel**.
 Only confirmed fields reach the server. Keep private details in Doctorine.
 
 The Telegram grant alone never pairs an account or starts delivery. A separate
@@ -398,7 +405,7 @@ belong to the same day.
   start and within 24 elapsed hours, except for multi-day `context` periods.
   Context uses explicit offsets only.
 - `check_in` accepts a nonempty `scores` object of optional integers 1–5
-  or an explicit activity attempt answer. See the [observation contract](journal-observations.md)
+  or an explicit activity, morning or momentary answer. See the [observation contract](journal-observations.md)
   for owner-only `provenance`, `activity_attempt`, `desire_to_act` and event kinds.
   Keys are `morning_rest`, `getting_up`, `morning_drive`, `energy`, `mood`, `sleepiness`, `interest`, `focus`,
   `initiation_difficulty`, `pleasure`, `overload`, `day_rating` and `libido`.
@@ -406,7 +413,9 @@ belong to the same day.
   `symptom`, `sensory_load` and `hobby`. Optional fields include `ended_at`,
   `activity` (up to 120 characters), `intensity` and `recovery` (integers 1–5).
   Positive `amount` up to 100000 requires a `unit` of mg or ml for caffeine,
-  g or kcal for meals, dose or mg for confirmed supplements. An explicit
+  g or kcal for meals, dose or mg for confirmed supplements. Only owner
+  entries with `source: "doctorine"`, `kind: "caffeine"` and `unit: "mg"` also
+  accept zero. Omit both amount and unit if unknown. An explicit
   `supplement_missed` accepts no amount or unit.
 
 Withdraw with a terminal revision. A new observation needs a new ID.

@@ -12,6 +12,7 @@
 	import { sourceName } from '$lib/metrics';
 	import {
 		morningSummary,
+		observationQuestions,
 		amountText,
 		attempts,
 		entryScores,
@@ -59,9 +60,16 @@
 		if (entry.ended_at.slice(0, 10) === entry.observed_at.slice(0, 10)) return time;
 		return `${formatDate(entry.ended_at, 'day')}, ${time}`;
 	});
+	const questions = $derived(observationQuestions());
+	const answers = $derived(
+		(Object.keys(questions) as (keyof typeof questions)[])
+			.filter((key) => entry[key] !== undefined)
+			.map((key) => questions[key] + ' ' + (entry[key] ? tr('Tak', 'Yes') : tr('Nie', 'No')))
+	);
 	const facts = $derived(
 		[
 			amountText(entry),
+			...answers,
 			lasted === undefined
 				? ''
 				: lasted < 1

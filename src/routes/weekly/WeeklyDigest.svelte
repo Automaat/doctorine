@@ -228,8 +228,12 @@
 								</p>
 							{/if}
 							<p>
-								{tr('Dni z próbą', 'Days with an attempt')}
-								{digest.coverage.attempted ?? 0} · {tr('bez próby', 'without one')}
+								{tr('Dni z rozpoczętą czynnością', 'Days with an activity started')}
+								{digest.coverage.attempted ?? 0} · {tr(
+									'próba bez rozpoczęcia',
+									'tried but did not start'
+								)}
+								{digest.coverage.tried_not_started ?? 0} · {tr('bez próby', 'without one')}
 								{digest.coverage.no_attempt ?? 0} · {tr('bez okazji', 'no opportunity')}
 								{digest.coverage.no_opportunity ?? 0} · {tr('bez odpowiedzi', 'no answer')}
 								{digest.coverage.attempt_missing ?? 0}.

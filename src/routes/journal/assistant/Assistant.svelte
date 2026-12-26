@@ -396,6 +396,10 @@
 									value: String(c.unknown)
 								},
 								{ label: tr('Czynność zaczęta', 'Activity started'), value: String(c.attempted) },
+								{
+									label: tr('Próba bez rozpoczęcia', 'Tried but did not start'),
+									value: String(c.tried_not_started)
+								},
 								{ label: tr('Bez próby', 'Not tried'), value: String(c.no_attempt) },
 								{ label: tr('Bez okazji', 'No chance'), value: String(c.no_opportunity) },
 								{

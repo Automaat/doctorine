@@ -114,6 +114,7 @@ export function evidence(report: ComparisonReport, from: string, to: string) {
 		routine: c.routine ?? 0,
 		spontaneous: c.spontaneous ?? 0,
 		unknown: c.unknown ?? 0,
+		tried_not_started: c.tried_not_started ?? 0,
 		no_attempt: c.no_attempt ?? 0,
 		no_opportunity: c.no_opportunity ?? 0,
 		attempt_missing: c.attempt_missing ?? 0,

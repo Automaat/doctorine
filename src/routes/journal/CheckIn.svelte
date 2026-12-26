@@ -2,7 +2,16 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { Disclosure, Select } from '@smykla-skalski/sui';
 	import { tr } from '$lib/i18n';
-	import { attempts, scales, type Morning, type Attempt, type Entry } from './journal';
+	import ObservationAnswer from './ObservationAnswer.svelte';
+	import {
+		afterStartLabel,
+		attempts,
+		scales,
+		type CheckContext,
+		type Morning,
+		type Attempt,
+		type Entry
+	} from './journal';
 	import MorningFields from './MorningFields.svelte';
 	import Rating from './Rating.svelte';
 
@@ -12,6 +21,7 @@
 		scores = $bindable(),
 		morning = $bindable(),
 		attempt = $bindable(),
+		context = $bindable(),
 		children
 	}: {
 		seed: Entry;
@@ -19,6 +29,7 @@
 		scores: Record<string, number | undefined>;
 		morning: Morning;
 		attempt: Entry['activity_attempt'];
+		context: CheckContext;
 		/** Another disclosure that belongs under the questions. */
 		children?: Snippet;
 	} = $props();
@@ -42,6 +53,7 @@
 		untrack(
 			() =>
 				!!seed.activity_attempt ||
+				Object.values(context).some((value) => value !== undefined) ||
 				Object.keys(seed.scores ?? {}).some((field) => !core.includes(field))
 		)
 	);
@@ -62,6 +74,9 @@
 				<Rating {field} bind:value={scores[field]} />
 			{/each}
 			{#if owner}
+				<ObservationAnswer field="yawned" bind:value={context.yawned} />
+				<ObservationAnswer field="bored" bind:value={context.bored} />
+				<ObservationAnswer field="uneasy" bind:value={context.uneasy} />
 				<label class="field-label"
 					><span
 						>{tr(
@@ -78,11 +93,17 @@
 						onchange={(event) => {
 							attempt = (event.currentTarget.value || undefined) as Attempt | undefined;
 							scores.pleasure = undefined;
+							context.after_start_difficulty = undefined;
 						}}
 					/>
 				</label>
 			{/if}
 			{#if attempt === 'attempted'}
+				<Rating
+					field="initiation_difficulty"
+					label={afterStartLabel()}
+					bind:value={context.after_start_difficulty}
+				/>
 				<Rating
 					field="pleasure"
 					label={tr('Przyjemność po rozpoczęciu', 'Enjoyment after starting')}

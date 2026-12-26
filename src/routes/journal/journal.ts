@@ -57,11 +57,12 @@ export function anchors(): Record<string, [string, string]> {
 	};
 }
 
-export type Attempt = 'attempted' | 'no_attempt' | 'no_opportunity';
+export type Attempt = 'attempted' | 'tried_not_started' | 'no_attempt' | 'no_opportunity';
 
 export function attempts(): Record<Attempt, string> {
 	return {
 		attempted: tr('Czynność zaczęta', 'Activity started'),
+		tried_not_started: tr('Była próba, ale bez rozpoczęcia', 'Tried but did not start'),
 		no_attempt: tr('Była okazja, bez próby', 'Had the chance, did not try'),
 		no_opportunity: tr('Nie było okazji', 'Had no chance')
 	};
@@ -165,7 +166,24 @@ export function morningSummary(m: Morning) {
 	return answers;
 }
 
-export interface Entry {
+export function observationQuestions() {
+	return {
+		yawned: tr('Czy teraz ziewasz?', 'Are you yawning now?'),
+		bored: tr('Czy teraz się nudzisz?', 'Are you bored now?'),
+		uneasy: tr('Czy teraz czujesz niepokój?', 'Do you feel uneasy now?'),
+		single_topic: tr('Czy pochłonął Cię jeden temat?', 'Did a single topic absorb you?')
+	};
+}
+
+export type CheckContext = {
+	yawned?: boolean;
+	bored?: boolean;
+	uneasy?: boolean;
+	after_start_difficulty?: number;
+};
+
+export interface Entry extends CheckContext {
+	single_topic?: boolean;
 	morning?: Morning;
 	evening?: Evening;
 	source: string;
@@ -200,7 +218,14 @@ export function entryTitle(entry: Entry): string {
 }
 
 export function amountText(entry: Entry): string {
-	if (!entry.amount) return '';
+	if (entry.kind === 'caffeine') {
+		const unknown = tr('Dawka kofeiny nieznana', 'Caffeine dose unknown');
+		if (entry.amount === undefined) return unknown;
+		const value = formatNumber(entry.amount, { maximumSignificantDigits: 17 });
+		if (entry.unit === 'mg') return `${value} mg`;
+		return entry.unit === 'ml' ? `${value} ml · ${unknown}` : unknown;
+	}
+	if (entry.amount === undefined) return '';
 	if (entry.unit === 'dose')
 		return count(entry.amount, ['porcja', 'porcje', 'porcji'], ['dose', 'doses']);
 	return `${formatNumber(entry.amount)} ${entry.unit ?? ''}`.trim();
@@ -217,9 +242,18 @@ export function entryScores(entry: Entry): [string, number][] {
 				: names[field],
 			entry.scores?.[field] ?? 0
 		]);
+	if (entry.after_start_difficulty !== undefined)
+		scores.push([afterStartLabel(), entry.after_start_difficulty]);
 	if (entry.intensity) scores.push([intensityName(entry.kind), entry.intensity]);
 	if (entry.recovery) scores.push([tr('Regeneracja', 'Recovery'), entry.recovery]);
 	return scores;
+}
+
+export function afterStartLabel() {
+	return tr(
+		'Trudność z kontynuowaniem tej samej czynności',
+		'Difficulty continuing the same activity'
+	);
 }
 
 function intensityName(kind: string) {
@@ -230,6 +264,10 @@ function intensityName(kind: string) {
 export function localOffset(clock: string): string | undefined {
 	const date = new Date(clock);
 	return Number.isFinite(date.getTime()) ? offsetOf(localTime(date)) : undefined;
+}
+
+export function validOffset(offset: string) {
+	return /^[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)$/.test(offset) && offset !== '-00:00';
 }
 
 /** The offset a timestamp was recorded with, such as "+01:00". */
@@ -247,6 +285,9 @@ export function journalGroups(entries: Entry[]) {
 			entry.provenance !== 'routine' &&
 			!entry.withdrawn &&
 			!entry.activity_attempt &&
+			entry.yawned === undefined &&
+			entry.bored === undefined &&
+			entry.uneasy === undefined &&
 			!entry.ended_at &&
 			stamp &&
 			Object.keys(entry.scores ?? {}).length > 0;
@@ -303,27 +344,35 @@ export function minutes(entry: Entry) {
 }
 
 /**
- * Reads one complete Polish phrase, such as "Kawa o 10:00 80 mg". It never guesses which of several
- * times or events was meant.
+ * Reads one Polish event or a caffeine entry in either language. Reject ambiguous local times.
  */
 export function propose(text: string, day: string): Partial<Entry> | null {
 	const phrase = text.toLocaleLowerCase('pl').trim().replace(/\s+/g, ' ');
 	const rating =
 		/^(energia|nastrój|skupienie|senność) ([1-5])(?:\/5)? (?:o )?(\d{1,2}:\d{2})$/.exec(phrase);
 	const event =
-		/^(drzemka|hobby|skupienie|kawa|posiłek) (?:o )?(\d{1,2}:\d{2})(?: (?:przez )?(\d{1,4}) (min|minut|minuty|mg|ml))?$/.exec(
+		/^(drzemka|hobby|skupienie|kawa|posiłek) (?:o )?(\d{1,2}:\d{2})(?: (?:przez )?(\d{1,4}) (min|minut|minuty))?$/.exec(
 			phrase
 		);
-	const clock = rating?.[3] ?? event?.[2];
-	if (!clock) return null;
+	const caffeine =
+		/^(?:kawa|kofeina|coffee|caffeine) (?:(?:o|at) )?(\d{1,2}:\d{2})(?: ?([+-]\d\d:\d\d))?(?: (\d{1,6}(?:[.,]\d{1,3})?) ?(mg|ml))?$/.exec(
+			phrase
+		);
+	const clock = rating?.[3] ?? event?.[2] ?? caffeine?.[1];
+	if (!clock || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(clock)) return null;
 	const local = day + 'T' + clock.padStart(5, '0');
-	const date = new Date(local);
-	if (!Number.isFinite(date.getTime()) || localTime(date).slice(0, 16) !== local) return null;
-	const tomorrow = new Date(date.getTime() + 86400000);
-	const shift = tomorrow.getTimezoneOffset() - date.getTimezoneOffset();
-	if (shift > 0 && localTime(new Date(date.getTime() + shift * 60000)).slice(0, 16) === local)
-		return null;
-	const observed_at = localTime(date);
+	const offset = caffeine?.[2];
+	if (offset && !validOffset(offset)) return null;
+	const observed_at = offset ? local + ':00' + offset : unambiguousTime(local);
+	if (!observed_at) return null;
+	if (caffeine) {
+		const kind = 'caffeine';
+		if (!caffeine[3]) return { observed_at, kind };
+		const amount = Number(caffeine[3].replace(',', '.'));
+		const unit = caffeine[4];
+		if (amount > 100000 || (amount === 0 && unit !== 'mg')) return null;
+		return { observed_at, kind, amount, unit };
+	}
 	if (rating) {
 		const keys: Record<string, string> = {
 			energia: 'energy',
@@ -344,9 +393,17 @@ export function propose(text: string, day: string): Partial<Entry> | null {
 	const kind = keys[event[1]];
 	const value = Number(event[3]);
 	if (!event[3]) return { observed_at, kind };
-	if (!value) return null;
-	if (event[4] === 'mg' || event[4] === 'ml')
-		return kind === 'caffeine' ? { observed_at, kind, amount: value, unit: event[4] } : null;
-	if (value > 1440) return null;
+	if (!value || value > 1440) return null;
+	const date = new Date(observed_at);
 	return { observed_at, kind, ended_at: localTime(new Date(date.getTime() + value * 60000)) };
+}
+
+function unambiguousTime(local: string) {
+	const date = new Date(local);
+	if (!Number.isFinite(date.getTime()) || localTime(date).slice(0, 16) !== local) return null;
+	const tomorrow = new Date(date.getTime() + 86400000);
+	const shift = tomorrow.getTimezoneOffset() - date.getTimezoneOffset();
+	if (shift > 0 && localTime(new Date(date.getTime() + shift * 60000)).slice(0, 16) === local)
+		return null;
+	return localTime(date);
 }
