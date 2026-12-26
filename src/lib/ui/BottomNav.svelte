@@ -50,6 +50,13 @@ drawer that holds every place.
 		display: none;
 	}
 	@media (max-width: 47.9375rem) {
+		/* Keep keyboard focus and its outline above the fixed bar. */
+		:global(html):has(.bottom) {
+			--bottom-nav-height: 3.5rem;
+			scroll-padding-block-end: calc(
+				var(--bottom-nav-height) + 0.5rem + env(safe-area-inset-bottom)
+			);
+		}
 		.bottom {
 			position: fixed;
 			inset-inline: 0;
@@ -69,7 +76,7 @@ drawer that holds every place.
 		justify-content: center;
 		gap: 0.25rem;
 		min-inline-size: 0;
-		min-block-size: 3.5rem;
+		min-block-size: var(--bottom-nav-height);
 		padding: 0.25rem;
 		border: 0;
 		background: none;

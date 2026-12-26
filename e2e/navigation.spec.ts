@@ -81,7 +81,7 @@ async function checkWords(labels: Locator, width: number) {
 			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 			while (walker.nextNode()) {
 				const node = walker.currentNode;
-				for (const word of (node.textContent ?? '').matchAll(/[a-z]+/gi)) {
+				for (const word of (node.textContent ?? '').matchAll(/\p{L}+/gu)) {
 					range.setStart(node, word.index);
 					range.setEnd(node, word.index + word[0].length);
 					if (range.getClientRects().length > 1) broken.push(word[0]);
@@ -118,6 +118,142 @@ for (const [path, title] of pages) {
 		await checkLayout(page, 768, 'dark');
 		await checkLayout(page, 1024, 'light');
 		await checkLayout(page, 1440, 'light');
+	});
+}
+
+async function tabTo(target: Locator) {
+	const page = target.page();
+	await expect(target).toBeVisible();
+	await expect(async () => {
+		await page.keyboard.press('Tab');
+		expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+	}).toPass({ intervals: [20], timeout: 5000 });
+	await expect(target).toBeFocused();
+	await expect(target).toBeInViewport({ ratio: 1 });
+}
+
+async function checkConsent(control: Locator, width: number) {
+	const row = control.page().getByRole('listitem').filter({ has: control });
+	const copy = row.locator('label[for], p');
+	await expect(copy).toHaveCount(2);
+	await checkWords(copy, width);
+	const switchBox = await control.boundingBox();
+	const rowBox = await row.boundingBox();
+	if (!switchBox || !rowBox) throw new Error(`Missing switch or row at ${width}px`);
+	const fits = await copy.evaluateAll(
+		(elements, { track, bounds }) =>
+			elements.every((el) => {
+				const box = el.getBoundingClientRect();
+				const gap = box.right < track.x || box.bottom < track.y;
+				const contained = box.top >= bounds.y && box.bottom <= bounds.y + bounds.height;
+				const clipped =
+					getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight;
+				return (
+					box.width > 0 &&
+					box.height > 0 &&
+					gap &&
+					contained &&
+					!clipped &&
+					el.scrollWidth <= el.clientWidth
+				);
+			}),
+		{ track: switchBox, bounds: rowBox }
+	);
+	expect(fits, `Text fits inside the row clear of the switch at ${width}px`).toBe(true);
+}
+
+for (const language of ['pl', 'en']) {
+	test(`Garmin consents from Journal (${language})`, async ({ page, baseURL }) => {
+		const pl = language === 'pl';
+		const off = (source: string, purpose: string) => ({
+			source,
+			purpose,
+			granted: false,
+			revision: 0
+		});
+		const saved = [off('garmin-personal', 'context'), off('garmin-personal', 'extended')];
+		await page.context().addCookies([{ name: 'doctorine_lang', value: language, url: baseURL! }]);
+		await page.route('**/api/journal?*', (route) => route.fulfill({ json: [] }));
+		await page.route('**/api/consents', (route) => {
+			if (route.request().method() === 'POST') {
+				const change = route.request().postDataJSON();
+				const row = saved.find((item) => item.purpose === change.purpose);
+				if (!row || row.source !== change.source) return route.fulfill({ status: 400 });
+				row.granted = change.granted;
+				row.revision = change.revision;
+				return route.fulfill({ status: 204 });
+			}
+			return route.fulfill({
+				// Preceding rows put the switches near the fixed bar on short phones.
+				json: [
+					off('doctorine', 'journal'),
+					off('doctorine', 'sensitive'),
+					off('telegram', 'journal'),
+					...saved,
+					off('home-assistant', 'presence'),
+					off('home-assistant', 'light')
+				]
+			});
+		});
+
+		await page.setViewportSize({ width: 375, height: 667 });
+		await page.goto('/journal');
+		const link = page.getByRole('link', {
+			name: pl ? 'Inne źródła i zgody' : 'Other sources and consents'
+		});
+		await tabTo(link);
+		await checkWords(link, 375);
+		expect(await link.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL('/settings/privacy');
+		const clock = page.getByRole('switch', {
+			name: pl ? 'Godziny snu i rodzaj treningu' : 'Sleep times and workout type',
+			exact: true
+		});
+		const extended = page.getByRole('switch', {
+			name: pl ? 'Stres, regeneracja i trening' : 'Stress, recovery and training',
+			exact: true
+		});
+		await expect(clock).toHaveAccessibleDescription(pl ? /czas lokalny/ : /local time/);
+		await expect(extended).toHaveAccessibleDescription(/Body Battery/);
+		const bar = page.getByRole('navigation', { name: pl ? 'Główne miejsca' : 'Main places' });
+		async function toggle(control: Locator, checked: boolean) {
+			await tabTo(control);
+			const box = await control.boundingBox();
+			const nav = await bar.boundingBox();
+			if (!box || !nav) throw new Error('Missing focus target or phone navigation');
+			expect(box.y + box.height).toBeLessThan(nav.y);
+			await page.keyboard.press('Space');
+			await expect(control).not.toHaveAttribute('aria-busy', 'true');
+			await expect(control).toBeChecked({ checked });
+		}
+
+		await toggle(clock, true);
+		await expect(extended).not.toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([true, false]);
+		await toggle(extended, true);
+		await expect(clock).toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([true, true]);
+
+		await page.setViewportSize({ width: 390, height: 740 });
+		await page.reload();
+		await toggle(clock, false);
+		await expect(extended).toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([false, true]);
+		await toggle(extended, false);
+		await expect(clock).not.toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([false, false]);
+
+		async function layout(width: number) {
+			await checkLayout(page, width, 'light');
+			await checkConsent(clock, width);
+			await checkConsent(extended, width);
+		}
+		await layout(2560);
+		await layout(1024);
+		await layout(768);
+		await layout(390);
+		await layout(320);
 	});
 }
 
