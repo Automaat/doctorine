@@ -40,7 +40,16 @@ func TestWakeSlot(t *testing.T) {
 	check(9, "")
 	check(10, "morning")
 	check(15, "")
-	s.claim(check(12, "morning"), now.Add(12*time.Minute))
+	automatic := check(12, "morning")
+	s.schedule.ManualWake = true
+	s.progress.WakeAt = now.Add(12 * time.Minute)
+	if manual := check(12, "morning"); manual != automatic {
+		t.Fatal("manual and automatic paths used different slots")
+	}
+	s.claim(automatic, now.Add(12*time.Minute))
+	if !s.progress.WakeAt.IsZero() || b.wakeView(s, now.Add(13*time.Minute)).Status != "attempted" {
+		t.Fatal("automatic claim left a manual request")
+	}
 	check(13, "")
 	check(90, "")
 }

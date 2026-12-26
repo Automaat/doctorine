@@ -254,3 +254,65 @@ it('opts in to earlier delivery without changing the fallback hour', async () =>
 		schedule: saved
 	});
 });
+
+const awake = 'I’m awake';
+const manual = {
+	...paired,
+	schedule: { ...schedule, manual_wake: true },
+	wake: { status: 'available', day: '2026-01-02' }
+};
+
+it('enables the wake button separately from automatic timing, only after saving', async () => {
+	await edit();
+	await fireEvent.click(pause());
+	const box = screen.getByLabelText<HTMLInputElement>(/Show the “I’m awake” button/);
+	expect(box.checked).toBe(false);
+	await fireEvent.click(box);
+	expect(screen.queryByRole('button', { name: awake })).toBeNull();
+	const saved = { ...manual.schedule, morning: draft.morning };
+	vi.mocked(api.post).mockResolvedValueOnce({ ...manual, revision: 4, schedule: saved });
+	await click('Save schedule');
+	expect(api.post).toHaveBeenLastCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 3,
+		schedule: saved
+	});
+	expect(screen.getByRole<HTMLButtonElement>('button', { name: awake }).disabled).toBe(false);
+});
+
+it('queues the displayed day once, preserves edits and shows the server status', async () => {
+	vi.spyOn(api, 'get').mockResolvedValue(manual);
+	const pending = Promise.withResolvers<unknown>();
+	vi.spyOn(api, 'post').mockReturnValueOnce(pending.promise);
+	render(Telegram, { account: 7, disabled: false, refresh: vi.fn() });
+	await fireEvent.click(await screen.findByText(/^Scheduled questions, /));
+	await fireEvent.input(morning(), { target: { value: draft.morning } });
+	const button = () => screen.getByRole<HTMLButtonElement>('button', { name: awake });
+	await click(awake);
+	expect(button().disabled).toBe(true);
+	expect(api.post).toHaveBeenCalledExactlyOnceWith(path, {
+		account_id: 7,
+		action: 'wake',
+		revision: 3,
+		wake_day: '2026-01-02'
+	});
+	pending.resolve({ ...manual, wake: { status: 'pending' } });
+	await screen.findByText(/Request queued/);
+	expect(button().disabled).toBe(true);
+	expect(morning().value).toBe(draft.morning);
+	vi.mocked(api.get).mockResolvedValueOnce({ ...manual, wake: { status: 'attempted' } });
+	await click(refresh);
+	expect(screen.getByText(/already attempted/)).toBeTruthy();
+	expect(button().disabled).toBe(true);
+});
+
+it('explains a conflicting wake request in Polish without automatic retries', async () => {
+	document.documentElement.lang = 'pl';
+	vi.spyOn(api, 'get').mockResolvedValue(manual);
+	vi.spyOn(api, 'post').mockRejectedValue(new ApiError(409, 'Conflict'));
+	render(Telegram, { account: 7, disabled: false, refresh: vi.fn() });
+	await fireEvent.click(await screen.findByRole('button', { name: 'Już wstałem' }));
+	expect(screen.getByText(/Odśwież połączenie, aby sprawdzić stan ankiety/)).toBeTruthy();
+	expect(api.post).toHaveBeenCalledTimes(1);
+});

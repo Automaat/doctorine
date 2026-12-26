@@ -188,13 +188,29 @@ replace a snoozed daytime interview.
 Refresh the journal to review or withdraw entries. After recording morning
 rest, **Show device summary** optionally reads the day's available sleep
 duration and score in Doctorine. No device reading is needed for a rating.
-The bot never calls Garmin or sends measurements. In Telegram settings,
-**Ask earlier after waking** opts into local timing from the enabled Garmin
-profile with context consent. A single device-timed sleep interval of at
-least three hours must match the local wake day and offset. A poll 10 to
-under 15 minutes after waking can use today's morning slot before its
-scheduled time, respecting quiet hours. Otherwise the normal time applies.
-The delivery time itself can reveal approximate waking time.
+The bot never calls Garmin or sends measurements. Delivery time itself
+can reveal approximate waking time.
+
+There are two independent ways to bring today's morning survey forward.
+Both start off and require a saved morning time in the bot's time zone.
+
+- **Show the “I’m awake” button** adds **I’m awake** (**Już wstałem**)
+  above the Telegram schedule in **Settings → Consents**. Save the schedule,
+  then tap the button before the morning time, outside quiet hours.
+  No Garmin connection or sleep data is needed. The next worker poll can
+  send immediately. The request expires after five minutes or at the normal
+  time, whichever comes first. Refresh the connection to check its status.
+  Saving the schedule cancels the request.
+- **Ask earlier after waking** uses the enabled Garmin profile with context
+  consent. A single device-timed sleep interval of at least three hours must
+  match the local wake day and offset. A poll from 10 to under 15 minutes
+  after waking can start the interview early. Successful Garmin syncs
+  schedule the next import 12 hours later, so the data often arrives too late.
+
+All paths use one morning slot. A pause, quiet hours, another active prompt
+or provider backoff can prevent an early attempt. If neither early path
+claims the slot, the usual morning window still applies. An attempt counts
+even if Telegram never confirms it. Daytime and evening keep their own slots.
 
 **Journal → Add entry → Morning** opens optional details. A check-in from
 Doctorine can include a nonempty `morning` object with `wake` (natural,
@@ -223,7 +239,7 @@ sensitive ratings, symptoms and supplements.
 
 - Quiet hours use the saved start inclusive and end exclusive, including
   across midnight. They suppress scheduled sends and shortcut delivery.
-  Explicit requests in Doctorine remain available. **Pause interviews and
+  The one-off energy menu remains available in Doctorine. **Pause interviews and
   quick shortcut** takes effect on save and disables the shortcut. Resume
   by clearing pause and saving, then request a new shortcut if wanted.
 - The scheduler has five minutes to start each interview. It skips missed
@@ -410,12 +426,21 @@ is forbidden.
 `GET /api/journal/telegram` returns `status`, one of `unavailable`,
 `disconnected`, `pending`, `paired` or `conflict`. POST to the same route
 with the current `account_id` and `action` of `pair`, `menu` (energy),
-`quick` (persistent shortcut), `hide`, `schedule` or `disconnect`.
+`quick` (persistent shortcut), `hide`, `schedule`, `wake` or `disconnect`.
 Paired responses include `timezone`, `schedule`, `shortcut` and `revision`.
-For `hide` and `schedule`, echo that revision unchanged. Refresh on HTTP 409.
+For `hide`, `schedule` and `wake`, echo that revision unchanged. Refresh on HTTP 409.
 Only `schedule` takes a settings object. Times are local HH:MM. Empty
 morning or evening disables that slot. Daytime accepts 0, 1 or 2. Supply
 distinct quiet times even when paused.
+
+Set `schedule.manual_wake` for the button and `schedule.after_wake` for
+automatic Garmin timing. Clearing the morning time disables both.
+With the button enabled, `wake.status` is `available`, `unavailable`, `pending`,
+`expired` or `attempted`. Only `available` includes `wake.day`. Echo this local
+date as `wake_day` with action `wake`. The server records its own request
+time in Telegram progress. Repeated clicks cannot extend the window.
+A successful request queues delivery without changing the schedule revision
+or creating a journal entry.
 
 For `daytime: 1`, set `schedule.daytime_window` to an object containing
 `start` and `end` in HH:MM. Omitting the field preserves an existing

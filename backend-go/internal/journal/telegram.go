@@ -128,6 +128,11 @@ func (h telegramHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid Telegram action")
 		return
 	}
+	if req.Action == "wake" {
+		state, err := h.bot.requestWake(ctx, h.pool, *req.Revision, req.WakeDay)
+		respond(w, h.bot.view(state), err)
+		return
+	}
 	if req.Revision != nil {
 		var settings schedule
 		if req.Schedule != nil {
