@@ -66,6 +66,10 @@ func (data *comparisonData) trendDays() []trendDay {
 }
 
 func (d *trendDay) add(e timedEntry) {
+	if e.Provenance == Routine && (e.Kind == "check_in" || e.Kind == "evening") {
+		d.energy.observe(e.at, e.Scores["energy"])
+		d.entries = append(d.entries, e)
+	}
 	switch e.Kind {
 	case "absorption":
 		end, ok := instant(e.EndedAt, "")
@@ -105,8 +109,6 @@ func (d *trendDay) add(e timedEntry) {
 		if e.Provenance != Routine {
 			return
 		}
-		d.entries = append(d.entries, e)
-		d.energy.observe(e.at, e.Scores["energy"])
 		if e.ActivityAttempt == NoOpportunity {
 			return
 		}
@@ -142,7 +144,10 @@ func (d *trendDay) dose() (float64, time.Time, bool) {
 			return 0, time.Time{}, false
 		}
 		mg += n
-		last = e.at
+		// Zero-only days use the last explicit zero as their reference time.
+		if n > 0 || mg == 0 {
+			last = e.at
+		}
 	}
 	return mg, last, !last.IsZero()
 }

@@ -14,8 +14,8 @@
 				'Change in first energy rating by the next day in the same six-hour band'
 			),
 			high: tr(
-				'Wysoka energia po śnie (co najmniej punkt ponad średnią o tej porze). Średnie z ostatnich 28 dni okresu wymagają 7 nocy i 7 ocen.',
-				'High energy after sleep (at least one point above average for that time). Averages need 7 nights and 7 ratings in the preceding 28 days of the period.'
+				'Wysoka energia po śnie (co najmniej punkt ponad średnią o tej porze). Średnie z ostatnich 28 dni okresu wymagają 7 nocy i 7 ocen. Przy średniej energii powyżej 4 próg przekracza skalę i wynik jest niedostępny.',
+				'High energy after sleep (at least one point above average for that time). Averages need 7 nights and 7 ratings in the preceding 28 days of the period. An energy average above 4 puts the threshold beyond the scale and leaves the outcome unavailable.'
 			),
 			sleep: tr(
 				'Sen zakończony tego dnia przed wieczornym wpisem',
@@ -133,8 +133,8 @@
 	{#if trend.metrics.some((m) => m.id === 'yawned')}
 		<p>
 			{tr(
-				'Kofeina dziennie ≥100 mg a poniżej 100 mg, w tym zapisane 0 mg. Pierwsza odpowiedź tego samego dnia po ostatniej dawce albo kolejny sen. Dni z nieznaną dawką',
-				'Daily caffeine ≥100 mg versus under 100 mg, including logged 0 mg. First same-day answer after the last dose or subsequent sleep. Days with unknown dose'
+				'Kofeina dziennie ≥100 mg a poniżej 100 mg, w tym zapisane 0 mg. Liczy się ostatnia dodatnia dawka lub ostatnie zero w dniu z samymi zerami. Sprawdzamy pierwszą późniejszą odpowiedź tego dnia albo kolejny sen. Dni z nieznaną dawką',
+				'Daily caffeine ≥100 mg versus under 100 mg, including logged 0 mg. Use the last positive dose or the last zero on zero-only days. Check the first later same-day answer or subsequent sleep. Days with unknown dose'
 			)} · {trend.unknown_dose}
 		</p>
 		<p>

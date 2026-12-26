@@ -78,15 +78,17 @@ func highEnergy(history []trendDay, d *trendDay) trendSample {
 		return trendSample{excluded: true}
 	}
 	s := trendSample{arm: new(d.sleep <= mean-60)}
-	if ok && len(energy) >= 7 {
+	if ok && len(energy) >= 7 && average(energy) <= 4 {
 		s.value, s.band = percent(e >= average(energy)+1), band(d.energy.first.at)
 	}
 	return s
 }
 
 func (d *trendDay) yawnSample(id string) trendSample {
-	var s trendSample
-	var at time.Time
+	// Prefer the first linked response. Without one, retain the first
+	// context for coverage without borrowing a yawn from another entry.
+	var complete, partial trendSample
+	var at, fallback time.Time
 	for _, e := range d.entries {
 		if !at.IsZero() && e.at.After(at) {
 			break
@@ -94,22 +96,43 @@ func (d *trendDay) yawnSample(id string) trendSample {
 		arm := e.Bored
 		if id == "sleepy" {
 			n := e.Scores["sleepiness"]
-			if n == 0 || n == 3 {
+			if n == 0 {
+				continue
+			}
+			if n == 3 {
+				if e.Yawned != nil {
+					return trendSample{}
+				}
+				if fallback.IsZero() {
+					fallback = e.at
+				}
 				continue
 			}
 			arm = new(n >= 4)
 		}
-		if arm == nil || e.Yawned == nil {
+		if arm == nil {
+			continue
+		}
+		if e.Yawned == nil {
+			if fallback.IsZero() {
+				fallback = e.at
+				partial.arm = arm
+			} else if fallback.Equal(e.at) && partial.arm != nil && *partial.arm != *arm {
+				partial = trendSample{excluded: true}
+			}
 			continue
 		}
 		value := percent(*e.Yawned)
-		if s.arm != nil && (*s.arm != *arm || s.value == nil || *s.value != *value) {
+		if complete.arm != nil && (*complete.arm != *arm || complete.value == nil || *complete.value != *value) {
 			return trendSample{excluded: true}
 		}
 		at = e.at
-		s = trendSample{arm: arm, value: value, band: band(at)}
+		complete = trendSample{arm: arm, value: value, band: band(at)}
 	}
-	return s
+	if at.IsZero() {
+		return partial
+	}
+	return complete
 }
 
 func (d *trendDay) afterDose(s trendSample, id string, last time.Time) trendSample {

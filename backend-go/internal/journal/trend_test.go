@@ -162,3 +162,87 @@ func TestTrendMatchedZero(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestTrendDoseAnchor(t *testing.T) {
+	data := trendFixture(2)
+	data.logTrend(0, "08:00", Observation{Kind: "caffeine", Amount: new(100.0), Unit: "mg"})
+	data.logTrend(0, "09:00", Observation{Scores: map[string]int{"energy": 4}})
+	data.logTrend(0, "20:00", Observation{Kind: "caffeine", Amount: new(0.0), Unit: "mg"})
+	data.logTrend(1, "08:00", Observation{Kind: "caffeine", Amount: new(0.0), Unit: "mg"})
+	data.logTrend(1, "20:00", Observation{Kind: "caffeine", Amount: new(0.0), Unit: "mg"})
+	data.logTrend(1, "21:00", Observation{Scores: map[string]int{"energy": 3}})
+	m := data.trend("yawn_context").Metrics[3]
+	if m.ExposureObserved != 1 || m.ReferenceObserved != 1 {
+		t.Fatal(m)
+	}
+}
+
+func TestTrendEveningEnergy(t *testing.T) {
+	data := trendFixture(3)
+	data.logTrend(0, "10:00", Observation{Kind: "absorption", SingleTopic: new(true), EndedAt: "2026-01-01T11:00:00Z"})
+	for i, clock := range []string{"19:30", "18:00", "17:00"} {
+		data.logTrend(i, "16:00", Observation{Kind: "caffeine", Amount: new(100.0), Unit: "mg"})
+		data.logTrend(i, clock, Observation{Kind: "evening", Provenance: Routine, Evening: &Evening{}, Scores: map[string]int{"energy": 2 + i}})
+	}
+	if m := data.trend("topic_energy").Metrics[0]; m.ExposureMean == nil || *m.ExposureMean != 1 {
+		t.Fatal(m)
+	}
+	if m := data.trend("yawn_context").Metrics[3]; m.ExposureObserved != 3 {
+		t.Fatal(m)
+	}
+}
+
+func TestTrendNeutralFirst(t *testing.T) {
+	data := trendFixture(1)
+	data.logTrend(0, "08:00", Observation{Yawned: new(false), Scores: map[string]int{"sleepiness": 3}})
+	data.logTrend(0, "20:00", Observation{Yawned: new(true), Scores: map[string]int{"sleepiness": 5}})
+	if m := data.trend("yawn_context").Metrics[1]; m.Exposure+m.Reference != 0 {
+		t.Fatal(m)
+	}
+}
+
+func TestTrendYawnCoverage(t *testing.T) {
+	data := trendFixture(56)
+	for i := range 56 {
+		if i%7 == 0 {
+			n := 1
+			if i%2 == 0 {
+				n = 5
+			}
+			data.logTrend(i, "14:00", Observation{Yawned: new(false), Bored: new(i%2 == 0), Scores: map[string]int{"sleepiness": n}})
+		} else if i < 12 {
+			data.logTrend(i, "08:00", Observation{Bored: new(true), Scores: map[string]int{"sleepiness": 4}})
+			data.logTrend(i, "10:00", Observation{Yawned: new(true)})
+		}
+	}
+	for _, m := range data.trend("yawn_context").Metrics[:2] {
+		if m.Exposure != 14 || m.ExposureObserved != 4 || m.ReferenceObserved != 4 || len(m.Pairs) != 4 || m.Readiness != "insufficient" || m.Difference != nil {
+			t.Fatal(m)
+		}
+	}
+}
+
+func TestTrendEnergyCeiling(t *testing.T) {
+	data := trendFixture(8)
+	for i, d := range data.days {
+		end, _ := time.Parse(time.RFC3339, d.date+"T07:00:00Z")
+		data.nights = append(data.nights, SleepWindow{Day: d.date, Start: end.Add(-8 * time.Hour), End: end})
+		d.values["sleep"] = dayValue{480, "daily"}
+		energy := 4
+		if i == 7 {
+			energy = 5
+		}
+		data.logTrend(i, "08:00", Observation{Scores: map[string]int{"energy": energy}})
+	}
+	if m := data.trend("short_high").Metrics[0]; m.ReferenceMean == nil || *m.ReferenceMean != 100 {
+		t.Fatal(m)
+	}
+	entries, ok := data.entries[data.days[0].date]
+	if !ok || len(entries) != 1 {
+		t.Fatal("expected one baseline rating")
+	}
+	entries[0].Scores = map[string]int{"energy": 5}
+	if m := data.trend("short_high").Metrics[0]; m.ReferenceMean != nil || m.ReferenceObserved != 0 {
+		t.Fatal(m)
+	}
+}
