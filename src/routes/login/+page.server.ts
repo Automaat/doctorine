@@ -1,4 +1,4 @@
-import { takeEvening } from '$lib/server/evening';
+import { takeReminder } from '$lib/server/evening';
 import { fail, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { fetchOIDCEnabled, oidcErrorCode } from '$lib/oidc';
@@ -44,6 +44,6 @@ export const actions: Actions = {
 			secure: cookieSecure,
 			maxAge: rememberMe ? 30 * 24 * 60 * 60 : undefined
 		});
-		redirect(303, takeEvening(cookies) ?? '/');
+		redirect(303, takeReminder(cookies) ?? '/');
 	}
 };

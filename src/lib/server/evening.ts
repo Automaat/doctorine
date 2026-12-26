@@ -8,9 +8,10 @@ export function validDate(day: string) {
 }
 
 const key = 'doctorine_evening';
-export function rememberEvening(cookies: Cookies, path: string) {
-	const day = /^\/journal\/evening\/([\d-]+)$/.exec(path)?.[1];
-	if (day && validDate(day))
+export function rememberReminder(cookies: Cookies, path: string) {
+	const day =
+		path === '/weekly/summary' ? 'weekly' : /^\/journal\/evening\/([\d-]+)$/.exec(path)?.[1];
+	if (day && (day === 'weekly' || validDate(day)))
 		cookies.set(key, day, {
 			path: '/',
 			maxAge: 900,
@@ -20,9 +21,10 @@ export function rememberEvening(cookies: Cookies, path: string) {
 		});
 }
 
-// Only a date can cross the login boundary. Never redirect to a supplied URL.
-export function takeEvening(cookies: Cookies) {
+// Allow only a calendar date or the fixed weekly destination. Never redirect to a supplied URL.
+export function takeReminder(cookies: Cookies) {
 	const day = cookies.get(key);
 	if (day) cookies.delete(key, { path: '/' });
+	if (day === 'weekly') return '/weekly/summary';
 	return day && validDate(day) ? '/journal/evening/' + day : undefined;
 }

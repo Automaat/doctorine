@@ -1,13 +1,8 @@
-<script lang="ts">
-	import { Disclosure } from '@smykla-skalski/sui';
-	import { comparisonUnit, type JournalTrend, type TrendMetric } from '$lib/comparisons';
-	import { formatDate, formatDelta, formatNumber } from '$lib/format';
+<script module lang="ts">
+	import { comparisonUnit, type TrendMetric } from '$lib/comparisons';
+	import { formatDelta, formatNumber } from '$lib/format';
 	import { tr } from '$lib/i18n';
-	import { serverText } from '$lib/serverText';
-	let { trend, contrast, prior }: { trend: JournalTrend; contrast: string; prior?: JournalTrend } =
-		$props();
-
-	function labels(): Record<string, string> {
+	export function trendLabels(): Record<string, string> {
 		return {
 			change: tr(
 				'Zmiana pierwszej oceny energii do następnego dnia w tym samym sześciogodzinnym przedziale',
@@ -59,12 +54,7 @@
 			)
 		};
 	}
-	function mean(n: number | undefined, m: TrendMetric) {
-		return n == null
-			? '—'
-			: formatNumber(n) + ' ' + (m.unit === 'pp' ? '%' : comparisonUnit(m.unit));
-	}
-	function result(m: TrendMetric) {
+	export function trendResult(m: TrendMetric) {
 		if (m.readiness !== 'ready' || m.difference == null || m.uncertainty == null)
 			return tr('Za mało danych', 'Too little data');
 		const unit = m.unit === 'pp' ? tr('p.p.', 'pp') : comparisonUnit(m.unit);
@@ -79,6 +69,22 @@
 			' ' +
 			unit
 		);
+	}
+</script>
+
+<script lang="ts">
+	import { Disclosure } from '@smykla-skalski/sui';
+	import { type JournalTrend } from '$lib/comparisons';
+	import { formatDate } from '$lib/format';
+
+	import { serverText } from '$lib/serverText';
+	let { trend, contrast, prior }: { trend: JournalTrend; contrast: string; prior?: JournalTrend } =
+		$props();
+
+	function mean(n: number | undefined, m: TrendMetric) {
+		return n == null
+			? '—'
+			: formatNumber(n) + ' ' + (m.unit === 'pp' ? '%' : comparisonUnit(m.unit));
 	}
 	function previous(m: TrendMetric) {
 		return prior?.metrics.find((p) => p.id === m.id && p.unit === m.unit && p.window === m.window);
@@ -156,10 +162,10 @@
 	{/if}
 	{#each trend.metrics.map((m) => ({ m, before: previous(m) })) as { m, before } (m.id)}
 		<div class="grid gap-1">
-			<h4 class="font-semibold">{labels()[m.id]}</h4>
-			<p>{result(m)} · {tr('pary', 'pairs')} {m.pairs.length}</p>
+			<h4 class="font-semibold">{trendLabels()[m.id]}</h4>
+			<p>{trendResult(m)} · {tr('pary', 'pairs')} {m.pairs.length}</p>
 			{#if before}<p class="text-secondary">
-					{tr('Poprzednio', 'Before')} · {result(before)} · {tr('pary', 'pairs')}
+					{tr('Poprzednio', 'Before')} · {trendResult(before)} · {tr('pary', 'pairs')}
 					{before.pairs.length}
 				</p>{/if}
 			<Disclosure summary={tr('Grupy i daty', 'Groups and dates')}>

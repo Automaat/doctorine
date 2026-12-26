@@ -141,20 +141,30 @@ func (r ComparisonRequest) bounds(owner int) (time.Time, time.Time, error) {
 	return from, to, nil
 }
 
-// RegisterComparisons exposes read-only analysis only to browser sessions.
-func RegisterComparisons(r chi.Router, pool *pgxpool.Pool, adapters ...ComparisonAdapter) {
-	r.Method(http.MethodPost, "/api/journal/comparisons", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func registerComparisons(r chi.Router, pool *pgxpool.Pool, bot *Telegram, adapters ...ComparisonAdapter) {
+	r.Method(http.MethodPost, "/api/journal/comparisons", auth.RequireSession(comparisonHandler(pool, bot, false, adapters)))
+	r.Method(http.MethodPost, "/api/journal/telegram/weekly", auth.RequireSession(comparisonHandler(pool, bot, true, adapters)))
+}
+
+func comparisonHandler(pool *pgxpool.Pool, bot *Telegram, weekly bool, adapters []ComparisonAdapter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		var request ComparisonRequest
-		if !decode(w, r, &request) {
+		if !decode(w, r, &request) || (weekly && !request.IncludePrevious) {
 			httputil.WriteDetailError(w, 400, "Invalid comparison")
 			return
 		}
 		ctx := r.Context()
 		var report ComparisonReport
 		err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			owner := auth.OwnerID(ctx)
+			if weekly {
+				if err := bot.weeklyAccess(ctx, tx, owner); err != nil {
+					return err
+				}
+			}
 			var err error
-			report, err = ReadComparisons(ctx, tx, auth.OwnerID(ctx), request, adapters...)
+			report, err = ReadComparisons(ctx, tx, owner, request, adapters...)
 			return err
 		})
 		if errors.Is(err, errComparison) {
@@ -162,5 +172,27 @@ func RegisterComparisons(r chi.Router, pool *pgxpool.Pool, adapters ...Compariso
 			return
 		}
 		respond(w, report, err)
-	})))
+	}
+}
+
+// The shared URL grants nothing. Recheck the binding and grants in the report snapshot.
+func (b *Telegram) weeklyAccess(ctx context.Context, tx pgx.Tx, owner int) error {
+	if b == nil || b.owner != owner || b.summaryOrigin == "" {
+		return ErrDenied
+	}
+	s, err := b.state(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !s.bound || s.Status != "paired" || !s.schedule.WeeklyLink || s.schedule.Evening == "" || s.schedule.Paused || !s.schedule.valid() {
+		return ErrDenied
+	}
+	grants, err := comparisonGrants(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	if !grants[Scope{"telegram", "journal"}] || !grants[Scope{"doctorine", "journal"}] {
+		return ErrDenied
+	}
+	return nil
 }
