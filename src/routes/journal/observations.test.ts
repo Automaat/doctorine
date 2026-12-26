@@ -257,6 +257,47 @@ it.each([true, false])(
 	}
 );
 
+it.each([
+	['01', '+01:00', '07', '+02:00', undefined],
+	['07', '+02:00', '01', '+01:00', undefined],
+	['01', '+01:00', '07', '+02:00', '+02:00'],
+	['01', '+01:00', '07', '+02:00', '+05:45']
+] as const)(
+	'undoes a caffeine date change from month %s (%s) to %s (%s), manual offset %s',
+	async (month, saved, otherMonth, suggested, manual) => {
+		const clock = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (
+			this: Date
+		) {
+			return this.getMonth() === 6 ? -120 : -60;
+		});
+		try {
+			const original = `2025-${month}-19T10:00`;
+			const stamp = original + ':23.123456';
+			edit({ kind: 'caffeine', revision: 1, observed_at: stamp + saved });
+			const date = screen.getByLabelText('Date and time');
+			const zone = screen.getByLabelText('UTC offset') as HTMLInputElement;
+			await fireEvent.input(date, { target: { value: `2025-${otherMonth}-19T10:00` } });
+			await fireEvent.change(date);
+			await click('Use UTC' + suggested);
+			expect(zone.value).toBe(suggested);
+			if (manual) {
+				await fireEvent.input(zone, { target: { value: '' } });
+				await fireEvent.input(zone, { target: { value: manual } });
+			}
+			await fireEvent.input(date, { target: { value: original } });
+			await fireEvent.change(date);
+			expect(zone.value).toBe(manual ?? saved);
+			await click('Save entry');
+			expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+				account_id: 7,
+				entry: { ...seed, kind: 'caffeine', revision: 2, observed_at: stamp + (manual ?? saved) }
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	}
+);
+
 it('removes the unit with a cleared dose and keeps seconds on an offset correction', async () => {
 	document.documentElement.lang = 'pl';
 	edit({ kind: 'caffeine', revision: 1, amount: 80, unit: 'mg' });

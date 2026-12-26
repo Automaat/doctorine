@@ -102,10 +102,21 @@
 		!(seed.revision && seed.kind === 'caffeine') && localOffset(seedClock) === seedOffset
 			? seedOffset
 			: undefined;
+	let usedLocalOffset = false;
 	const correctionOffset = $derived(
 		seed.revision && kind === 'caffeine' && local !== seedClock ? localOffset(local) : undefined
 	);
+	function useLocalOffset() {
+		if (!correctionOffset) return;
+		offset = correctionOffset;
+		usedLocalOffset = true;
+	}
+
 	function followClock() {
+		if (usedLocalOffset && local === seedClock) {
+			offset = seedOffset;
+			usedLocalOffset = false;
+		}
 		if (correctionOffset && correctionOffset !== offset) zoneOpen = true;
 		if (offset === own) offset = own = localOffset(local) ?? offset;
 	}
@@ -250,6 +261,7 @@
 			'Check the offset for the date and place of the event'
 		)}
 		bind:value={offset}
+		oninput={() => (usedLocalOffset = false)}
 		placeholder="+01:00"
 		autocomplete="off"
 	/>
@@ -398,7 +410,7 @@
 						`UTC${offset} is selected. Use the local offset for this time?`
 					)}
 				</p>
-				<Button type="button" onclick={() => (offset = correctionOffset ?? offset)}>
+				<Button type="button" onclick={useLocalOffset}>
 					{tr(`Użyj UTC${correctionOffset}`, `Use UTC${correctionOffset}`)}
 				</Button>
 			</div>
