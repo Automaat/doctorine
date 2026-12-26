@@ -246,3 +246,32 @@ func TestTrendEnergyCeiling(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestTrendSplitDose(t *testing.T) {
+	for _, tc := range []struct {
+		doses    [3]float64
+		exposure int
+	}{
+		{[3]float64{33.4, 33.3, 33.3}, 1},
+		{[3]float64{33.3, 33.4, 33.3}, 1},
+		{[3]float64{33.3, 33.3, 33.4}, 1},
+		{[3]float64{30.9, 33.8, 35.3}, 1},
+		{[3]float64{30.9, 35.3, 33.8}, 1},
+		{[3]float64{33.8, 30.9, 35.3}, 1},
+		{[3]float64{33.8, 35.3, 30.9}, 1},
+		{[3]float64{35.3, 30.9, 33.8}, 1},
+		{[3]float64{35.3, 33.8, 30.9}, 1},
+		{[3]float64{33.3, 33.3, 33.39999999999999}, 0},
+		{[3]float64{33.3, 33.3, 33.40000000000001}, 1},
+	} {
+		data := trendFixture(2)
+		for i, clock := range []string{"08:00", "09:00", "10:00"} {
+			data.logTrend(0, clock, Observation{Kind: "caffeine", Amount: &tc.doses[i], Unit: "mg"})
+		}
+		for _, m := range data.trend("yawn_context").Metrics[2:] {
+			if m.Exposure != tc.exposure || m.Reference != 1-tc.exposure {
+				t.Errorf("%s doses %v: got exposure=%d reference=%d, want exposure=%d", m.ID, tc.doses, m.Exposure, m.Reference, tc.exposure)
+			}
+		}
+	}
+}

@@ -38,11 +38,11 @@ func sample(rows []trendDay, i int, id string) trendSample {
 	case "bored", "sleepy":
 		return d.yawnSample(id)
 	default:
-		mg, last, known := d.dose()
-		if !known {
+		arm, last := d.doseGroup()
+		if arm == nil {
 			return trendSample{excluded: len(d.caffeine) > 0}
 		}
-		s := trendSample{arm: new(mg >= 100), band: band(last)}
+		s := trendSample{arm: arm, band: band(last)}
 		if id == "next_sleep" {
 			next := &rows[i+1]
 			if next.night.Start.After(last) && next.night.Start.Sub(last) <= 24*time.Hour {

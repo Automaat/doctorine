@@ -3,6 +3,8 @@ package journal
 import (
 	"slices"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 type trendDay struct {
@@ -134,22 +136,26 @@ func (d *trendDay) racing() *bool {
 }
 
 // An unknown dose makes a daily total indeterminate, even alongside a measured dose.
-func (d *trendDay) dose() (float64, time.Time, bool) {
-	var mg float64
+func (d *trendDay) doseGroup() (*bool, time.Time) {
+	var mg decimal.Decimal
 	var last time.Time
 	for i := range d.caffeine {
 		e := &d.caffeine[i]
 		n, known := e.CaffeineDoseMG()
 		if !known {
-			return 0, time.Time{}, false
+			return nil, time.Time{}
 		}
-		mg += n
+		// Decimal sums keep split doses on the same side of 100 mg in any order.
+		mg = mg.Add(decimal.NewFromFloat(n))
 		// Zero-only days use the last explicit zero as their reference time.
-		if n > 0 || mg == 0 {
+		if n > 0 || mg.IsZero() {
 			last = e.at
 		}
 	}
-	return mg, last, !last.IsZero()
+	if last.IsZero() {
+		return nil, time.Time{}
+	}
+	return new(mg.GreaterThanOrEqual(decimal.NewFromInt(100))), last
 }
 
 func (d *trendDay) wakingEnergy() (float64, bool) {

@@ -125,7 +125,7 @@ func (q *ComparisonResult) describeTrend(days []comparisonDay, rows []trendDay, 
 			t.BoredKnown += d.boredKnown
 			t.Sleepy += d.sleepy
 			t.SleepyKnown += d.sleepyKnown
-			if _, _, known := d.dose(); !known && len(d.caffeine) > 0 {
+			if arm, _ := d.doseGroup(); arm == nil && len(d.caffeine) > 0 {
 				t.UnknownDose++
 			}
 		}
