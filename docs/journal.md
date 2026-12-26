@@ -303,7 +303,9 @@ stamp, even after re-enabling. The current choice is returned in `history`.
 - Migration 032 records the bot's context and receipt time independently
   of the journal timestamp. An evening reply after midnight can refer to
   the previous day. The receipt is when the server processed the callback,
-  never a claim about the exact tap time. Historical receipt times stay absent.
+  never a claim about the exact tap time. The timeline shows the receipt
+  with its recorded UTC offset and includes the date if it differs from
+  the journal day. Older replies without a receipt show an unknown time.
   These fields and grant choices follow the existing owner export and cascade
   deletion paths. No prompt or client ID is returned in report JSON.
 - Upgrade from 031 before running the new code. No backfill or activation is

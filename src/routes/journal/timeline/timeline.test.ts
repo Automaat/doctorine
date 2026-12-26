@@ -317,11 +317,38 @@ it('keeps individual and uncertain Telegram scores distinct at the same time', (
 	expect(facts).toEqual([
 		{
 			label: 'Energy',
-			value: '3/5 · Telegram · individual rating, 4/5 · Telegram · morning interview'
+			value:
+				'3/5 · Telegram · individual rating · reply time unknown, 4/5 · Telegram · morning interview · reply time unknown'
 		},
-		{ label: 'Sleepiness', value: '1/5 · Telegram · unknown context' }
+		{ label: 'Sleepiness', value: '1/5 · Telegram · unknown context · reply time unknown' }
 	]);
 });
+it.each([
+	['en', 'received 2 Feb 2026, 00:04 UTC+01:00', 'reply time unknown', 'received 23:50 UTC'],
+	['pl', 'odebrano 2 lut 2026, 00:04 UTC+01:00', 'czas odpowiedzi nieznany', 'odebrano 23:50 UTC']
+])(
+	'shows server receipt independently of the evening prompt in %s',
+	(lang, next, unknown, same) => {
+		document.documentElement.lang = lang;
+		const receipt = (received_at?: string) =>
+			dayFacts({
+				day: '2026-02-01',
+				ratings: [
+					{
+						source: 'telegram',
+						telegram_context: 'evening',
+						observed_at: '2026-02-01T23:41:00+01:00',
+						energy: 3,
+						received_at
+					}
+				]
+			} as Day)[0].value;
+		expect(receipt('2026-02-02T00:04:00.000000+01:00')).toContain(next);
+		expect(receipt('2026-02-01T23:50:00.000000Z')).toContain(same);
+		expect(receipt()).toContain(unknown);
+		expect(receipt()).not.toContain('23:41');
+	}
+);
 it('discards the previous snapshot when the page is restored', async () => {
 	setup();
 	await waitFor(() => expect(fact('HRV')).toBe('0/2'));

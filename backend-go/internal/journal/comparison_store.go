@@ -108,8 +108,8 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 	nights := sleepIntervals(samples)
 	for i := range data.days {
 		d := &data.days[i]
-		d.addEntries(grouped[d.date], data.report.Coverage)
 		sleep := d.applyTimeline(&timeline.Days[i])
+		d.addEntries(grouped[d.date], data.report.Coverage)
 		if night, ok := nights.selected(&timeline.Days[i], sleep); ok {
 			data.nights = append(data.nights, night)
 		}

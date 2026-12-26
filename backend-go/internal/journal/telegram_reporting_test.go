@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
 func TestTelegramHistoricalProof(t *testing.T) {
@@ -124,7 +126,62 @@ func TestInterviewComparisonOrder(t *testing.T) {
 	d := newComparisonDay(time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC))
 	coverage := map[string]int{}
 	d.addEntries(entries[day], coverage)
-	if d.values["energy"].value != 2 || coverage["routine"] != 1 || coverage["telegram_interview"] != 1 || !d.arms["clock"] {
+	if d.values["energy"].value != 2 || coverage["routine"] != 1 || coverage["telegram_interview"] != 1 || d.arms["clock"] {
 		t.Fatal(d, coverage)
+	}
+}
+
+func TestInterviewObservationBand(t *testing.T) {
+	const day = "2026-01-05"
+	tokyo, paris := 540, 60
+	device := measurements.GarminContext{StartProvenance: "device", StartOffset: &tokyo}
+	profile := measurements.GarminContext{StartProvenance: "profile", StartOffset: &paris}
+	for _, tc := range []struct {
+		name, journal string
+		clocks        []measurements.GarminContext
+		band          string
+		change        bool
+	}{
+		{"later journal clock", "12:00:00+09:00", nil, "06–12", false},
+		{"earlier journal clock", "07:00:00+09:00", nil, "06–12", false},
+		{"device only", "", []measurements.GarminContext{device}, "06–12", false},
+		{"same offset twice", "09:00:00+09:00", []measurements.GarminContext{device}, "06–12", false},
+		{"profile ignored", "", []measurements.GarminContext{profile}, "", false},
+		{"bot only", "", nil, "", false},
+		{"observed change", "09:00:00+01:00", []measurements.GarminContext{device}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			days := comparisonFixture(1)
+			d := &days[0]
+			grouped := map[string][]Entry{}
+			if tc.journal != "" {
+				grouped[day] = []Entry{{Source: "doctorine", Observation: Observation{ObservedAt: day + "T" + tc.journal}}}
+			}
+			addInterviews(grouped, []TelegramRating{{Day: day, ObservedAt: day + "T00:00:00+01:00", Key: "energy", Value: 3}})
+			d.applyTimeline(&TimelineDay{Clocks: tc.clocks})
+			d.addEntries(grouped[day], map[string]int{})
+			if d.values["energy"] != (dayValue{3, tc.band}) || d.arms["clock"] != tc.change {
+				t.Fatal(d.values, d.arms)
+			}
+			if tc.journal == "" && tc.band == "" && d.offset != nil {
+				t.Fatal("configured clock counted as observed")
+			}
+			q := ComparisonResult{ComparisonQuestion: ComparisonQuestion{Outcome: "energy"}, Lag: "same"}
+			if _, ok := followUp(days, 0, q); ok != (tc.band != "") {
+				t.Fatal("only a known band can be matched")
+			}
+		})
+	}
+}
+
+func TestInterviewMissingOffsetsDoNotMatch(t *testing.T) {
+	days := comparisonFixture(9)
+	for i := range days {
+		days[i].values["energy"] = dayValue{3, ""}
+	}
+	var q ComparisonResult
+	q.beforeAfter(days, days[7].date)
+	if q.EligibleDays == 0 || q.ObservedDays != 0 {
+		t.Fatal(q)
 	}
 }

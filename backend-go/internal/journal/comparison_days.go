@@ -54,14 +54,33 @@ func (d *comparisonDay) addOffset(at time.Time, minutes int) {
 	}
 }
 
+func (d *comparisonDay) observationBand(at time.Time, source string) string {
+	if source == "telegram" {
+		if d.offset == nil || d.arms["clock"] {
+			return ""
+		}
+		at = at.UTC().Add(time.Duration(*d.offset) * time.Minute)
+	}
+	return []string{"00–06", "06–12", "12–18", "18–24"}[at.Hour()/6]
+}
+
 func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
+	// Resolve the day's clocks before banding even the earliest interview.
+	// Telegram timestamps carry the bot's configured zone.
+	for _, e := range entries {
+		if e.Source == "telegram" {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, e.ObservedAt); err == nil {
+			_, seconds := at.Zone()
+			d.addOffset(at, seconds/60)
+		}
+	}
 	var meal time.Time
 	seen := map[string]bool{}
 	for _, e := range entries {
 		at, _ := time.Parse(time.RFC3339, e.ObservedAt)
-		_, seconds := at.Zone()
-		d.addOffset(at, seconds/60)
-		period := []string{"00–06", "06–12", "12–18", "18–24"}[at.Hour()/6]
+		period := d.observationBand(at, e.Source)
 		if e.Provenance == "" {
 			seen["unknown"] = true
 			continue

@@ -25,7 +25,13 @@ schedules, reminders, delivery or the other clients.
   each day once across sources. `telegram_interview` counts the subset with
   verified Telegram interviews. Menu actions, quick events and uncertain
   interviews contribute no scores, coverage or clocks. An interview alone
-  never establishes an activity attempt. Each period uses the same fresh
+  never establishes an activity attempt. The bot's configured zone does
+  not count as an observed clock. Interview scores count toward coverage
+  even when the day has no observed offset or several different offsets.
+  Only a single unambiguous journal or device offset allows matching by
+  six-hour band. It applies to the observation instant on the recorded
+  journal day, independently of when the server received the reply.
+  Each period uses the same fresh
   snapshot and current history permission, including the previous period.
   Consumers call `journal.ReadTelegramRatings` with `TelegramComparisons`
   for each inclusive local date range and discard results after that read.

@@ -93,7 +93,10 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 			const context = telegramContext(rating.telegram_context);
 			const key = rating.score ?? (rating.energy !== undefined ? 'energy' : 'mood');
 			const value = rating.value ?? rating.energy ?? rating.mood;
-			if (value !== undefined) add(scales()[key] ?? key, `${value}/5 · Telegram · ${context}`);
+			if (value !== undefined) {
+				const receipt = telegramReceipt(day.day, rating.received_at);
+				add(scales()[key] ?? key, `${value}/5 · Telegram · ${context} · ${receipt}`);
+			}
 			continue;
 		}
 		if (rating.energy) add(tr('Energia', 'Energy'), `${rating.energy}/5`);
@@ -105,6 +108,13 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 	for (const reading of (day.readings ?? []).toSorted((a, b) => rank(a.metric) - rank(b.metric)))
 		add(readingName(reading), measureText(reading.value, reading.unit));
 	return [...facts].map(([label, values]) => ({ label, value: values.join(', ') }));
+}
+
+function telegramReceipt(day: string, received?: string) {
+	if (!received) return tr('czas odpowiedzi nieznany', 'reply time unknown');
+	const date = received.slice(0, 10) === day ? '' : `${formatDate(received)}, `;
+	const offset = received.endsWith('Z') ? '' : received.slice(-6);
+	return `${tr('odebrano', 'received')} ${date}${received.slice(11, 16)} UTC${offset}`;
 }
 
 function telegramContext(kind?: string) {
