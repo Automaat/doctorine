@@ -121,35 +121,57 @@ for (const [path, title] of pages) {
 	});
 }
 
+async function tabTo(target: Locator) {
+	const page = target.page();
+	await expect(target).toBeVisible();
+	await expect(async () => {
+		await page.keyboard.press('Tab');
+		expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+	}).toPass({ intervals: [20], timeout: 5000 });
+	await expect(target).toBeFocused();
+	await expect(target).toBeInViewport({ ratio: 1 });
+}
+
 async function checkConsent(control: Locator, width: number) {
 	const row = control.page().getByRole('listitem').filter({ has: control });
 	const copy = row.locator('label[for], p');
 	await expect(copy).toHaveCount(2);
 	await checkWords(copy, width);
-	const track = await control.boundingBox();
-	if (!track) throw new Error(`Missing switch at ${width}px`);
-	for (const text of await copy.all()) {
-		await expect(text).toBeVisible();
-		const fits = await text.evaluate((el, target) => {
-			const box = el.getBoundingClientRect();
-			const gap = box.right < target.x || box.bottom < target.y;
-			const clipped =
-				getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight;
-			return gap && !clipped && el.scrollWidth <= el.clientWidth;
-		}, track);
-		expect(fits, `Text fits beside or above the switch at ${width}px`).toBe(true);
-	}
+	const switchBox = await control.boundingBox();
+	const rowBox = await row.boundingBox();
+	if (!switchBox || !rowBox) throw new Error(`Missing switch or row at ${width}px`);
+	const fits = await copy.evaluateAll(
+		(elements, { track, bounds }) =>
+			elements.every((el) => {
+				const box = el.getBoundingClientRect();
+				const gap = box.right < track.x || box.bottom < track.y;
+				const contained = box.top >= bounds.y && box.bottom <= bounds.y + bounds.height;
+				const clipped =
+					getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight;
+				return (
+					box.width > 0 &&
+					box.height > 0 &&
+					gap &&
+					contained &&
+					!clipped &&
+					el.scrollWidth <= el.clientWidth
+				);
+			}),
+		{ track: switchBox, bounds: rowBox }
+	);
+	expect(fits, `Text fits inside the row clear of the switch at ${width}px`).toBe(true);
 }
 
 for (const language of ['pl', 'en']) {
 	test(`Garmin consents from Journal (${language})`, async ({ page, baseURL }) => {
 		const pl = language === 'pl';
-		const saved = ['context', 'extended'].map((purpose) => ({
-			source: 'garmin-personal',
+		const off = (source: string, purpose: string) => ({
+			source,
 			purpose,
 			granted: false,
 			revision: 0
-		}));
+		});
+		const saved = [off('garmin-personal', 'context'), off('garmin-personal', 'extended')];
 		await page.context().addCookies([{ name: 'doctorine_lang', value: language, url: baseURL! }]);
 		await page.route('**/api/journal?*', (route) => route.fulfill({ json: [] }));
 		await page.route('**/api/consents', (route) => {
@@ -162,13 +184,27 @@ for (const language of ['pl', 'en']) {
 				return route.fulfill({ status: 204 });
 			}
 			return route.fulfill({
-				json: [{ source: 'doctorine', purpose: 'journal', granted: false, revision: 0 }, ...saved]
+				// Preceding rows put the switches near the fixed bar on short phones.
+				json: [
+					off('doctorine', 'journal'),
+					off('doctorine', 'sensitive'),
+					off('telegram', 'journal'),
+					...saved,
+					off('home-assistant', 'presence'),
+					off('home-assistant', 'light')
+				]
 			});
 		});
 
+		await page.setViewportSize({ width: 375, height: 667 });
 		await page.goto('/journal');
-		const link = pl ? 'Inne źródła i zgody' : 'Other sources and consents';
-		await page.getByRole('link', { name: link }).press('Enter');
+		const link = page.getByRole('link', {
+			name: pl ? 'Inne źródła i zgody' : 'Other sources and consents'
+		});
+		await tabTo(link);
+		await checkWords(link, 375);
+		expect(await link.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL('/settings/privacy');
 		const clock = page.getByRole('switch', {
 			name: pl ? 'Godziny snu i rodzaj treningu' : 'Sleep times and workout type',
@@ -180,26 +216,44 @@ for (const language of ['pl', 'en']) {
 		});
 		await expect(clock).toHaveAccessibleDescription(pl ? /czas lokalny/ : /local time/);
 		await expect(extended).toHaveAccessibleDescription(/Body Battery/);
+		const bar = page.getByRole('navigation', { name: pl ? 'Główne miejsca' : 'Main places' });
+		async function toggle(control: Locator, checked: boolean) {
+			await tabTo(control);
+			const box = await control.boundingBox();
+			const nav = await bar.boundingBox();
+			if (!box || !nav) throw new Error('Missing focus target or phone navigation');
+			expect(box.y + box.height).toBeLessThan(nav.y);
+			await page.keyboard.press('Space');
+			await expect(control).not.toHaveAttribute('aria-busy', 'true');
+			await expect(control).toBeChecked({ checked });
+		}
 
-		for (const width of [2560, 1024, 768, 390, 320]) {
+		await toggle(clock, true);
+		await expect(extended).not.toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([true, false]);
+		await toggle(extended, true);
+		await expect(clock).toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([true, true]);
+
+		await page.setViewportSize({ width: 390, height: 740 });
+		await page.reload();
+		await toggle(clock, false);
+		await expect(extended).toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([false, true]);
+		await toggle(extended, false);
+		await expect(clock).not.toBeChecked();
+		expect(saved.map((row) => row.granted)).toEqual([false, false]);
+
+		async function layout(width: number) {
 			await checkLayout(page, width, 'light');
 			await checkConsent(clock, width);
 			await checkConsent(extended, width);
 		}
-
-		for (const checked of [true, false]) {
-			await clock.press('Space');
-			await expect(clock).not.toHaveAttribute('aria-busy', 'true');
-			await expect(clock).toBeChecked({ checked });
-			await expect(extended).toBeChecked({ checked: !checked });
-			expect(saved.map((row) => row.granted)).toEqual([checked, !checked]);
-
-			await extended.press('Space');
-			await expect(extended).not.toHaveAttribute('aria-busy', 'true');
-			await expect(extended).toBeChecked({ checked });
-			await expect(clock).toBeChecked({ checked });
-			expect(saved.map((row) => row.granted)).toEqual([checked, checked]);
-		}
+		await layout(2560);
+		await layout(1024);
+		await layout(768);
+		await layout(390);
+		await layout(320);
 	});
 }
 
