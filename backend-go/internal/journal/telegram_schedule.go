@@ -19,11 +19,18 @@ var errDaytimeWindow = errors.New("daytime window conflicts with interview count
 type telegramRequest struct {
 	AccountID int       `json:"account_id"`
 	Action    string    `json:"action"`
+	WakeDay   string    `json:"wake_day,omitempty"`
 	Revision  *int64    `json:"revision"`
 	Schedule  *schedule `json:"schedule"`
 }
 
 func (r telegramRequest) valid() bool {
+	if r.Action == "wake" {
+		return r.Revision != nil && r.Schedule == nil && validDay(r.WakeDay)
+	}
+	if r.WakeDay != "" {
+		return false
+	}
 	switch r.Action {
 	case "schedule":
 		return r.Revision != nil && r.Schedule != nil && r.Schedule.validFields()
@@ -46,10 +53,12 @@ func (b *Telegram) view(s telegramState) any {
 		Timezone    string   `json:"timezone"`
 		Shortcut    bool     `json:"shortcut"`
 		EveningLink bool     `json:"evening_link,omitempty"`
-	}{s.Status, s.revision, s.schedule, b.zone.String(), s.progress.Shortcut.Nonce != "", b.summaryOrigin != ""}
+		Wake        wakeView `json:"wake,omitzero"`
+	}{s.Status, s.revision, s.schedule, b.zone.String(), s.progress.Shortcut.Nonce != "", b.summaryOrigin != "", b.wakeView(s, b.now())}
 }
 
 type schedule struct {
+	ManualWake bool          `json:"manual_wake,omitempty"`
 	AfterWake  bool          `json:"after_wake,omitempty"`
 	Morning    string        `json:"morning"`
 	Daytime    int           `json:"daytime"`
@@ -134,6 +143,7 @@ type progress struct {
 	Kind      string            `json:"kind,omitempty"`
 	Answered  int               `json:"answered,omitempty"`
 	Snoozed   bool              `json:"snoozed,omitempty"`
+	WakeAt    time.Time         `json:"wake_at,omitzero"`
 	ResumeAt  time.Time         `json:"resume_at,omitzero"`
 	EveningAt time.Time         `json:"evening_at,omitzero"`
 	Shortcut  shortcut          `json:"shortcut,omitzero"`
@@ -165,8 +175,10 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 			}
 			if p.Morning == "" {
 				p.AfterWake = false
+				p.ManualWake = false
 			}
 			s.schedule = p
+			s.progress.WakeAt = time.Time{}
 			s.progress.ResumeAt = time.Time{}
 		}
 		s.revision++
@@ -290,6 +302,9 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 			s.progress.Sent = make(map[string]string)
 		}
 		s.progress.Sent[plan.slot] = plan.day
+		if plan.slot == "morning" {
+			s.progress.WakeAt = time.Time{}
+		}
 		if plan.kind == "daytime" && s.schedule.Window.Start != "" {
 			s.progress.SingleDay = plan.day
 		}

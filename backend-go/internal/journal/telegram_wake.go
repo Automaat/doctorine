@@ -3,21 +3,84 @@ package journal
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type wakeView struct {
+	Status string `json:"status"`
+	Day    string `json:"day,omitempty"`
+}
+
+func (b *Telegram) wakeView(s telegramState, now time.Time) wakeView {
+	if !s.schedule.ManualWake || s.schedule.Morning == "" {
+		return wakeView{}
+	}
+	day := now.In(b.zone).Format(time.DateOnly)
+	if s.progress.Sent["morning"] >= day {
+		return wakeView{Status: "attempted"}
+	}
+	if at := s.progress.WakeAt; !at.IsZero() && at.In(b.zone).Format(time.DateOnly) == day {
+		if now.Before(at.Add(promptLifetime)) && b.beforeMorning(s, now) {
+			return wakeView{Status: "pending"}
+		}
+		return wakeView{Status: "expired"}
+	}
+	if b.earlyMorning(s, now).slot == "morning" {
+		return wakeView{Status: "available", Day: day}
+	}
+	return wakeView{Status: "unavailable"}
+}
+
+// Queue under the owner lock. Only the scheduler can claim and send the slot.
+func (b *Telegram) requestWake(ctx context.Context, pool *pgxpool.Pool, revision int64, day string) (telegramState, error) {
+	var result telegramState
+	err := b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
+		now := b.now()
+		if s.Status != "paired" || s.revision != revision || day == "" || b.wakeView(s, now).Day != day {
+			return ErrConflict
+		}
+		s.progress.WakeAt = now
+		result = s
+		return b.persist(ctx, tx, s)
+	})
+	return result, err
+}
+
+func (b *Telegram) beforeMorning(s telegramState, now time.Time) bool {
+	local := now.In(b.zone)
+	return local.Hour()*60+local.Minute() < clockMinute(s.schedule.Morning)
+}
+
+func (b *Telegram) earlyMorning(s telegramState, now time.Time) deliveryPlan {
+	if !b.beforeMorning(s, now) || !s.schedule.valid() {
+		return deliveryPlan{}
+	}
+	s.schedule.Morning = now.In(b.zone).Format("15:04")
+	return b.due(s, now)
+}
 
 // Recheck the local signal at claim time. The normal morning slot also
 // covers early delivery, so a late sync or restart cannot add a second one.
 func (b *Telegram) scheduledDue(ctx context.Context, q querier, s telegramState, now time.Time) deliveryPlan {
 	plan := b.due(s, now)
-	local := now.In(b.zone)
-	if plan.kind != "" || !s.schedule.AfterWake || clockMinute(s.schedule.Morning) <= local.Hour()*60+local.Minute() || !s.schedule.valid() {
+	at := s.progress.WakeAt
+	manual := s.schedule.ManualWake && !at.IsZero() && !now.Before(at) && now.Sub(at) < promptLifetime
+	if plan.kind != "" || (!s.schedule.AfterWake && !manual) {
 		return plan
 	}
-	s.schedule.Morning = local.Format("15:04")
-	candidate := b.due(s, now)
+	candidate := b.earlyMorning(s, now)
 	if candidate.slot != "morning" {
 		return plan
 	}
+	if manual && at.In(b.zone).Format(time.DateOnly) == candidate.day {
+		return candidate
+	}
+	if !s.schedule.AfterWake {
+		return plan
+	}
+	local := now.In(b.zone)
 	_, offset := local.Zone()
 	var eligible bool
 	err := q.QueryRow(ctx, `SELECT count(*)=1 AND coalesce(bool_and(

@@ -41,9 +41,10 @@
 			'Another program uses the same bot. Disconnect Telegram, stop that program and connect again.'
 		)
 	});
-	type Action = 'pair' | 'menu' | 'quick' | 'schedule' | 'hide' | 'disconnect';
+	type Action = 'wake' | 'pair' | 'menu' | 'quick' | 'schedule' | 'hide' | 'disconnect';
 	const defaults = {
 		morning: '',
+		manual_wake: undefined as boolean | undefined,
 		after_wake: undefined as boolean | undefined,
 		daytime: 0,
 		evening: '',
@@ -52,7 +53,31 @@
 		paused: false
 	};
 	type DaytimeWindow = { start: string; end: string };
+	type WakeStatus = 'available' | 'pending' | 'expired' | 'attempted' | 'unavailable';
+	const wakeDescriptions = (): Record<WakeStatus, string> => ({
+		available: tr(
+			'Naciśnij przycisk, a bot przy najbliższym sprawdzeniu spróbuje wysłać dzisiejszą ankietę bez czekania na Garmina.',
+			'Tap to request today’s survey on the next check, without waiting for Garmin.'
+		),
+		pending: tr(
+			'Prośba przyjęta. Bot ma do 5 minut na wcześniejszą wysyłkę. Odśwież połączenie, aby sprawdzić stan.',
+			'Request queued. The bot has up to 5 minutes to send early. Refresh the connection to check the status.'
+		),
+		expired: tr(
+			'Minął czas na wcześniejszą wysyłkę. Nadal obowiązuje zwykła pora.',
+			'The early request expired. The usual schedule still applies.'
+		),
+		attempted: tr(
+			'Bot podjął już próbę wysłania dzisiejszej ankiety. Sprawdź Telegram.',
+			'The bot already attempted today’s morning survey. Check Telegram.'
+		),
+		unavailable: tr(
+			'Dostępne przed poranną ankietą, poza ciszą i przerwami w wysyłce. Odśwież połączenie, aby sprawdzić dostępność.',
+			'Available before the morning survey, outside quiet hours and delivery pauses. Refresh the connection to check availability.'
+		)
+	});
 	type Connection = {
+		wake?: { status: WakeStatus; day?: string };
 		status: Status;
 		revision?: number;
 		timezone?: string;
@@ -114,7 +139,7 @@
 		)
 			return false;
 		const shortcutChange = action === 'quick' || action === 'hide';
-		if (action && action !== 'menu' && !shortcutChange) return false;
+		if (action && action !== 'menu' && action !== 'wake' && !shortcutChange) return false;
 		const expectedRevision = current.revision + (shortcutChange ? 1 : 0);
 		if (result.revision !== current.revision && result.revision !== expectedRevision) return false;
 		const fields = Object.keys(defaults) as (keyof typeof defaults)[];
@@ -168,7 +193,10 @@
 				? await api.post<Connection>(path, {
 						account_id,
 						action,
-						...(action === 'schedule' || action === 'hide' ? { revision: current?.revision } : {}),
+						...(action === 'schedule' || action === 'hide' || action === 'wake'
+							? { revision: current?.revision }
+							: {}),
+						...(action === 'wake' ? { wake_day: current?.wake?.day } : {}),
 						...(action === 'schedule' ? { schedule: scheduleToSave() } : {})
 					})
 				: await api.get<Connection>(path);
@@ -180,6 +208,13 @@
 			if (action && action in done) toast(done[action]!());
 		} catch (e) {
 			if (request !== generation) return;
+			if (action === 'wake' && e instanceof ApiError && e.status === 409) {
+				error = tr(
+					'Ta prośba nie jest już dostępna. Odśwież połączenie, aby sprawdzić stan ankiety.',
+					'This request is no longer available. Refresh the connection to check the survey status.'
+				);
+				return;
+			}
 			error =
 				e instanceof ApiError && e.status === 429
 					? tr('Odczekaj chwilę przed kolejną próbą.', 'Please wait before retrying.')
@@ -205,6 +240,21 @@
 
 	{#if status === 'paired'}
 		<SettingList class="mt-2">
+			{#if current?.revision !== undefined && current.wake}
+				<SettingRow
+					unsavedLabel=""
+					name={tr('Dzisiejsza poranna ankieta', 'Today’s morning survey')}
+					why={wakeDescriptions()[current.wake.status]}
+				>
+					{#snippet control({ describedby })}
+						<Button
+							aria-describedby={describedby}
+							disabled={disabled || !!pending || !current?.wake?.day}
+							onclick={() => update('wake')}>{tr('Już wstałem', 'I’m awake')}</Button
+						>
+					{/snippet}
+				</SettingRow>
+			{/if}
 			<SettingRow
 				unsavedLabel=""
 				name={tr('Pytanie o energię', 'Energy question')}
@@ -387,12 +437,22 @@
 					{#if settings.morning}
 						<Checkbox
 							class="-ms-2"
+							checked={settings.manual_wake ?? false}
+							onchange={(event) => (settings.manual_wake = event.currentTarget.checked)}
+							label={tr('Pokaż przycisk „Już wstałem”', 'Show the “I’m awake” button')}
+							description={tr(
+								'Po zapisie przycisk pojawi się nad godzinami pytań. Użyj go przed poranną ankietą, poza ciszą. Bot ma do 5 minut na wcześniejszą próbę. Jeśli jej nie podejmie, obowiązuje zwykła pora. Garmin nie jest potrzebny.',
+								'Save to show the button above the schedule. Tap before the morning survey, outside quiet hours. The bot has up to 5 minutes to try early. If it makes no attempt, the usual time applies. No Garmin connection needed.'
+							)}
+						/>
+						<Checkbox
+							class="-ms-2"
 							checked={settings.after_wake ?? false}
 							onchange={(event) => (settings.after_wake = event.currentTarget.checked)}
 							label={tr('Zapytaj wcześniej po przebudzeniu', 'Ask earlier after waking')}
 							description={tr(
-								'Jeśli Garmin zdąży przesłać koniec snu, ankieta przyjdzie 10–15 minut po pobudce, poza godzinami ciszy. Wymaga zgody na kontekst z Garmina. W pozostałych przypadkach obowiązuje ustawiona godzina.',
-								'If Garmin reports the end of sleep in time, the survey arrives 10–15 minutes after waking, outside quiet hours. Requires Garmin context consent. Otherwise the scheduled time applies.'
+								'Doctorine pobiera dane z Garmina co 12 godzin, więc koniec snu może dotrzeć za późno. Za zgodą na kontekst z Garmina bot może zapytać 10–15 minut po pobudce, poza ciszą. W innym przypadku obowiązuje zwykła pora.',
+								'Doctorine imports Garmin data every 12 hours, so sleep data can arrive too late. With Garmin context consent, the bot can ask 10–15 minutes after waking, outside quiet hours. Otherwise the usual time applies.'
 							)}
 						/>
 					{/if}
@@ -424,8 +484,8 @@
 					<Disclosure inline summary={tr('Co się dzieje po zapisie', 'What saving changes')}>
 						<p class="text-sm text-secondary">
 							{tr(
-								'Zapis anuluje pytania, które właśnie czekają na odpowiedź. Dzisiejsza pora w ciągu dnia losuje się od nowa tylko wtedy, gdy pytanie jeszcze nie wyszło. Pominięte pytania nie wracają. W czasie ciszy bot milczy, ale możesz wysłać menu stąd.',
-								'Saving cancels questions that are waiting for an answer. Today’s daytime minute is drawn again only if no question went out yet. Missed questions do not come back. The bot stays silent in quiet hours, but you can still send a menu from here.'
+								'Zapis anuluje prośbę o wcześniejszą ankietę i pytania czekające na odpowiedź. Dzisiejsza pora w ciągu dnia losuje się od nowa tylko wtedy, gdy pytanie jeszcze nie wyszło. Pominięte pytania nie wracają. W czasie ciszy bot milczy, ale możesz wysłać menu stąd.',
+								'Saving cancels a pending early request and questions waiting for an answer. Today’s daytime minute is drawn again only if no question went out yet. Missed questions do not come back. The bot stays silent in quiet hours, but you can still send a menu from here.'
 							)}
 						</p>
 					</Disclosure>
