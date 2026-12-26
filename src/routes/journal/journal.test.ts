@@ -344,6 +344,24 @@ it('reads caffeine times and units without assuming a dose', () => {
 	}
 });
 
+it('rejects ambiguous time ranges and thousands separators in a caffeine preview', () => {
+	const day = '2026-07-14';
+	for (const phrase of [
+		'Kawa 10:00-11:00',
+		'Coffee at 10:00 1,000 ml',
+		'Coffee at 10:00 1,000 mg',
+		'Kawa o 10:00 1.000 mg'
+	]) {
+		expect(propose(phrase, day)).toBeNull();
+	}
+	expect(propose('Coffee at 10:00 -04:00 1000 ml', day)).toEqual({
+		kind: 'caffeine',
+		observed_at: day + 'T10:00:00-04:00',
+		amount: 1000,
+		unit: 'ml'
+	});
+});
+
 it('labels caffeine dose separately from volume and unknown dose', () => {
 	const entry: Entry = {
 		source: 'doctorine',

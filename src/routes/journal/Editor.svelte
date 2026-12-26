@@ -102,7 +102,11 @@
 		!(seed.revision && seed.kind === 'caffeine') && localOffset(seedClock) === seedOffset
 			? seedOffset
 			: undefined;
+	const correctionOffset = $derived(
+		seed.revision && kind === 'caffeine' && local !== seedClock ? localOffset(local) : undefined
+	);
 	function followClock() {
+		if (correctionOffset && correctionOffset !== offset) zoneOpen = true;
 		if (offset === own) offset = own = localOffset(local) ?? offset;
 	}
 
@@ -242,8 +246,8 @@
 	<Field
 		label={tr('Przesunięcie względem UTC', 'UTC offset')}
 		hint={tr(
-			'Zmień tylko wtedy, gdy wpis dotyczy innej strefy czasowej',
-			'Change it only for an entry from another time zone'
+			'Sprawdź przesunięcie dla daty i miejsca zdarzenia',
+			'Check the offset for the date and place of the event'
 		)}
 		bind:value={offset}
 		placeholder="+01:00"
@@ -386,6 +390,19 @@
 			</label>
 		{/if}
 		{@render clock()}
+		{#if correctionOffset && correctionOffset !== offset}
+			<div class="grid justify-items-start gap-2">
+				<p role="status">
+					{tr(
+						`Wybrano UTC${offset}. Czy użyć lokalnego przesunięcia dla tej godziny?`,
+						`UTC${offset} is selected. Use the local offset for this time?`
+					)}
+				</p>
+				<Button type="button" onclick={() => (offset = correctionOffset ?? offset)}>
+					{tr(`Użyj UTC${correctionOffset}`, `Use UTC${correctionOffset}`)}
+				</Button>
+			</div>
+		{/if}
 		<div>
 			{#if kind !== 'check_in' && !instant}
 				<Disclosure

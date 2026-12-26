@@ -124,7 +124,7 @@ func (o *Observation) hasCheckInAnswer() bool {
 }
 
 // CaffeineDoseMG distinguishes a reported dose (including zero) from drink volume.
-func (o Observation) CaffeineDoseMG() (float64, bool) {
+func (o *Observation) CaffeineDoseMG() (float64, bool) {
 	if o.Kind != "caffeine" || o.Unit != "mg" || o.Amount == nil {
 		return 0, false
 	}

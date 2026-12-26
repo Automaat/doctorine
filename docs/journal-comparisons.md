@@ -85,8 +85,8 @@ is 1–366 days. A synthetic first request follows.
   Never send the report to an outbound channel.
 - `plan` names the suggested scores. `coverage` counts distinct local days
   by observation, including `routine`, `spontaneous`, `unknown`,
-  `spontaneous_sleepiness`, `attempted`, `no_attempt`, `no_opportunity`
-  and `attempt_missing`. Absent count keys mean zero observed days.
+  `spontaneous_sleepiness`, `attempted`, `tried_not_started`, `no_attempt`,
+  `no_opportunity` and `attempt_missing`. Absent count keys mean zero observed days.
   A day can contain several observation types. `offset_days` marks UTC
   offset changes. `context_days` marks leave, travel, the week after a
   return, conflicting evidence and confounded or non-adherent experiment

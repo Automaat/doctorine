@@ -354,14 +354,15 @@ export function propose(text: string, day: string): Partial<Entry> | null {
 		/^(drzemka|hobby|skupienie|kawa|posiłek) (?:o )?(\d{1,2}:\d{2})(?: (?:przez )?(\d{1,4}) (min|minut|minuty))?$/.exec(
 			phrase
 		);
+	// A minus attached to the time can start a range. Three decimal places can indicate grouping.
 	const caffeine =
-		/^(?:kawa|kofeina|coffee|caffeine) (?:(?:o|at) )?(\d{1,2}:\d{2})(?: ?([+-]\d\d:\d\d))?(?: (\d{1,6}(?:[.,]\d{1,3})?) ?(mg|ml))?$/.exec(
+		/^(?:kawa|kofeina|coffee|caffeine) (?:(?:o|at) )?(\d{1,2}:\d{2})((?: ?\+| -)\d\d:\d\d)?(?: (\d{1,6}(?:[.,]\d{1,2})?) ?(mg|ml))?$/.exec(
 			phrase
 		);
 	const clock = rating?.[3] ?? event?.[2] ?? caffeine?.[1];
 	if (!clock || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(clock)) return null;
 	const local = day + 'T' + clock.padStart(5, '0');
-	const offset = caffeine?.[2];
+	const offset = caffeine?.[2]?.trim();
 	if (offset && !validOffset(offset)) return null;
 	const observed_at = offset ? local + ':00' + offset : unambiguousTime(local);
 	if (!observed_at) return null;

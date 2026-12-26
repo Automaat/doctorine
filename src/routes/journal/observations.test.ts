@@ -223,6 +223,40 @@ it('keeps drink volume separate from an explicit zero dose on correction', async
 	});
 });
 
+it.each([true, false])(
+	'offers the local offset on a saved caffeine date change, use local %s',
+	async (useLocal) => {
+		const clock = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (
+			this: Date
+		) {
+			return this.getDate() === 24 ? -120 : -60;
+		});
+		try {
+			edit({ kind: 'caffeine', revision: 1, observed_at: '2026-10-24T10:00:00+02:00' });
+			const date = screen.getByLabelText('Date and time');
+			await fireEvent.input(date, { target: { value: '2026-10-26T10:00' } });
+			await fireEvent.change(date);
+			const zone = screen.getByLabelText('UTC offset') as HTMLInputElement;
+			expect(zone.closest('details')?.open).toBe(true);
+			expect(zone.value).toBe('+02:00');
+			expect(screen.getByText(/UTC\+02:00 is selected/)).toBeTruthy();
+			if (useLocal) await click('Use UTC+01:00');
+			await click('Save entry');
+			expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+				account_id: 7,
+				entry: {
+					...seed,
+					kind: 'caffeine',
+					revision: 2,
+					observed_at: '2026-10-26T10:00:00' + (useLocal ? '+01:00' : '+02:00')
+				}
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	}
+);
+
 it('removes the unit with a cleared dose and keeps seconds on an offset correction', async () => {
 	document.documentElement.lang = 'pl';
 	edit({ kind: 'caffeine', revision: 1, amount: 80, unit: 'mg' });

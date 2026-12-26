@@ -32,7 +32,9 @@ To record caffeine, choose **Add entry → Caffeine**. Enter the local time
 and check the UTC offset. Add the dose in mg if known. Leave the field blank
 for unknown or enter 0 mg for a known zero dose. Use ml for drink volume only.
 Switching units clears the field. To change the time or dose, choose **Correct**
-on that entry. Record another drink as a separate entry.
+on that entry. If the corrected date has a different local offset, check
+the stored offset and choose the local one if appropriate. Record another
+drink as a separate entry.
 
 For a Polish preview, enter one event like “Drzemka o 14:30 przez 20 minut”,
 “Kawa o 10:00 80 mg” or “Nastrój 4/5 o 08:15”. Supported phrases use one
@@ -40,7 +42,9 @@ exact clock time on the selected day. Ratings support energia, nastrój,
 senność and skupienie. Events support drzemka, hobby, skupienie, kawa and
 posiłek. Caffeine also accepts English, for example “Coffee at 10:00” or
 “Caffeine at 02:30 +01:00 45 mg”. Supply the offset for a repeated local time
-or use the editor. Parsing runs in the browser.
+or use the editor. Separate a negative offset from the time with a space.
+Enter quantities without thousands separators and with up to two decimal
+places in a sentence. Use the editor for more precision. Parsing runs in the browser.
 Inspect and edit the structured preview, then **Save entry** or **Cancel**.
 Only confirmed fields reach the server. Keep private details in Doctorine.
 
