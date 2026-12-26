@@ -237,6 +237,7 @@ func checkInterviewMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) 
 		t.Fatal("upgrade changed existing menu or opted owner in", err)
 	}
 	checkPressureMigration(t, conn, m, version)
+	checkTelegramReportingMigration(t, conn, m)
 	if err := m.MigrateTo(ctx, version-1); err != nil {
 		t.Fatal(err)
 	}
@@ -284,4 +285,40 @@ func checkPressureMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator, i
  DELETE FROM source_consents WHERE owner_id=10 AND source='device' AND purpose='calendar'`); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func checkTelegramReportingMigration(t *testing.T, conn *pgx.Conn, m *migrate.Migrator) {
+	t.Helper()
+	ctx := t.Context()
+	move := func(version int32) {
+		t.Helper()
+		if err := m.MigrateTo(ctx, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move(31)
+	exec(`INSERT INTO source_consents(owner_id,source,purpose,granted,revision) VALUES(10,'telegram','journal',true,1);
+ INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
+ VALUES(10,'telegram','legacy',1,now(),current_date,false,'{"scores":{"energy":1}}')`)
+	for range 2 {
+		move(32)
+		var ok bool
+		if err := conn.QueryRow(ctx, `SELECT
+  (SELECT count(*)=1 FROM source_consents WHERE source='telegram' AND purpose='journal' AND granted)
+  AND NOT EXISTS(SELECT FROM source_consents WHERE purpose='reporting')
+  AND (SELECT telegram_context IS NULL AND telegram_received_at IS NULL AND report_revision IS NULL
+  AND payload->'scores'->>'energy'='1' FROM journal_entries WHERE client_id='legacy')`).Scan(&ok); err != nil || !ok {
+			t.Fatal("upgrade changed history or enabled reporting", err)
+		}
+		exec(`INSERT INTO source_consents(owner_id,source,purpose,granted,revision,report_history)
+  VALUES(10,'telegram','reporting',true,1,'all')`)
+		move(31)
+	}
+	exec(`DELETE FROM source_consents WHERE source='telegram'; DELETE FROM journal_entries WHERE client_id='legacy'`)
 }

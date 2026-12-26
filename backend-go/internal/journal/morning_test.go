@@ -28,7 +28,7 @@ func TestWakeSlot(t *testing.T) {
 	}
 	check(12, "")
 	check(90, "morning")
-	if err := change(ctx, pool, 1, Consent{Scope{"garmin-personal", "context"}, true, 1}); err != nil {
+	if err := change(ctx, pool, 1, Consent{Scope: Scope{"garmin-personal", "context"}, Granted: true, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	s.schedule.AfterWake = false

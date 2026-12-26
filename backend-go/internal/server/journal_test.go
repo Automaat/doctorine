@@ -166,6 +166,11 @@ func TestJournalBoundaries(t *testing.T) {
  VALUES(1,'binding','paired','private-prompt',42,now(),false,9,now(),now(),'{"morning":"08:15"}','{"shortcut":{"nonce":"private-nonce"}}')`); err != nil {
 		t.Fatal(err)
 	}
+	call("alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":1,"granted":true,"history":"new"}`, 200)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload,telegram_context,telegram_received_at,report_revision)
+ VALUES(1,'telegram','export.energy',1,now(),current_date,false,'{"scores":{"energy":4}}','morning','2026-02-01T10:00:00Z',1)`); err != nil {
+		t.Fatal(err)
+	}
 	data := call("alice", "GET", "account/export", "", 200)
 	checkArchive(t, data, "alice", "bravo")
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -179,6 +184,10 @@ func TestJournalBoundaries(t *testing.T) {
 		}
 		b, err := io.ReadAll(file)
 		file.Close()
+		if name == "source_consents.jsonl" && (!strings.Contains(string(b), "reporting") || !strings.Contains(string(b), "new")) ||
+			name == "journal_entries.jsonl" && (!strings.Contains(string(b), "morning") || !strings.Contains(string(b), "2026-02-01T10:00:00Z")) {
+			t.Fatal("missing reporting fields", name)
+		}
 		if err != nil || !strings.Contains(string(b), want) || bytes.Contains(b, []byte("private-")) {
 			t.Fatal("missing", name)
 		}

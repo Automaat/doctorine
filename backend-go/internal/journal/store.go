@@ -21,7 +21,7 @@ func save(ctx context.Context, pool *pgxpool.Pool, owner int, e Entry) error {
 		if err := lockOwner(ctx, tx, owner); err != nil {
 			return err
 		}
-		if err := saveLocked(ctx, tx, owner, e); err != nil {
+		if err := saveLocked(ctx, tx, owner, e, telegramOrigin{}); err != nil {
 			return err
 		}
 		if e.Source == "telegram" && e.Withdrawn {
@@ -31,7 +31,7 @@ func save(ctx context.Context, pool *pgxpool.Pool, owner int, e Entry) error {
 	})
 }
 
-func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry) error {
+func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry, origin telegramOrigin) error {
 	if !e.Withdrawn {
 		source := e.Source
 		if source == "device" {
@@ -46,7 +46,7 @@ func saveLocked(ctx context.Context, tx pgx.Tx, owner int, e Entry) error {
 			}
 		}
 	}
-	return appendEntry(ctx, tx, owner, 0, e)
+	return appendEntry(ctx, tx, owner, 0, e, origin)
 }
 
 // A session edit (device zero) takes priority permanently. Only the actor
@@ -58,7 +58,7 @@ func canRevise(device, writer int, ownerEdit bool, revision, latest int32) bool 
 	return !ownerEdit && device == writer
 }
 
-func appendEntry(ctx context.Context, tx pgx.Tx, owner, device int, e Entry) error {
+func appendEntry(ctx context.Context, tx pgx.Tx, owner, device int, e Entry, origin telegramOrigin) error {
 	var latest Entry
 	var writer int
 	var ownerEdit bool
@@ -100,9 +100,12 @@ func appendEntry(ctx context.Context, tx pgx.Tx, owner, device int, e Entry) err
 	if e.Withdrawn {
 		when = latest.Observation
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload,sync_client_id,owner_edit)
- VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8,nullif($9::integer,0),$10)`,
-		owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e, device, byOwner)
+	_, err = tx.Exec(ctx, `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload,sync_client_id,owner_edit,
+ telegram_context,telegram_received_at,report_revision)
+ VALUES($1,$2,$3,$4,$5::text::timestamptz,$6::text::date,$7,$8,nullif($9::integer,0),$10,
+ nullif($11,''),nullif($12,''),CASE WHEN $11 <> '' THEN
+ (SELECT revision FROM source_consents WHERE owner_id=$1 AND source='telegram' AND purpose='reporting' AND granted) END)`,
+		owner, e.Source, e.ClientID, e.Revision, when.ObservedAt, when.Day, e.Withdrawn, e, device, byOwner, origin.kind, origin.receivedAt)
 	return err
 }
 

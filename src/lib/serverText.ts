@@ -20,6 +20,7 @@ const polish: Record<string, string> = {
 	'Invalid client': 'Nieprawidłowe urządzenie',
 	'Invalid client grant': 'Nieprawidłowe uprawnienia urządzenia',
 	'Invalid consent': 'Nie udało się zmienić zgody',
+	'Invalid reporting history': 'Wybierz, od kiedy uwzględniać oceny z Telegrama w raportach',
 	'Invalid correction': 'Nieprawidłowa poprawka',
 	'Invalid event ID': 'Nieprawidłowe zdarzenie',
 	'Invalid event selection or date range': 'Nieprawidłowy wybór zdarzeń lub zakres dat',

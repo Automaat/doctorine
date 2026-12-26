@@ -89,38 +89,76 @@ func TestComparisonSnapshot(t *testing.T) {
 func TestComparisonTelegramCoverage(t *testing.T) {
 	f := newSyncFixture(t)
 	f.consent(t)
-	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"first","revision":1,"observed_at":"2026-02-01T10:00:00Z","kind":"check_in","scores":{"energy":4}}}`, 200)
+	const manual = `{"account_id":1,"entry":{"source":"doctorine","client_id":"AAAAAAAAAAAAAAAAAAAAAAAAAA.energy","revision":1,"observed_at":"2026-02-01T10:00:00Z","kind":"check_in","scores":{"energy":4}}}`
+	f.call(t, "alice", "POST", "journal", manual, 200)
+	f.call(t, "alice", "POST", "journal", strings.Replace(manual, "doctorine", "telegram", 1), 400)
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
  SELECT owner_id,'telegram',id,rev,d+time '09:00',d,withdrawn,
- jsonb_build_object('source','telegram','day',d,'kind','check_in','observed_at',d||'T09:00:00+05:00','scores','{"energy":4}'::jsonb)
- FROM (VALUES (1,'same',1,date '2026-02-01',false), (1,'new',1,'2026-02-02',false),
- (1,'undo',1,'2026-02-03',false), (1,'undo',2,'2026-02-03',true), (2,'other',1,'2026-02-04',false))
- AS entries(owner_id,id,rev,d,withdrawn)`)
+ jsonb_build_object('source','telegram','client_id',id,'revision',rev,'day',d,'kind','check_in','observed_at',d||'T09:00:00Z','scores',jsonb_build_object(score,3))
+ FROM (VALUES (1,repeat('A',26)||'.energy',1,date '2026-02-01',false,'energy'),
+ (1,repeat('B',26),1,'2026-02-02',false,'energy'),
+ (1,repeat('C',26)||'.mood',1,'2026-02-03',false,'mood'),
+ (1,repeat('C',26)||'.mood',2,'2026-02-03',true,'mood'),
+ (2,repeat('D',26)||'.mood',1,'2026-02-04',false,'mood'),
+ (1,repeat('E',26)||'.sleepiness',1,'2026-02-05',false,'sleepiness'))
+ AS entries(owner_id,id,rev,d,withdrawn,score)`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := func(want int) {
+	check := func(enabled bool) {
 		t.Helper()
-		raw := f.call(t, "alice", "POST", "journal/comparisons", `{"account_id":1,"from":"2026-02-01","to":"2026-02-28","question":"all"}`, 200)
-		var report journal.ComparisonReport
-		if err := json.Unmarshal([]byte(raw), &report); err != nil {
-			t.Fatal(err)
+		want := map[string]int{"unknown": 1}
+		if enabled {
+			want["routine"] = 1
+			want["telegram_interview"] = 1
+			want["energy"] = 1
 		}
-		if report.Coverage["unknown"] != want || len(report.Coverage) != 1 || len(report.OffsetDays) != 0 {
-			t.Fatalf("want %d unknown days only, got %v, offsets %v", want, report.Coverage, report.OffsetDays)
+		for _, paired := range []bool{false, true} {
+			body := `{"account_id":1,"from":"2026-02-01","to":"2026-02-28","question":"all"}`
+			if paired {
+				body = `{"account_id":1,"from":"2026-03-01","to":"2026-03-28","question":"all","include_previous":true}`
+			}
+			raw := f.call(t, "alice", "POST", "journal/comparisons", body, 200)
+			var report journal.ComparisonReport
+			if err := json.Unmarshal([]byte(raw), &report); err != nil {
+				t.Fatal(err)
+			}
+			if paired {
+				if report.Previous == nil || len(report.Coverage) != 0 {
+					t.Fatal("unexpected paired coverage")
+				}
+				report = *report.Previous
+			}
+			if !reflect.DeepEqual(report.Coverage, want) || len(report.OffsetDays) != 0 {
+				t.Fatalf("expected %v, got %v, offsets %v", want, report.Coverage, report.OffsetDays)
+			}
 		}
-		paired := f.call(t, "alice", "POST", "journal/comparisons", `{"account_id":1,"from":"2026-03-01","to":"2026-03-28","question":"all","include_previous":true}`, 200)
-		var periods journal.ComparisonReport
-		if err := json.Unmarshal([]byte(paired), &periods); err != nil || periods.Previous == nil ||
-			periods.Previous.Coverage["unknown"] != want || len(periods.Coverage) != 0 {
-			t.Fatalf("previous Telegram coverage should follow the current grant, want %d", want)
+		raw := f.call(t, "alice", "GET", "journal/timeline?from=2026-02-01&to=2026-02-06", "", 200)
+		if strings.Contains(raw, "AAAA") || strings.Contains(raw, `"source":"telegram"`) != enabled || strings.Contains(raw, `"mood":3`) {
+			t.Fatal("timeline exposed an identifier or unauthorized rating")
+		}
+		for _, kind := range []string{"morning", "menu", "unknown"} {
+			if strings.Contains(raw, `"telegram_context":"`+kind+`"`) != enabled {
+				t.Fatalf("wrong timeline context %s", kind)
+			}
 		}
 	}
-	check(1)
+	check(false)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":1,"granted":true}`, 200)
-	check(2)
+	check(false)
+	const all = `{"account_id":1,"source":"telegram","purpose":"reporting","revision":1,"granted":true,"history":"all"}`
+	f.call(t, "bravo", "POST", "consents", all, 400)
+	f.call(t, "alice", "POST", "consents", strings.Replace(all, `,"history":"all"`, "", 1), 400)
+	f.call(t, "alice", "POST", "consents", strings.Replace(all, "reporting", "journal", 1), 400)
+	f.call(t, "alice", "POST", "consents", all, 200)
+	f.call(t, "alice", "POST", "consents", strings.Replace(all, "all", "new", 1), 409)
+	check(true)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":2,"granted":false}`, 200)
+	check(false)
+	f.call(t, "alice", "POST", "consents", strings.Replace(all, `"revision":1`, `"revision":3`, 1), 200)
+	check(true)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":2,"granted":false}`, 200)
-	check(1)
+	check(false)
 }
 
 func TestPairedComparisonPeriods(t *testing.T) {
