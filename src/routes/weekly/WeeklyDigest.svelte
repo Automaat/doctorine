@@ -90,7 +90,7 @@
 	function evidence(q: Comparison) {
 		return [
 			difference(q),
-			`${tr('dni z wynikiem', 'days with an outcome')} ${q.observed_days} ${tr('z', 'of')} ${q.eligible_days}`,
+			`${tr('okna z wynikiem do porównania', 'usable outcome windows')} ${q.observed_days} ${tr('z', 'of')} ${q.eligible_days}`,
 			`${tr('niezależne pary', 'independent pairs')} ${q.independent_pairs}`
 		]
 			.filter(Boolean)
@@ -133,8 +133,11 @@
 					]}{/if}
 			</p>
 			<p>{evidence(q)}</p>
-			{#if !q.observed_days}<p>
-					{tr('Brak obserwacji wyniku w tym okresie.', 'No outcome recorded in this period.')}
+			{#if q.exposure_days + q.reference_days > 0 && q.observed_days === 0}<p>
+					{tr(
+						'W żadnej grupie nie ma wyniku, który można porównać.',
+						'No usable outcome in either group.'
+					)}
 				</p>{/if}
 			{#if q.source_coverage}<SourceCoverage days={q.source_coverage} question={q.id} />{/if}
 			{#if prior}

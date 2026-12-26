@@ -162,11 +162,11 @@ it('opens all public families on demand in readiness and catalog order, independ
 	).toBeTruthy();
 	expect(
 		screen.getByText(
-			/^difference 0 ms ± 0.25 · days with an outcome 42 of 90 · independent pairs 5/
+			/^difference 0 ms ± 0.25 · usable outcome windows 42 of 90 · independent pairs 5/
 		)
 	).toBeTruthy();
 	expect(
-		screen.getByText(/Before · difference −2 ms .*days with an outcome 31 of 90/)
+		screen.getByText(/Before · difference −2 ms .*usable outcome windows 31 of 90/)
 	).toBeTruthy();
 	expect(screen.getByText(/^clock changes: 29 Mar 2026/)).toBeTruthy();
 	expect(screen.getByText(/^Before · clock changes: 2 Nov 2025 .*disturbance 2/)).toBeTruthy();
@@ -413,4 +413,19 @@ it('keeps shortcut reads on the guarded endpoint after access is revoked', async
 		'/api/journal/telegram/weekly',
 		'/api/journal/telegram/weekly'
 	]);
+});
+
+it('distinguishes unclassified days from groups without usable outcomes', async () => {
+	const engagement = { ...sparse, id: 'engagement', title: 'Absorption', outcome: 'energy' };
+	const { container } = fixture((req) =>
+		response(req, [engagement, { ...sparse, reference_days: 3 }], 91)
+	);
+	await click('Show summary');
+	await screen.findByText('Too little data');
+	const message = 'No usable outcome in either group.';
+	const unclassified = screen.getByText('Absorption').closest('details');
+	expect(unclassified?.textContent).not.toContain('No outcome recorded');
+	expect(unclassified?.textContent).not.toContain(message);
+	expect(screen.getByText('Trening').closest('details')?.textContent).toContain(message);
+	expect(container.textContent).toContain('days with a routine rating 91');
 });
