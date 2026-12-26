@@ -50,56 +50,55 @@ const button = (name: string) => screen.getByRole('button', { name });
 const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 const options = /^Period options/;
 function setup(granted = true, periods: (typeof trip)[] = [], adding = false) {
-	vi.mocked(api.get).mockImplementation(async (path) =>
-		path === '/api/consents'
-			? [{ source: 'doctorine', purpose: 'journal', granted }]
-			: {
-					periods,
-					days: [
-						{
-							day: '2026-02-04',
-							clock_status: 'stale',
-							clocks: [clock],
-							after_return: periods.length ? [1] : null,
-							labels: ['home'],
-							conflicts: ['presence'],
-							signals: [{ source: 'summary', label: 'away', as_of: '2026-02-04' }],
-							readings: [
-								{
-									source_id: 'watch',
-									profile: 'a',
-									metric: 'sleep',
-									definition: 'total',
-									value: 400,
-									unit: 'min',
-									quality: 'measured',
-									original_day: '2026-02-03',
-									alignment: 'device'
-								}
-							],
-							ratings: [
-								{
-									source: 'doctorine',
-									observed_at: '2026-02-04T08:00:00Z',
-									mood: 3,
-									energy: 4,
-									recovery: 2
-								}
-							]
-						},
-						{
-							day: '2026-02-05',
-							clock_status: 'absent',
-							after_return: null,
-							labels: null,
-							conflicts: null,
-							signals: null,
-							readings: null,
-							ratings: null
-						}
-					]
-				}
-	);
+	vi.mocked(api.get).mockResolvedValue({
+		account_id: 1,
+		journal_enabled: granted,
+		telegram_reporting: false,
+		periods,
+		days: [
+			{
+				day: '2026-02-04',
+				clock_status: 'stale',
+				clocks: [clock],
+				after_return: periods.length ? [1] : null,
+				labels: ['home'],
+				conflicts: ['presence'],
+				signals: [{ source: 'summary', label: 'away', as_of: '2026-02-04' }],
+				readings: [
+					{
+						source_id: 'watch',
+						profile: 'a',
+						metric: 'sleep',
+						definition: 'total',
+						value: 400,
+						unit: 'min',
+						quality: 'measured',
+						original_day: '2026-02-03',
+						alignment: 'device'
+					}
+				],
+				ratings: [
+					{
+						source: 'doctorine',
+						observed_at: '2026-02-04T08:00:00Z',
+						mood: 3,
+						energy: 4,
+						recovery: 2
+					}
+				]
+			},
+			{
+				day: '2026-02-05',
+				clock_status: 'absent',
+				after_return: null,
+				labels: null,
+				conflicts: null,
+				signals: null,
+				readings: null,
+				ratings: null
+			}
+		]
+	});
 	render(Timeline, { account: 1, initial: '2026-02-01', adding });
 }
 it('pairs each score with a distinct label and counts the clock intervals per day', async () => {
@@ -120,26 +119,27 @@ it('pairs each score with a distinct label and counts the clock intervals per da
 	expect(screen.getByText('no time zone evidence · 0 intervals')).toBeTruthy();
 });
 it('counts multiple intervals even when they come from the same source', async () => {
-	vi.mocked(api.get)
-		.mockResolvedValueOnce([])
-		.mockResolvedValueOnce({
-			periods: [],
-			days: [
-				{
-					day: '2026-02-04',
-					clock_status: 'device',
-					clocks: [
-						clock,
-						{
-							...clock,
-							kind: 'session',
-							started_at: '2026-02-04T08:00:00Z',
-							ended_at: '2026-02-04T09:00:00Z'
-						}
-					]
-				}
-			]
-		});
+	vi.mocked(api.get).mockResolvedValueOnce({
+		account_id: 1,
+		journal_enabled: true,
+		telegram_reporting: false,
+		periods: [],
+		days: [
+			{
+				day: '2026-02-04',
+				clock_status: 'device',
+				clocks: [
+					clock,
+					{
+						...clock,
+						kind: 'session',
+						started_at: '2026-02-04T08:00:00Z',
+						ended_at: '2026-02-04T09:00:00Z'
+					}
+				]
+			}
+		]
+	});
 	render(Timeline, { account: 1, initial: '2026-02-01' });
 	expect(await screen.findByText('time zone from the device · 2 intervals')).toBeTruthy();
 });
@@ -355,5 +355,5 @@ it('discards the previous snapshot when the page is restored', async () => {
 	await fireEvent(window, new Event('pagehide'));
 	expect(screen.queryByText('HRV')).toBeNull();
 	await fireEvent(window, new Event('pageshow'));
-	await waitFor(() => expect(api.get).toHaveBeenCalledTimes(4));
+	await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
 });

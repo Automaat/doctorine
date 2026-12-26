@@ -12,11 +12,13 @@ import (
 )
 
 type comparisonData struct {
-	days     []comparisonDay
-	byDay    map[string]*comparisonDay
-	report   ComparisonReport
-	nights   []SleepWindow
-	coverage map[string]LifeCoverage
+	days       []comparisonDay
+	byDay      map[string]*comparisonDay
+	report     ComparisonReport
+	nights     []SleepWindow
+	coverage   map[string]LifeCoverage
+	entries    map[string][]Entry
+	interviews []TelegramRating
 }
 
 func newComparisonData(from, to time.Time) *comparisonData {
@@ -56,7 +58,8 @@ func comparisonGrants(ctx context.Context, tx pgx.Tx, owner int) (map[Scope]bool
 func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, sensitive bool, grants map[Scope]bool) error {
 	// Match timelineEntries for periods crossing the date line. Only periods can extend past to.
 	start, end := from.AddDate(0, 0, -3), to.AddDate(0, 0, 2)
-	rows, err := tx.Query(ctx, `SELECT (CASE WHEN $4 THEN payload ELSE payload #- '{scores,libido}' END) - 'activity' - 'client_id' - 'timezone'
+	rows, err := tx.Query(ctx, `SELECT (CASE WHEN $4 THEN payload ELSE payload #- '{scores,libido}' END)
+ - 'activity' - 'client_id' - 'timezone' #- '{evening,note}'
  FROM journal_entries j WHERE j.owner_id=$1 AND NOT withdrawn AND source IN ('doctorine','device')
  AND (local_day BETWEEN $2 AND $3 OR (payload->>'kind'='context' AND local_day<=$5 AND
  (left(payload->>'ended_at',10)::date >= $2::date-7 OR (payload->>'context'='travel' AND NOT payload ? 'ended_at'))))
@@ -89,7 +92,8 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 	if err != nil {
 		return err
 	}
-	addInterviews(grouped, ratings)
+	data.entries, data.interviews = grouped, ratings
+	grouped = withInterviews(data.entries, data.interviews)
 	store := measurements.NewTxStore(tx)
 	samples, err := store.TimelineReadings(ctx, owner, start, end)
 	if err != nil {
