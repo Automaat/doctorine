@@ -15,7 +15,7 @@
 	} from '@smykla-skalski/sui';
 	import { api, ApiError } from '$lib/apiClient';
 	import { formatDate, formatRange } from '$lib/format';
-	import { tr } from '$lib/i18n';
+	import { count, tr } from '$lib/i18n';
 	import { measureText, sourceName } from '$lib/metrics';
 	import Page from '$lib/ui/Page.svelte';
 	import { contexts, localTime, type Consent } from '../journal';
@@ -242,7 +242,14 @@
 						{#each report.days as day (day.day)}
 							<li>
 								<h4>{formatDate(day.day, 'weekday')}</h4>
-								<p>{clockStatus(day.clock_status)}</p>
+								<p>
+									{clockStatus(day.clock_status)} ·
+									{count(
+										day.clocks?.length ?? 0,
+										['przedział', 'przedziały', 'przedziałów'],
+										['interval', 'intervals']
+									)}
+								</p>
 								{#each day.clocks ?? [] as c, index (index)}
 									<p>
 										{c.kind === 'sleep' ? tr('Sen', 'Sleep') : tr('Trening', 'Training')} · {sourceName(

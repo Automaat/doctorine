@@ -36,6 +36,16 @@ const trip = {
 	ended_at: '2026-02-03T08:40:00-03:30',
 	day: '2026-02-01'
 };
+const clock = {
+	kind: 'sleep',
+	source_id: 'watch',
+	started_at: '2026-02-03T22:00:00Z',
+	ended_at: '2026-02-04T06:00:00Z',
+	start_offset_minutes: 0,
+	end_offset_minutes: 0,
+	start_provenance: 'device',
+	end_provenance: 'device'
+};
 const button = (name: string) => screen.getByRole('button', { name });
 const fact = (label: string) => screen.getByText(label).nextElementSibling?.textContent?.trim();
 const options = /^Period options/;
@@ -49,6 +59,7 @@ function setup(granted = true, periods: (typeof trip)[] = [], adding = false) {
 						{
 							day: '2026-02-04',
 							clock_status: 'stale',
+							clocks: [clock],
 							after_return: periods.length ? [1] : null,
 							labels: ['home'],
 							conflicts: ['presence'],
@@ -67,7 +78,13 @@ function setup(granted = true, periods: (typeof trip)[] = [], adding = false) {
 								}
 							],
 							ratings: [
-								{ source: 'doctorine', observed_at: '2026-02-04T08:00:00Z', mood: 3, energy: 4 }
+								{
+									source: 'doctorine',
+									observed_at: '2026-02-04T08:00:00Z',
+									mood: 3,
+									energy: 4,
+									recovery: 2
+								}
 							]
 						},
 						{
@@ -85,14 +102,52 @@ function setup(granted = true, periods: (typeof trip)[] = [], adding = false) {
 	);
 	render(Timeline, { account: 1, initial: '2026-02-01', adding });
 }
+it('pairs each score with a distinct label and counts the clock intervals per day', async () => {
+	setup();
+	const day = await screen.findByRole('heading', { name: 'Wed 4 Feb', level: 3 });
+	const row = within(day.closest('li') as HTMLElement);
+	expect(
+		row
+			.getAllByRole('term')
+			.map((term) => [term.textContent, term.nextElementSibling?.textContent?.trim()])
+	).toEqual([
+		['Energy', '4/5'],
+		['Mood', '3/5'],
+		['Recovery', '2/5'],
+		['Sleep', '6 h 40 min']
+	]);
+	expect(screen.getByText('time zone known only from the day before · 1 interval')).toBeTruthy();
+	expect(screen.getByText('no time zone evidence · 0 intervals')).toBeTruthy();
+});
+it('counts multiple intervals even when they come from the same source', async () => {
+	vi.mocked(api.get)
+		.mockResolvedValueOnce([])
+		.mockResolvedValueOnce({
+			periods: [],
+			days: [
+				{
+					day: '2026-02-04',
+					clock_status: 'device',
+					clocks: [
+						clock,
+						{
+							...clock,
+							kind: 'session',
+							started_at: '2026-02-04T08:00:00Z',
+							ended_at: '2026-02-04T09:00:00Z'
+						}
+					]
+				}
+			]
+		});
+	render(Timeline, { account: 1, initial: '2026-02-01' });
+	expect(await screen.findByText('time zone from the device · 2 intervals')).toBeTruthy();
+});
 it('requires confirmation even when correcting a trip and retains offsets and precision', async () => {
 	setup(true, [trip]);
 	await choose(options, 'Correct');
 	expect(screen.getByText('Day 1 after return')).toBeTruthy();
-	expect(screen.getByText('time zone known only from the day before')).toBeTruthy();
 	expect(screen.getByText(/in the source\s+3 Feb/)).toBeTruthy();
-	const day = screen.getByRole('heading', { name: 'Wed 4 Feb', level: 3, hidden: true });
-	expect(day.closest('li')?.textContent).toMatch(/Energy\s*4\/5\s*Mood\s*3\/5/);
 	expect(fact('HRV')).toBe('0/2');
 	expect((screen.getByLabelText('Departure') as HTMLInputElement).value).toBe('2026-02-01');
 	await fireEvent.input(screen.getByLabelText('Return (optional)'), {
