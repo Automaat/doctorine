@@ -70,6 +70,7 @@ export interface Report {
 	account_id: number;
 	journal_enabled: boolean;
 	telegram_reporting: boolean;
+	telegram_history?: 'new' | 'all';
 	periods: Period[];
 	days: Day[];
 }

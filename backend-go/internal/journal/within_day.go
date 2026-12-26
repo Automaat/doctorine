@@ -3,6 +3,7 @@ package journal
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -10,26 +11,28 @@ import (
 
 // RatingAccess describes effective permissions, independently of whether answers exist.
 type RatingAccess struct {
-	JournalEnabled    bool `json:"journal_enabled"`
-	TelegramReporting bool `json:"telegram_reporting"`
+	TelegramHistory   string `json:"telegram_history,omitempty"`
+	JournalEnabled    bool   `json:"journal_enabled"`
+	TelegramReporting bool   `json:"telegram_reporting"`
 }
 
 // ReadRatingAccess uses the same owner and repeatable-read transaction as ReadTelegramRatings.
 // It never replaces that reader's history and revision filters.
 func ReadRatingAccess(ctx context.Context, tx pgx.Tx, owner int) (RatingAccess, error) {
-	grants, err := comparisonGrants(ctx, tx, owner)
+	grants, history, err := readGrants(ctx, tx, owner)
 	if err != nil {
 		return RatingAccess{}, err
 	}
-	return ratingAccess(grants), nil
+	return ratingAccess(grants, history), nil
 }
 
-func ratingAccess(grants map[Scope]bool) RatingAccess {
+func ratingAccess(grants map[Scope]bool, history string) RatingAccess {
 	journal := grants[Scope{"doctorine", "journal"}]
-	return RatingAccess{
-		JournalEnabled:    journal,
-		TelegramReporting: journal && grants[Scope{"telegram", "journal"}] && grants[Scope{"telegram", "reporting"}],
+	reporting := journal && grants[Scope{"telegram", "journal"}] && grants[Scope{"telegram", "reporting"}]
+	if !reporting {
+		history = ""
 	}
+	return RatingAccess{JournalEnabled: journal, TelegramReporting: reporting, TelegramHistory: history}
 }
 
 // Keep the report's original journal observations separate from the
@@ -80,6 +83,36 @@ func (s *ratingSpan) observe(at time.Time, value int) {
 	}
 }
 
+// Only a consistent manual or device offset can check the bot clock against
+// local midnight. Never use the server's zone or guess a zone across a shift.
+func (d *TimelineDay) ratingOffset() *time.Location {
+	var zone *time.Location
+	var offset int
+	for _, r := range d.Ratings {
+		if (r.Source != "doctorine" && r.Source != "device") || strings.HasSuffix(r.ObservedAt, "-00:00") {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, r.ObservedAt)
+		if err != nil {
+			continue
+		}
+		_, seconds := at.Zone()
+		if zone == nil {
+			offset, zone = seconds, time.FixedZone("", seconds)
+		} else if offset != seconds {
+			return nil
+		}
+	}
+	return zone
+}
+
+func (s *ratingSpan) comparable(zone *time.Location) bool {
+	if s.first.conflict || s.last.conflict || !s.first.at.Before(s.last.at) {
+		return false
+	}
+	return zone == nil || s.first.at.In(zone).Format(time.DateOnly) == s.last.at.In(zone).Format(time.DateOnly)
+}
+
 // Preserve separate answers even at identical instants. Only unambiguous,
 // strictly ordered routine endpoints support a first-to-last difference.
 func (d *TimelineDay) orderRatings() {
@@ -106,8 +139,9 @@ func (d *TimelineDay) orderRatings() {
 			sleepiness.observe(at, r.Sleepiness)
 		}
 	}
+	zone := d.ratingOffset()
 	for key, s := range map[string]ratingSpan{"energy": energy, "mood": mood, "sleepiness": sleepiness} {
-		if !s.first.conflict && !s.last.conflict && s.first.at.Before(s.last.at) {
+		if s.comparable(zone) {
 			if d.Changes == nil {
 				d.Changes = map[string]int{}
 			}

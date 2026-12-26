@@ -60,6 +60,10 @@ journal entries overlapping the range or supplying a recovery marker) and
 The client checks `account_id` against the signed-in account before display.
 The same owner snapshot supplies `journal_enabled` and `telegram_reporting`.
 The latter requires both journal grants plus the Telegram reporting grant.
+Only when all three grants are active does `telegram_history` return
+`all` or `new`. For `new`, the timeline and coverage include only answers
+under the current reporting grant. The notice depends on the grant alone
+and reveals neither the presence nor the number of earlier answers.
 With journal consent off, the timeline omits ratings and changes. Owners
 can still review and withdraw periods.
 
@@ -108,6 +112,14 @@ and verified Telegram interviews qualify. A difference needs distinct
 instants and agreement among any scores tied at each endpoint. An unchanged
 score gives zero. Missing endpoints, conflicting ties and single observations
 leave the key absent. No score fills a gap between observations.
+
+Telegram ratings keep their bot date and original timestamp. When the day's
+manual and device ratings supply one consistent offset, the timeline omits
+a change if the endpoints fall on different dates at that offset. For example,
+09:00 at UTC+09 and 17:00 at UTC+01 on the same recorded date span midnight
+at UTC+09. Without a consistent offset, the timeline uses the recorded date
+and makes no assumption about the owner's location. This check affects only
+`changes`. It never moves observations or alters the comparisons API.
 
 Individual Telegram actions, spontaneous ratings, device entries and
 unknown historical context stay visible as observations. They count toward

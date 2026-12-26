@@ -118,6 +118,26 @@ it('distinguishes a missing grant from an authorized day with no readings', () =
 	expect(screen.queryByText('No rating')).toBeNull();
 });
 
+it.each([
+	['en', 'since you last enabled reporting'],
+	['pl', 'od ostatniego wyrażenia zgody na raportowanie']
+])(
+	'explains the history limit in %s even with no ratings and details closed',
+	async (lang, notice) => {
+		document.documentElement.lang = lang;
+		const empty = { ...report, days: [{ ...day, changes: undefined, ratings: null }] };
+		vi.mocked(api.get)
+			.mockResolvedValueOnce({ ...empty, telegram_history: 'new' })
+			.mockResolvedValueOnce({ ...empty, telegram_history: 'all' });
+		render(Timeline, { account: 1, initial: day.day });
+		expect(await screen.findByText(new RegExp(notice))).toBeTruthy();
+		await fireEvent(window, new Event('pagehide'));
+		await fireEvent(window, new Event('pageshow'));
+		await screen.findByText(lang === 'en' ? 'Within-day ratings' : 'Oceny w ciągu dnia');
+		expect(screen.queryByText(new RegExp(notice))).toBeNull();
+	}
+);
+
 it('removes a snapshot on page hide and rejects another account on restore', async () => {
 	vi.mocked(api.get)
 		.mockResolvedValueOnce(report)

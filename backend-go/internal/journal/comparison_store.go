@@ -39,20 +39,31 @@ func newComparisonData(from, to time.Time) *comparisonData {
 }
 
 func comparisonGrants(ctx context.Context, tx pgx.Tx, owner int) (map[Scope]bool, error) {
-	rows, err := tx.Query(ctx, `SELECT source,purpose FROM source_consents WHERE owner_id=$1 AND granted`, owner)
+	grants, _, err := readGrants(ctx, tx, owner)
+	return grants, err
+}
+
+func readGrants(ctx context.Context, tx pgx.Tx, owner int) (map[Scope]bool, string, error) {
+	rows, err := tx.Query(ctx, `SELECT source,purpose,coalesce(report_history,'')
+ FROM source_consents WHERE owner_id=$1 AND granted`, owner)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	grants := map[Scope]bool{}
+	var history string
 	for rows.Next() {
 		var s Scope
-		if err := rows.Scan(&s.Source, &s.Purpose); err != nil {
-			return nil, err
+		var choice string
+		if err := rows.Scan(&s.Source, &s.Purpose, &choice); err != nil {
+			return nil, "", err
 		}
 		grants[s] = true
+		if s == (Scope{"telegram", "reporting"}) {
+			history = choice
+		}
 	}
-	return grants, rows.Err()
+	return grants, history, rows.Err()
 }
 
 func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time, sensitive bool, grants map[Scope]bool) error {

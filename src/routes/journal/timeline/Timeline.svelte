@@ -241,6 +241,14 @@
 		</div>
 		{#if report}
 			{const snapshot = $derived(report)}
+			{#if report.journal_enabled && report.telegram_reporting && report.telegram_history === 'new'}
+				<p class="text-sm text-secondary">
+					{tr(
+						'Na osi czasu i w liczbie dni z danymi uwzględniamy tylko oceny z Telegrama zapisane od ostatniego wyrażenia zgody na raportowanie.',
+						'The timeline and days with data include only Telegram ratings recorded since you last enabled reporting.'
+					)}
+				</p>
+			{/if}
 			<ol role="list">
 				{#each report.days as day (day.day)}<DayRow {day} />{/each}
 			</ol>

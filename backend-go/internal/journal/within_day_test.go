@@ -11,8 +11,12 @@ func TestEffectiveReportingAccess(t *testing.T) {
 			{"doctorine", "journal"}:  bits&1 != 0,
 			{"telegram", "journal"}:   bits&2 != 0,
 			{"telegram", "reporting"}: bits&4 != 0,
-		})
-		if got.JournalEnabled != (bits&1 != 0) || got.TelegramReporting != (bits == 7) {
+		}, "new")
+		wantHistory := ""
+		if bits == 7 {
+			wantHistory = "new"
+		}
+		if got.TelegramHistory != wantHistory || got.JournalEnabled != (bits&1 != 0) || got.TelegramReporting != (bits == 7) {
 			t.Fatalf("grants %03b: %+v", bits, got)
 		}
 	}
@@ -50,6 +54,59 @@ func TestWithinDayObservedChanges(t *testing.T) {
 	d.orderRatings()
 	if len(d.Changes) != 0 || len(d.Ratings) != 2 {
 		t.Fatal("simultaneous observations must not establish change", d)
+	}
+}
+
+func TestWithinDayLocalMidnight(t *testing.T) {
+	const day = "2026-01-15"
+	manual := Rating{Source: "doctorine", Provenance: Routine, ObservedAt: day + "T09:00:00+09:00", Sleepiness: 2}
+	bot := Rating{Source: "telegram", TelegramContext: "daytime", Score: "sleepiness", Value: 4}
+	for _, tc := range []struct {
+		at   string
+		want map[string]int
+	}{
+		{"15:59:59+01:00", map[string]int{"sleepiness": 2}},
+		{"16:00:00+01:00", nil},
+		{"17:00:00+01:00", nil},
+	} {
+		bot.ObservedAt = day + "T" + tc.at
+		d := TimelineDay{Day: day, Ratings: []Rating{bot, manual}}
+		d.orderRatings()
+		if !maps.Equal(d.Changes, tc.want) || d.Day != day || len(d.Ratings) != 2 || d.Ratings[0] != manual || d.Ratings[1] != bot {
+			t.Fatal("local midnight must only affect the change", d)
+		}
+	}
+
+	manual.ObservedAt = day + "T20:30:00-07:00"
+	bot.ObservedAt = day + "T08:30:00+02:00"
+	d := TimelineDay{Day: day, Ratings: []Rating{manual, bot}}
+	d.orderRatings()
+	if len(d.Changes) != 0 {
+		t.Fatal("bot answer precedes local midnight", d)
+	}
+}
+
+func TestWithinDayOffsetEvidence(t *testing.T) {
+	const day = "2026-01-15"
+	a := Rating{Source: "telegram", TelegramContext: "morning", ObservedAt: day + "T08:30:00+01:00", Energy: 2}
+	b := Rating{Source: "telegram", TelegramContext: "evening", ObservedAt: day + "T17:00:00+01:00", Energy: 4}
+	device := Rating{Source: "device", ObservedAt: day + "T10:00:00+09:00", Mood: 4}
+	unknown := Rating{Source: "doctorine", ObservedAt: day + "T10:00:00-00:00", Mood: 2}
+	other := Rating{Source: "doctorine", ObservedAt: day + "T11:00:00+01:00", Mood: 3}
+	for _, tc := range []struct {
+		evidence []Rating
+		want     bool
+	}{
+		{nil, true},
+		{[]Rating{device}, false},
+		{[]Rating{device, unknown}, false},
+		{[]Rating{device, other}, true},
+	} {
+		d := TimelineDay{Day: day, Ratings: append([]Rating{a, b}, tc.evidence...)}
+		d.orderRatings()
+		if _, ok := d.Changes["energy"]; ok != tc.want {
+			t.Fatal("only use a known, consistent offset", d)
+		}
 	}
 }
 

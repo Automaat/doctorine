@@ -27,36 +27,37 @@ func TestWithinDaySnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(user string, account int, enabled, reporting bool, n int) journal.TimelineDay {
+	read := func(user string, account int, enabled bool, history string, n int) journal.TimelineDay {
 		t.Helper()
 		raw := f.call(t, user, "GET", path, "", 200)
 		var report journal.Timeline
 		if strings.Contains(raw, "hidden-id") || strings.Contains(raw, "focus") || json.Unmarshal([]byte(raw), &report) != nil ||
-			report.AccountID != account || report.JournalEnabled != enabled || report.TelegramReporting != reporting ||
+			report.AccountID != account || report.JournalEnabled != enabled || report.TelegramReporting != (history != "") ||
+			report.TelegramHistory != history || strings.Contains(raw, `"telegram_history"`) != (history != "") ||
 			len(report.Days) != 1 || len(report.Days[0].Ratings) != n {
 			t.Fatal("wrong owner, permissions, count or projection")
 		}
 		return report.Days[0]
 	}
-	read("bravo", 2, false, false, 0)
-	read("alice", 1, true, false, 3)
+	read("bravo", 2, false, "", 0)
+	read("alice", 1, true, "", 3)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":1,"granted":true}`, 200)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":1,"granted":true,"history":"all"}`, 200)
-	d := read("alice", 1, true, true, 5)
+	d := read("alice", 1, true, "all", 5)
 	if len(d.Changes) != 1 || d.Changes["energy"] != 2 || d.Ratings[0].TelegramContext != "morning" ||
 		d.Ratings[1].Sleepiness != 3 || d.Ratings[2].TelegramContext != "menu" || d.Ratings[3].Sleepiness != 2 || d.Ratings[4].Sleepiness != 5 {
 		t.Fatal(d)
 	}
-	read("bravo", 2, false, false, 0)
+	read("bravo", 2, false, "", 0)
 	moved := strings.NewReplacer(`"revision":1`, `"revision":2`, "03-29", "03-30").Replace(entry)
 	f.call(t, "alice", "POST", "journal", moved, 200)
-	if len(read("alice", 1, true, true, 4).Changes) != 0 {
+	if len(read("alice", 1, true, "all", 4).Changes) != 0 {
 		t.Fatal("used a superseded answer")
 	}
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":2,"granted":false}`, 200)
-	read("alice", 1, true, false, 2)
+	read("alice", 1, true, "", 2)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":3,"granted":true,"history":"new"}`, 200)
-	read("alice", 1, true, true, 2)
+	read("alice", 1, true, "new", 2)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"doctorine","purpose":"journal","revision":2,"granted":false}`, 200)
-	read("alice", 1, false, false, 0)
+	read("alice", 1, false, "", 0)
 }
