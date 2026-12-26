@@ -35,7 +35,38 @@ export interface SourceDays {
 	excluded: number;
 	offset_changes: number;
 }
+export interface TrendMetric {
+	id: string;
+	unit: string;
+	window: string;
+	readiness: 'ready' | 'insufficient';
+	telegram?: 'off' | 'new' | 'all';
+	garmin?: boolean;
+	days: number;
+	excluded: number;
+	exposure: number;
+	reference: number;
+	exposure_observed: number;
+	reference_observed: number;
+	exposure_mean?: number;
+	reference_mean?: number;
+	difference?: number;
+	uncertainty?: number;
+	pairs: { first: string; second: string; value: number; reference: number }[];
+}
+export interface JournalTrend {
+	metrics: TrendMetric[];
+	spontaneous: number;
+	bored: number;
+	bored_known: number;
+	sleepy: number;
+	sleepy_known: number;
+	unknown_dose: number;
+	racing: number;
+	impulsive: number;
+}
 export interface Comparison {
+	trend?: JournalTrend;
 	id: string;
 	title: string;
 	contrast: string;

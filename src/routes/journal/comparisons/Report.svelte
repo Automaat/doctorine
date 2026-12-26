@@ -117,7 +117,7 @@
 		try {
 			const first = !catalog.length;
 			const request: ComparisonRequest = { account_id: account, from, to, question: choice };
-			if (!dateView) {
+			if (!dateView && selected?.outcome !== 'trend') {
 				if (lag) request.lag = lag;
 				if (pattern !== 'all') request.pattern = pattern;
 			}
@@ -207,7 +207,7 @@
 				><span>{tr('Do', 'To')}</span>
 				<input class="native-field" type="date" bind:value={to} oninput={clear} />
 			</label>
-			{#if !dateView}
+			{#if !dateView && selected?.outcome !== 'trend'}
 				<label class="field-label"
 					><span>{tr('Kiedy sprawdzić wynik', 'When the outcome counts')}</span>
 					<Select
@@ -342,8 +342,8 @@
 			title={tr('Czego jeszcze brakuje', 'What is still missing')}
 			count={waiting.length}
 			description={tr(
-				'Porównanie pokaże wynik, gdy zbierze co najmniej cztery pary podobnych dni',
-				'A comparison shows a result once it has at least four pairs of similar days'
+				'Do obliczenia różnicy potrzeba co najmniej czterech par obserwacji',
+				'A difference needs at least four pairs of observations'
 			)}
 		>
 			{#each needs as { need, items } (need)}
