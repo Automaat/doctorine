@@ -81,7 +81,7 @@ async function checkWords(labels: Locator, width: number) {
 			const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 			while (walker.nextNode()) {
 				const node = walker.currentNode;
-				for (const word of (node.textContent ?? '').matchAll(/[a-z]+/gi)) {
+				for (const word of (node.textContent ?? '').matchAll(/\p{L}+/gu)) {
 					range.setStart(node, word.index);
 					range.setEnd(node, word.index + word[0].length);
 					if (range.getClientRects().length > 1) broken.push(word[0]);
@@ -118,6 +118,88 @@ for (const [path, title] of pages) {
 		await checkLayout(page, 768, 'dark');
 		await checkLayout(page, 1024, 'light');
 		await checkLayout(page, 1440, 'light');
+	});
+}
+
+async function checkConsent(control: Locator, width: number) {
+	const row = control.page().getByRole('listitem').filter({ has: control });
+	const copy = row.locator('label[for], p');
+	await expect(copy).toHaveCount(2);
+	await checkWords(copy, width);
+	const track = await control.boundingBox();
+	if (!track) throw new Error(`Missing switch at ${width}px`);
+	for (const text of await copy.all()) {
+		await expect(text).toBeVisible();
+		const fits = await text.evaluate((el, target) => {
+			const box = el.getBoundingClientRect();
+			const gap = box.right < target.x || box.bottom < target.y;
+			const clipped =
+				getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight;
+			return gap && !clipped && el.scrollWidth <= el.clientWidth;
+		}, track);
+		expect(fits, `Text fits beside or above the switch at ${width}px`).toBe(true);
+	}
+}
+
+for (const language of ['pl', 'en']) {
+	test(`Garmin consents from Journal (${language})`, async ({ page, baseURL }) => {
+		const pl = language === 'pl';
+		const saved = ['context', 'extended'].map((purpose) => ({
+			source: 'garmin-personal',
+			purpose,
+			granted: false,
+			revision: 0
+		}));
+		await page.context().addCookies([{ name: 'doctorine_lang', value: language, url: baseURL! }]);
+		await page.route('**/api/journal?*', (route) => route.fulfill({ json: [] }));
+		await page.route('**/api/consents', (route) => {
+			if (route.request().method() === 'POST') {
+				const change = route.request().postDataJSON();
+				const row = saved.find((item) => item.purpose === change.purpose);
+				if (!row || row.source !== change.source) return route.fulfill({ status: 400 });
+				row.granted = change.granted;
+				row.revision = change.revision;
+				return route.fulfill({ status: 204 });
+			}
+			return route.fulfill({
+				json: [{ source: 'doctorine', purpose: 'journal', granted: false, revision: 0 }, ...saved]
+			});
+		});
+
+		await page.goto('/journal');
+		const link = pl ? 'Inne źródła i zgody' : 'Other sources and consents';
+		await page.getByRole('link', { name: link }).press('Enter');
+		await expect(page).toHaveURL('/settings/privacy');
+		const clock = page.getByRole('switch', {
+			name: pl ? 'Godziny snu i rodzaj treningu' : 'Sleep times and workout type',
+			exact: true
+		});
+		const extended = page.getByRole('switch', {
+			name: pl ? 'Stres, regeneracja i trening' : 'Stress, recovery and training',
+			exact: true
+		});
+		await expect(clock).toHaveAccessibleDescription(pl ? /czas lokalny/ : /local time/);
+		await expect(extended).toHaveAccessibleDescription(/Body Battery/);
+
+		for (const width of [2560, 1024, 768, 390, 320]) {
+			await checkLayout(page, width, 'light');
+			await checkConsent(clock, width);
+			await checkConsent(extended, width);
+		}
+
+		for (const checked of [true, false]) {
+			await clock.press('Space');
+			await expect(clock).not.toHaveAttribute('aria-busy', 'true');
+			await expect(clock).toBeChecked({ checked });
+			await expect(extended).toBeChecked({ checked: !checked });
+			expect(saved.map((row) => row.granted)).toEqual([checked, !checked]);
+
+			await extended.press('Space');
+			await expect(extended).not.toHaveAttribute('aria-busy', 'true');
+			await expect(extended).toBeChecked({ checked });
+			await expect(clock).toBeChecked({ checked });
+			expect(saved.map((row) => row.granted)).toEqual([checked, checked]);
+		}
 	});
 }
 
