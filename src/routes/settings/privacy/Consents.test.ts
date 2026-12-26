@@ -391,37 +391,129 @@ it('saves an explicit private interview schedule and can disable the persistent 
 	});
 });
 
-it('grants reporting with explicit history and revokes it independently', async () => {
-	const reporting = { source: 'telegram', purpose: 'reporting', granted: false, revision: 0 };
+const reporting = { source: 'telegram', purpose: 'reporting', granted: false, revision: 0 };
+const historySelect = () => screen.findByRole<HTMLSelectElement>('combobox');
+const saveAll = () => button('Save “Include past ratings”');
+
+it('stages Polish type-ahead without writing the intermediate or final choice', async () => {
+	document.documentElement.lang = 'pl';
+	const [saved] = serve([reporting]);
+	render(Consents, { account: 7 });
+	const choice = await historySelect();
+	choice.focus();
+	await fireEvent.change(choice, { target: { value: 'new' } });
+	expect(document.activeElement).toBe(choice);
+	expect(api.post).not.toHaveBeenCalled();
+	button('Zapisz „Tylko od teraz”');
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	expect(document.activeElement).toBe(choice);
+	expect(choice.value).toBe('all');
+	screen.getByText('Zapisano · Wyłączone');
+	const confirm = button('Zapisz „Także wcześniejsze”');
+	confirm.focus();
+	expect(api.post).not.toHaveBeenCalled();
+	expect(saved.granted).toBe(false);
+	await fireEvent.click(confirm);
+	await waitFor(() => expect(document.activeElement).toBe(choice));
+	expect(api.post).toHaveBeenCalledExactlyOnceWith(path, {
+		...reporting,
+		account_id: 7,
+		granted: true,
+		history: 'all',
+		revision: 1
+	});
+	expect(saved.history).toBe('all');
+	expect(choice.value).toBe('all');
+	expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('confirms each reporting history and revocation separately', async () => {
 	serve([reporting]);
 	render(Consents, { account: 7 });
-	const choice = await screen.findByRole<HTMLSelectElement>('combobox', {
-		name: 'Telegram ratings in reports'
-	});
+	const choice = await historySelect();
 	expect(choice.value).toBe('off');
-	for (const [index, value] of ['new', 'all', 'off'].entries()) {
+	async function confirm(value: string, revision: number) {
 		await fireEvent.change(choice, { target: { value } });
-		await waitFor(() => expect(choice.disabled).toBe(false));
-		expect(api.post).toHaveBeenNthCalledWith(index + 1, path, {
+		expect(api.post).toHaveBeenCalledTimes(revision - 1);
+		await fireEvent.click(button(`Save “${choice.selectedOptions[0].text}”`));
+		await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
+		expect(api.post).toHaveBeenNthCalledWith(revision, path, {
 			...reporting,
 			account_id: 7,
-			revision: index + 1,
+			revision,
 			granted: value !== 'off',
 			...(value === 'off' ? {} : { history: value })
 		});
 		expect(choice.value).toBe(value);
 	}
+	await confirm('new', 1);
+	await confirm('all', 2);
+	await confirm('off', 3);
 	expect(api.post).toHaveBeenCalledTimes(3);
 });
 
-it('keeps the confirmed history after a rejected reporting change', async () => {
-	serve([{ source: 'telegram', purpose: 'reporting', granted: true, history: 'new', revision: 3 }]);
-	vi.mocked(api.post).mockRejectedValueOnce(new Error('conflict'));
+it('refreshes a conflict without retrying, then lets the user explicitly confirm again', async () => {
+	const [saved] = serve([{ ...reporting, revision: 1 }]);
 	render(Consents, { account: 7 });
-	const choice = await screen.findByRole<HTMLSelectElement>('combobox', {
-		name: 'Telegram ratings in reports'
-	});
+	const choice = await historySelect();
+	saved.revision = 3;
 	await fireEvent.change(choice, { target: { value: 'all' } });
+	saveAll().focus();
+	await fireEvent.click(saveAll());
+	await screen.findAllByText(unconfirmed);
+	expect(document.activeElement).toBe(choice);
+	const description = choice
+		.getAttribute('aria-describedby')!
+		.split(' ')
+		.map((id) => document.getElementById(id)?.textContent)
+		.join(' ');
+	expect(description).toMatch(unconfirmed);
+	expect(choice.value).toBe('off');
+	expect(saved).toEqual({ ...reporting, revision: 3 });
+	expect(api.post).toHaveBeenCalledExactlyOnceWith(path, expect.objectContaining({ revision: 2 }));
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	expect(api.post).toHaveBeenCalledOnce();
+	saveAll().focus();
+	await fireEvent.click(saveAll());
+	await waitFor(() => expect(document.activeElement).toBe(choice));
+	expect(screen.queryAllByText(unconfirmed)).toHaveLength(0);
+	expect(saved).toMatchObject({ history: 'all', granted: true, revision: 4 });
+	expect(api.post).toHaveBeenCalledTimes(2);
+});
+
+it('keeps saved history on rejection and leaves focus where the user moved it', async () => {
+	serve([{ ...reporting, granted: true, history: 'new', revision: 3 }, consent]);
+	const response = Promise.withResolvers<void>();
+	vi.mocked(api.post).mockReturnValueOnce(response.promise);
+	render(Consents, { account: 7 });
+	const choice = await historySelect();
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	const confirm = saveAll();
+	confirm.focus();
+	await fireEvent.click(confirm);
+	expect(document.activeElement).toBe(confirm);
+	expect(confirm.getAttribute('aria-busy')).toBe('true');
+	await fireEvent.click(confirm);
+	const journal = await toggle('Journal entries');
+	journal.focus();
+	response.reject(new Error('offline'));
 	await screen.findAllByText(unconfirmed);
 	expect(choice.value).toBe('new');
+	expect(document.activeElement).toBe(journal);
+	expect(api.post).toHaveBeenCalledOnce();
+});
+
+it('discards an unsaved reporting choice on cancellation or account change', async () => {
+	serve([reporting]);
+	const { rerender } = render(Consents, { account: 7 });
+	const choice = await historySelect();
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	await fireEvent.change(choice, { target: { value: 'off' } });
+	expect(screen.queryByRole('button')).toBeNull();
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	saveAll();
+	await rerender({ account: 8 });
+	expect((await historySelect()).value).toBe('off');
+	expect(screen.queryByRole('button')).toBeNull();
+	expect(api.post).not.toHaveBeenCalled();
 });

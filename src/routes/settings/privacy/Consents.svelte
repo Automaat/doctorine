@@ -13,6 +13,7 @@
 	import { api } from '$lib/apiClient';
 	import { tr } from '$lib/i18n';
 	import { consentGroups, keyOf, type Consent, type HistoryChoice } from './consents';
+	import ReportingConsent from './ReportingConsent.svelte';
 	import Telegram from './Telegram.svelte';
 
 	let { account }: { account: number } = $props();
@@ -51,10 +52,11 @@
 
 	function change(consent: Consent, history?: HistoryChoice | 'off') {
 		const key = keyOf(consent);
-		if (key in asked) return;
+		if (key in asked) return line;
 		asked[key] = history ? history !== 'off' : !consent.granted;
 		unconfirmed = unconfirmed.filter((other) => other !== key);
 		line = line.then(() => save(key, history === 'off' ? undefined : history));
+		return line;
 	}
 
 	async function save(key: string, history?: HistoryChoice) {
@@ -105,24 +107,15 @@
 						>
 							{#snippet control({ id, describedby })}
 								{#if key === 'telegram/reporting'}
-									<select
-										class="native-field"
-										{id}
-										aria-describedby={describedby}
-										disabled={key in asked}
-										value={consent.granted ? consent.history : 'off'}
-										onchange={(event) => {
-											const node = event.currentTarget;
-											const choice = node.value;
-											node.value = consent.history ?? 'off';
-											if (choice === 'new' || choice === 'all' || choice === 'off')
-												change(consent, choice);
-										}}
-									>
-										<option value="off">{tr('Wyłączone', 'Off')}</option>
-										<option value="new">{tr('Tylko od teraz', 'From now on')}</option>
-										<option value="all">{tr('Także wcześniejsze', 'Include past ratings')}</option>
-									</select>
+									{#key account}
+										<ReportingConsent
+											{consent}
+											{id}
+											{describedby}
+											{busy}
+											onsave={(choice) => change(consent, choice)}
+										/>
+									{/key}
 								{:else}
 									<Switch
 										bare
