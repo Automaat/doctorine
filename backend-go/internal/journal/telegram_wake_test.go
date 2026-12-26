@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,21 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Automaat/doctorine/backend-go/internal/auth"
 )
+
+type unexpectedWakeQuery struct{ t *testing.T }
+
+func (q unexpectedWakeQuery) QueryRow(context.Context, string, ...any) pgx.Row {
+	q.t.Helper()
+	q.t.Error("manual wake must not query Garmin context")
+	return q
+}
+
+func (unexpectedWakeQuery) Scan(...any) error { return pgx.ErrNoRows }
 
 func TestManualWakeEligibility(t *testing.T) {
 	b := Telegram{zone: time.UTC, owner: 1}
@@ -44,20 +56,20 @@ func TestManualWakeEligibility(t *testing.T) {
 			t.Error(name, "enabled click")
 		}
 		blocked.progress.WakeAt = now
-		if plan := b.scheduledDue(t.Context(), nil, blocked, now); plan.kind != "" {
+		if plan := b.scheduledDue(t.Context(), unexpectedWakeQuery{t}, blocked, now); plan.kind != "" {
 			t.Error(name, "delivered", plan)
 		}
 	}
 	s.progress.WakeAt = now
 	for _, elapsed := range []time.Duration{-time.Second, promptLifetime, 24 * time.Hour} {
-		if plan := b.scheduledDue(t.Context(), nil, s, now.Add(elapsed)); plan.kind != "" {
+		if plan := b.scheduledDue(t.Context(), unexpectedWakeQuery{t}, s, now.Add(elapsed)); plan.kind != "" {
 			t.Error("invalid request age", elapsed)
 		}
 	}
 	if b.wakeView(s, now.Add(promptLifetime)).Status != "expired" {
 		t.Fatal("request can be replayed")
 	}
-	if plan := b.scheduledDue(t.Context(), nil, s, now.Add(90*time.Minute)); plan.slot != "morning" {
+	if plan := b.scheduledDue(t.Context(), unexpectedWakeQuery{t}, s, now.Add(90*time.Minute)); plan.slot != "morning" {
 		t.Fatal("missed request lost the normal slot")
 	}
 }
@@ -75,14 +87,14 @@ func TestManualWakeClockChanges(t *testing.T) {
 		s := telegramState{Status: "paired", schedule: schedule{ManualWake: true, Morning: "04:00", QuietStart: "22:00", QuietEnd: "01:00"}}
 		s.progress.WakeAt = request
 		now := request.Add(2 * time.Minute)
-		plan := b.scheduledDue(t.Context(), nil, s, now)
+		plan := b.scheduledDue(t.Context(), unexpectedWakeQuery{t}, s, now)
 		if plan.slot != "morning" || plan.day != request.In(zone).Format(time.DateOnly) {
 			t.Fatal("lost request over clock change", plan)
 		}
 		s.claim(plan, now)
 		local := request.In(zone)
 		normal := time.Date(local.Year(), local.Month(), local.Day(), 4, 0, 0, 0, zone)
-		if b.wakeView(s, now).Day != "" || b.scheduledDue(t.Context(), nil, s, normal).kind != "" {
+		if b.wakeView(s, now).Day != "" || b.scheduledDue(t.Context(), unexpectedWakeQuery{t}, s, normal).kind != "" {
 			t.Fatal("duplicate across clock change")
 		}
 	}
