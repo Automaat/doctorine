@@ -87,6 +87,25 @@ refresh. Changing either can replace a complete day with different totals.
   these flags. Review the changed days before confirming the local queue.
   Repeating an unchanged preview creates no batch.
 
+### How the Mac confirms an empty page
+
+The Mac requests only `nextPageToken` and selected fields inside `items`.
+Google's [Events.list reference](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+allows a page with no events even when more results follow. Neither that
+reference nor the [partial response guide](https://developers.google.com/workspace/calendar/api/guides/performance#partial-response)
+guarantees an explicit `"items": []` for this selection. Google's
+[Python quickstart](https://developers.google.com/workspace/calendar/api/quickstart/python)
+defaults a missing list to empty in an example without a field selection.
+It gives no way to distinguish `{}` from an incomplete response here.
+
+The Mac therefore requires HTTP 200 and an explicit `items` array on every
+page. A missing, null or malformed array, an unexpected top-level field
+such as `error`, or a null, blank or repeated page token stops the preview.
+Even after an empty array, the Mac [follows each page token](https://developers.google.com/workspace/calendar/api/guides/pagination)
+until the token is absent. Only after every selected calendar finishes can
+the preview report zero activity for a day. If Google omits the array on
+an empty calendar, the preview stops and the saved totals stay intact.
+
 ## Send or recover a batch
 
 Run `.build/debug/DoctorineCalendar status` to review the pairing and queue.

@@ -50,6 +50,26 @@ struct EventsPage: Decodable {
   let nextPageToken: String?
   let items: [Event]
 
+  private enum Field: String, CodingKey {
+    case nextPageToken, items, unexpected
+
+    // Keep unrequested keys visible to allKeys, including an error alongside items.
+    init?(stringValue: String) {
+      self = Field(rawValue: stringValue) ?? .unexpected
+    }
+  }
+
+  init(from decoder: Decoder) throws {
+    let page = try decoder.container(keyedBy: Field.self)
+    guard !page.allKeys.contains(.unexpected) else { throw CalendarFailure.incomplete }
+    items = try page.decode([Event].self, forKey: .items)
+    nextPageToken =
+      page.contains(.nextPageToken) ? try page.decode(String.self, forKey: .nextPageToken) : nil
+    if let nextPageToken, nextPageToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      throw CalendarFailure.incomplete
+    }
+  }
+
   struct Event: Decodable {
     let status: String
     let iCalUID: String?
