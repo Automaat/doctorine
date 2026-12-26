@@ -2,19 +2,22 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { Disclosure, Select } from '@smykla-skalski/sui';
 	import { tr } from '$lib/i18n';
-	import { attempts, scales, type Attempt, type Entry } from './journal';
+	import { attempts, scales, type Morning, type Attempt, type Entry } from './journal';
+	import MorningFields from './MorningFields.svelte';
 	import Rating from './Rating.svelte';
 
 	let {
 		seed,
 		sensitive,
 		scores = $bindable(),
+		morning = $bindable(),
 		attempt = $bindable(),
 		children
 	}: {
 		seed: Entry;
 		sensitive: boolean;
 		scores: Record<string, number | undefined>;
+		morning: Morning;
 		attempt: Entry['activity_attempt'];
 		/** Another disclosure that belongs under the questions. */
 		children?: Snippet;
@@ -29,6 +32,7 @@
 		Object.keys(scales()).filter(
 			(field) =>
 				!core.includes(field) &&
+				!(owner && ['morning_rest', 'getting_up', 'morning_drive'].includes(field)) &&
 				field !== 'pleasure' &&
 				(field !== 'libido' || (owner && sensitive)) &&
 				(field !== 'desire_to_act' || owner)
@@ -49,6 +53,9 @@
 	{/each}
 </div>
 <div>
+	{#if owner}
+		<MorningFields {seed} bind:morning bind:scores />
+	{/if}
 	<Disclosure summary={tr('Więcej pytań', 'More questions')} bind:open>
 		<div class="more">
 			{#each more as field (field)}

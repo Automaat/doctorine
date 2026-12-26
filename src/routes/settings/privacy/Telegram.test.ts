@@ -238,3 +238,19 @@ it('clears edits on account change and ignores the previous account’s late res
 	expect(morning().value).toBe(schedule.morning);
 	expect(pause().checked).toBe(false);
 });
+
+it('opts in to earlier delivery without changing the fallback hour', async () => {
+	await edit();
+	const box = screen.getByLabelText<HTMLInputElement>(/Ask earlier after waking/);
+	expect(box.checked).toBe(false);
+	await fireEvent.click(box);
+	const saved = { ...draft, after_wake: true };
+	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 4, schedule: saved });
+	await click('Save schedule');
+	expect(api.post).toHaveBeenLastCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 3,
+		schedule: saved
+	});
+});

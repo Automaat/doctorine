@@ -57,7 +57,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 	}
-	if b.due(before, b.now()).kind != "" {
+	if b.scheduledDue(ctx, pool, before, b.now()).kind != "" {
 		_, err = b.action(ctx, pool, "scheduled")
 		return err
 	}

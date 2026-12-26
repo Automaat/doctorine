@@ -31,6 +31,7 @@ const (
 )
 
 type Observation struct {
+	Morning         *Morning        `json:"morning,omitempty"`
 	Evening         *Evening        `json:"evening,omitempty"`
 	Kind            string          `json:"kind,omitempty"`
 	Provenance      Provenance      `json:"provenance,omitempty"`
@@ -96,7 +97,7 @@ func (o *Observation) validCheckIn() bool {
 	}
 	for key, v := range o.Scores {
 		switch key {
-		case "morning_rest", "energy", "mood", "sleepiness", "interest", "desire_to_act", "focus",
+		case "getting_up", "morning_drive", "morning_rest", "energy", "mood", "sleepiness", "interest", "desire_to_act", "focus",
 			"initiation_difficulty", "pleasure", "overload", "day_rating", "libido":
 			if !validScale(&v) {
 				return false
@@ -105,11 +106,14 @@ func (o *Observation) validCheckIn() bool {
 			return false
 		}
 	}
-	return (len(o.Scores) > 0 || o.ActivityAttempt != "") && o.Activity == "" && o.Intensity == nil &&
+	return (len(o.Scores) > 0 || o.ActivityAttempt != "" || o.Morning != nil) && o.Activity == "" && o.Intensity == nil &&
 		o.Recovery == nil && o.Amount == nil && o.EndedAt == ""
 }
 
 func (o *Observation) validValues(source string) bool {
+	if o.Morning != nil && (source != "doctorine" || o.Kind != "check_in" || o.Evening != nil || !o.Morning.valid()) {
+		return false
+	}
 	if o.Evening != nil || o.Kind == "evening" {
 		return source == "doctorine" && o.validEvening()
 	}

@@ -229,7 +229,7 @@ func (b *Telegram) action(ctx context.Context, pool *pgxpool.Pool, action string
 		err := b.authorized(ctx, pool, func(tx pgx.Tx, current telegramState) error {
 			s = current
 			if action == "scheduled" {
-				plan = b.due(s, b.now())
+				plan = b.scheduledDue(ctx, tx, s, b.now())
 				if plan.kind == "" {
 					return ErrConflict
 				}
@@ -294,7 +294,7 @@ func (b *Telegram) issue(ctx context.Context, pool *pgxpool.Pool, s *telegramSta
 				return ErrConflict
 			}
 			now := b.now()
-			if plan.automatic() && b.due(current, now) != plan {
+			if plan.automatic() && b.scheduledDue(requestCtx, tx, current, now) != plan {
 				return ErrConflict
 			}
 			if b.now().Before(current.retryAt) {

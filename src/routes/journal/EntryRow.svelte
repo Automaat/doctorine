@@ -11,6 +11,7 @@
 	import { tr } from '$lib/i18n';
 	import { sourceName } from '$lib/metrics';
 	import {
+		morningSummary,
 		amountText,
 		attempts,
 		entryScores,
@@ -141,6 +142,9 @@ menu at the row's end.
 			<ul class="scores" role="list">
 				{#each scores as [label, value] (label)}<li><Score {label} {value} /></li>{/each}
 			</ul>
+		{/if}
+		{#if entry.morning}
+			<p class="text-sm text-secondary">{morningSummary(entry.morning).join(' · ')}</p>
 		{/if}
 		{#if entry.evening}
 			{#if entry.evening.emotions?.length}<p>

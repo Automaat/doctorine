@@ -24,6 +24,7 @@
 		personalKinds,
 		unitLabel,
 		units,
+		type Morning,
 		type Entry
 	} from './journal';
 	import Rating from './Rating.svelte';
@@ -57,6 +58,7 @@
 	let scores = $state<Record<string, number | undefined>>(
 		seed.kind === 'check_in' ? { ...seed.scores } : {}
 	);
+	let morning = $state<Morning>({ ...seed.morning });
 	let attempt = $state(seed.activity_attempt);
 	const instant = $derived(kind === 'sleepiness' || kind === 'yawning');
 	let yawningScore = $state(seed.kind === 'yawning' ? seed.scores?.sleepiness : undefined);
@@ -122,7 +124,8 @@
 			const chosen = Object.entries(scores).filter(
 				(pair): pair is [string, number] => pair[1] !== undefined
 			);
-			if (!chosen.length && !attempt)
+			if (Object.values(morning).some((v) => v !== undefined)) entry.morning = { ...morning };
+			if (!chosen.length && !attempt && !entry.morning)
 				throw new Error(
 					compact
 						? tr('Wybierz choć jedną ocenę albo pomiń', 'Choose at least one rating or skip')
@@ -229,7 +232,7 @@
 		)}
 	>
 		<form class="check" onsubmit={confirm}>
-			<CheckIn {seed} {sensitive} bind:scores bind:attempt>
+			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning>
 				<Disclosure
 					summary={tr('Data i godzina', 'Date and time')}
 					hint={`${relativeDay(local, localTime(new Date()))}, ${local.slice(11)}`}
@@ -266,7 +269,7 @@
 			/>
 		</label>
 		{#if kind === 'check_in'}
-			<CheckIn {seed} {sensitive} bind:scores bind:attempt />
+			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning />
 		{:else if kind === 'yawning'}
 			<p class="text-sm text-secondary">
 				{tr(

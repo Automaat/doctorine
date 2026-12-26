@@ -95,7 +95,7 @@ func TestTelegramConcurrentInterviewEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.poll(b, pool)
-	a, bRow, c, skip := f.buttons[0], f.buttons[1], f.buttons[2], f.buttons[3][0]
+	a, bRow, c, skip := f.buttons[0], f.buttons[1], f.buttons[2], f.buttons[6][0]
 	f.queue = append(f.queue, f.callback(2, a[2].Data), f.callback(3, a[4].Data), f.callback(4, c[0].Data), f.callback(5, bRow[3].Data))
 	// Commit C while the edit for A awaits a response on another replica.
 	late := false
@@ -115,13 +115,15 @@ func TestTelegramConcurrentInterviewEdits(t *testing.T) {
 	if !late {
 		t.Fatal("missing concurrent edit")
 	}
-	const intro = "Oceń wybrane pozycje w ciągu 30 minut od wysłania ankiety. 1 – bardzo nisko, 5 – bardzo wysoko. Najpierw oceń poranek, potem sprawdź pomiary w Doctorine."
-	const legend = "\nA · Wypoczęcie ✅\nB · Energia\nC · Nastrój"
-	f.checkEdit(2, intro+legend+detailsHint, [][]button{bRow, c, {skip}})
+	const intro = "Dzień dobry! Zanim sprawdzisz pomiary, oceń swój poranek. 1 – wcale, 5 – bardzo. Wystarczy jedna odpowiedź. Masz 30 minut od wysłania."
+	const legend = "\nA · Jak bardzo czujesz się wyspany? ✅\nB · Ile masz teraz energii?\nC · W jakim nastroju się obudziłeś? (1 zły, 5 dobry)"
+	const tail = "\nD · Jak trudno było Ci wstać?\nE · Jak bardzo chce Ci się jeszcze spać?\nF · Jak bardzo chce Ci się zacząć dzień?\nWięcej w Doctorine → Dziennik → Dodaj wpis → Poranek."
+	d, e, g := f.buttons[3], f.buttons[4], f.buttons[5]
+	f.checkEdit(2, intro+legend+tail, [][]button{bRow, c, d, e, g, {skip}})
 	f.poll(b, pool)
-	f.checkEdit(2, intro+legend+" ✅"+detailsHint, [][]button{bRow, {skip}})
+	f.checkEdit(2, intro+legend+" ✅"+tail, [][]button{bRow, d, e, g, {skip}})
 	f.poll(b, pool)
-	f.checkEdit(2, "✅ Zapisano\nA · Wypoczęcie ✅\nB · Energia ✅\nC · Nastrój ✅", [][]button{})
+	f.checkEdit(2, intro+strings.Replace(legend, "energii?", "energii? ✅", 1)+" ✅"+tail, [][]button{d, e, g, {skip}})
 	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
 	if err != nil || len(entries) != 3 || f.sends != 2 || f.acks != 4 {
 		t.Fatal("lost or repeated answer", err)

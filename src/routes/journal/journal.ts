@@ -8,6 +8,8 @@ export function scales(): Record<string, string> {
 		energy: tr('Energia', 'Energy'),
 		sleepiness: tr('Senność', 'Sleepiness'),
 		mood: tr('Nastrój', 'Mood'),
+		getting_up: tr('Trudność ze wstaniem', 'Difficulty getting out of bed'),
+		morning_drive: tr('Chęć rozpoczęcia dnia', 'Drive to start the day'),
 		morning_rest: tr('Wypoczęcie po przebudzeniu', 'Rested on waking'),
 		interest: tr('Zainteresowanie', 'Interest'),
 		desire_to_act: tr('Chęć działania', 'Drive to act'),
@@ -26,6 +28,8 @@ export function anchors(): Record<string, [string, string]> {
 		energy: [tr('brak energii', 'no energy'), tr('bardzo dużo energii', 'a lot of energy')],
 		sleepiness: [tr('brak senności', 'not sleepy'), tr('bardzo duża senność', 'very sleepy')],
 		mood: [tr('bardzo zły', 'very bad'), tr('bardzo dobry', 'very good')],
+		getting_up: [tr('bez problemu', 'no difficulty'), tr('bardzo trudno', 'very difficult')],
+		morning_drive: [tr('brak chęci', 'no drive'), tr('bardzo duża chęć', 'very high drive')],
 		morning_rest: [tr('brak wypoczęcia', 'not rested'), tr('pełne wypoczęcie', 'fully rested')],
 		interest: [tr('brak', 'none'), tr('bardzo duże', 'very high')],
 		desire_to_act: [tr('brak chęci', 'no drive'), tr('bardzo duża chęć', 'a lot of drive')],
@@ -121,7 +125,48 @@ export interface Evening {
 	influences?: string[];
 	note?: string;
 }
+export interface Morning {
+	wake?: 'alarm' | 'natural' | 'other';
+	snoozes?: number;
+	awake_minutes?: number;
+	awakenings?: boolean;
+	anxiety?: boolean;
+	fog?: boolean;
+}
+
+export function wakeOptions() {
+	return {
+		natural: tr('Samodzielnie', 'Naturally'),
+		alarm: tr('Budzik', 'Alarm'),
+		other: tr('Inaczej', 'Other')
+	};
+}
+
+export function morningQuestions() {
+	return {
+		awakenings: tr('Pamiętasz wybudzenia w nocy?', 'Do you remember waking during the night?'),
+		anxiety: tr('Niepokój po przebudzeniu?', 'Anxious on waking?'),
+		fog: tr('Zamglenie umysłowe?', 'Brain fog?')
+	};
+}
+
+export function morningSummary(m: Morning) {
+	const answers: string[] = [];
+	if (m.wake) answers.push(wakeOptions()[m.wake]);
+	if (m.snoozes !== undefined)
+		answers.push(tr('Drzemki budzika', 'Alarm snoozes') + ' · ' + m.snoozes);
+	if (m.awake_minutes !== undefined)
+		answers.push(tr('Od pobudki', 'Since waking') + ' · ' + m.awake_minutes + ' min');
+	const labels = morningQuestions();
+	for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
+		if (m[key] !== undefined)
+			answers.push(labels[key] + ' ' + (m[key] ? tr('Tak', 'Yes') : tr('Nie', 'No')));
+	}
+	return answers;
+}
+
 export interface Entry {
+	morning?: Morning;
 	evening?: Evening;
 	source: string;
 	client_id: string;
@@ -146,6 +191,7 @@ export interface Entry {
 
 /** Names an entry. The routine check-in has its own name, so later ones stay distinct. */
 export function entryTitle(entry: Entry): string {
+	if (entry.morning) return tr('Poranek', 'Morning');
 	if (entry.kind === 'evening') return tr('Podsumowanie dnia', 'Evening summary');
 	if (entry.kind === 'context') return contexts()[entry.context ?? ''] ?? '';
 	if (entry.kind === 'check_in' && entry.provenance === 'routine')

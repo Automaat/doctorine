@@ -44,6 +44,7 @@
 	type Action = 'pair' | 'menu' | 'quick' | 'schedule' | 'hide' | 'disconnect';
 	const defaults = {
 		morning: '',
+		after_wake: undefined as boolean | undefined,
 		daytime: 0,
 		evening: '',
 		quiet_start: '22:00',
@@ -269,7 +270,10 @@
 								/></label
 							>
 							<p id="{uid}-morning" class="text-sm text-secondary">
-								{tr('Odpoczynek, energia, nastrój', 'Rest, energy, mood')}
+								{tr(
+									'Wyspanie, energia, nastrój, wstawanie, senność i chęć rozpoczęcia dnia',
+									'Rest, energy, mood, getting up, sleepiness and drive to start the day'
+								)}
 							</p>
 						</div>
 						<div class="field">
@@ -380,6 +384,18 @@
 							/></label
 						>
 					</div>
+					{#if settings.morning}
+						<Checkbox
+							class="-ms-2"
+							checked={settings.after_wake ?? false}
+							onchange={(event) => (settings.after_wake = event.currentTarget.checked)}
+							label={tr('Zapytaj wcześniej po przebudzeniu', 'Ask earlier after waking')}
+							description={tr(
+								'Jeśli Garmin zdąży przesłać koniec snu, ankieta przyjdzie 10–15 minut po pobudce, poza godzinami ciszy. Wymaga zgody na kontekst z Garmina. W pozostałych przypadkach obowiązuje ustawiona godzina.',
+								'If Garmin reports the end of sleep in time, the survey arrives 10–15 minutes after waking, outside quiet hours. Requires Garmin context consent. Otherwise the scheduled time applies.'
+							)}
+						/>
+					{/if}
 					<Checkbox
 						class="-ms-2"
 						bind:checked={settings.paused}

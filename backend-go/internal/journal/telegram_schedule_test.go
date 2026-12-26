@@ -81,7 +81,7 @@ func TestTelegramInterviewDeadlineAfterRestart(t *testing.T) {
 	f.poll(restart, pool)
 	now = sent.Add(30 * time.Minute)
 	f.poll(restart, pool)
-	f.checkEdit(2, "Wygasło\nA · Wypoczęcie ✅\nB · Energia ✅\nC · Nastrój", [][]button{})
+	f.checkEdit(2, "Wygasło\nA · Jak bardzo czujesz się wyspany? ✅\nB · Ile masz teraz energii? ✅\nC · W jakim nastroju się obudziłeś? (1 zły, 5 dobry)\nD · Jak trudno było Ci wstać?\nE · Jak bardzo chce Ci się jeszcze spać?\nF · Jak bardzo chce Ci się zacząć dzień?", [][]button{})
 	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
 	if err != nil || len(entries) != 2 || f.sends != 2 {
 		t.Fatal("wrong partial interview or duplicate delivery", err)
@@ -354,29 +354,29 @@ func TestTelegramInterview(t *testing.T) {
 		}
 	}
 	poll()
-	if f.sends != 2 || len(f.buttons) != 4 || !strings.Contains(f.promptText, "Wypoczęcie") {
+	if f.sends != 2 || len(f.buttons) != 7 || !strings.Contains(f.promptText, "wyspany") {
 		t.Fatal("morning missing")
 	}
 	nonce, _, _ := strings.Cut(f.buttons[0][0].Data, ":")
 	f.queue = append(f.queue, `{"update_id":2,"message":{"text":"discard-me"}}`)
-	for i, action := range []string{"libido", "A6", "A01", "D4", "supplement", "discard-me", "4", "A2", "A5", "later", "B3", "C5", "skip", "C4"} {
+	for i, action := range []string{"libido", "A6", "A01", "G4", "supplement", "discard-me", "4", "A2", "A5", "later", "B3", "C5", "D4", "E2", "F1", "skip", "C4"} {
 		f.queue = append(f.queue, f.callback(i+3, nonce+":"+action))
 	}
-	for range 6 {
+	for range 9 {
 		poll()
 	}
-	if f.acks != 4 || f.sends != 2 {
+	if f.acks != 7 || f.sends != 2 {
 		t.Fatal("unexpected callbacks or prompts", f.acks, f.sends)
 	}
 	completed, err := b.state(ctx, pool)
-	if err != nil || completed.prompt != "" || completed.progress.Answered != 7 {
+	if err != nil || completed.prompt != "" || completed.progress.Answered != 63 {
 		t.Fatal("completed interview still blocks the shortcut", err)
 	}
 	entries, err := list(ctx, pool, 1, "2000-01-01", "2099-12-31", true)
-	if err != nil || len(entries) != 3 {
+	if err != nil || len(entries) != 6 {
 		t.Fatal("incorrect scores", err, len(entries))
 	}
-	remaining := map[string]int{"morning_rest": 2, "energy": 3, "mood": 5}
+	remaining := map[string]int{"morning_rest": 2, "energy": 3, "mood": 5, "getting_up": 4, "sleepiness": 2, "morning_drive": 1}
 	for _, data := range entries {
 		var e Entry
 		if json.Unmarshal(data, &e) != nil || len(e.Scores) != 1 || e.Timezone != b.zone.String() || e.Source != "telegram" {
@@ -448,7 +448,7 @@ func TestTelegramSnooze(t *testing.T) {
 		}
 	}
 	poll()
-	f.queue = append(f.queue, f.callback(2, f.buttons[3][1].Data))
+	f.queue = append(f.queue, f.callback(2, f.buttons[6][1].Data))
 	poll()
 	f.checkEdit(2, "Odłożono o 15 min", [][]button{})
 	s, err := b.state(ctx, pool)
@@ -463,10 +463,10 @@ func TestTelegramSnooze(t *testing.T) {
 		t.Fatal(err)
 	}
 	poll()
-	if f.sends != 3 || len(f.buttons[3]) != 1 {
+	if f.sends != 3 || len(f.buttons[6]) != 1 {
 		t.Fatal("snoozed prompt missing")
 	}
-	f.queue = append(f.queue, f.callback(3, strings.TrimSuffix(f.buttons[3][0].Data, "skip")+"later"), f.callback(4, f.buttons[3][0].Data))
+	f.queue = append(f.queue, f.callback(3, strings.TrimSuffix(f.buttons[6][0].Data, "skip")+"later"), f.callback(4, f.buttons[6][0].Data))
 	poll()
 	f.checkEdit(3, "Pominięto", [][]button{})
 	s, err = b.state(ctx, pool)
@@ -507,7 +507,7 @@ func TestTelegramConcurrentSnooze(t *testing.T) {
 			deferred := tc.stage != "before"
 			snooze := func() {
 				f.onCall = nil
-				f.queue = append(f.queue, f.callback(2, f.buttons[3][1].Data))
+				f.queue = append(f.queue, f.callback(2, f.buttons[6][1].Data))
 				// Only an outstanding send holds the delivery lock and defers the ack.
 				err := replica.poll(ctx, pool)
 				if _, limited := errors.AsType[*rateLimitError](err); limited != deferred || !deferred && err != nil {
@@ -577,7 +577,7 @@ func TestTelegramConcurrentSnooze(t *testing.T) {
 			if err != nil || f.sends != 3 || after.revision != s.revision || after.progress.Shortcut != s.progress.Shortcut {
 				t.Fatal("unexpected automatic menu or shortcut replacement", err)
 			}
-			if tc.failure != "" && (after.progress.Kind != "morning" || !after.progress.Snoozed || !strings.Contains(f.promptText, "Wypoczęcie")) {
+			if tc.failure != "" && (after.progress.Kind != "morning" || !after.progress.Snoozed || !strings.Contains(f.promptText, "wyspany")) {
 				t.Fatal("snoozed interview did not resume")
 			}
 		})
@@ -775,6 +775,7 @@ func TestTelegramScheduledBackoff(t *testing.T) {
 
 func TestTelegramInterviewKeyboards(t *testing.T) {
 	for kind, keys := range map[string][]string{
+		"morning": {"morning_rest", "energy", "mood", "getting_up", "sleepiness", "morning_drive"},
 		"daytime": {"sleepiness", "interest", "focus"},
 		"evening": {"initiation_difficulty", "pleasure", "overload", "day_rating"},
 	} {
