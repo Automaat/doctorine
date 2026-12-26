@@ -57,7 +57,7 @@ private func preview(
     guard !remaining.isEmpty else { throw CalendarFailure.unavailable }
     let response = Data(remaining.removeFirst().utf8)
     pageToken =
-      (try JSONSerialization.jsonObject(with: response) as? [String: Any])?["nextPageToken"]
+      (try? JSONSerialization.jsonObject(with: response) as? [String: Any])?["nextPageToken"]
       as? String
     if pageToken == nil { ids.removeFirst() }
     return response
@@ -258,9 +258,24 @@ enum Scenarios {
       #"{"items":null}"#, #"{"items":{}}"#, #"{"items":[null]}"#,
       #"{"items":[],"nextPageToken":null}"#, #"{"items":[],"nextPageToken":42}"#,
       #"{"items":[],"nextPageToken":""}"#, #"{"items":[],"nextPageToken":" "}"#,
+      #"{"items":[],"nextPageToken":"one","nextPageToken":"two"}"#,
     ] {
-      try await rejects { _ = try JSONDecoder().decode(EventsPage.self, from: Data(body.utf8)) }
+      try await rejects { _ = try EventsPage.decode(Data(body.utf8)) }
     }
+    let populated = #"{"items":[\#(one)],"nextPageToken":"two"}"#
+    for malformed in [
+      #"{"items":[],}"#, "{\"items\":[], \n\t}",
+      #"{"items":[{"status":"cancelled"}, ]}"#,
+      #"{"items":[{"status":"cancelled",}]}"#,
+      #"{"items":[],"items":[\#(one)]}"#,
+      #"{"items":[\#(one)],"it\u0065ms":[]}"#,
+    ] {
+      try await rejects { _ = try await preview([malformed]) }
+      try await rejects { _ = try await preview([populated, malformed]) }
+    }
+    let escaped = #"{"nextPageToken":"a\"b\\c:,}[]","items":[]}"#
+    let continued = try await preview([escaped, #"{"items":[\#(one)]}"#])
+    try check(continued == paged)
     try await rejects { _ = try await preview([more, more, empty]) }
     try await rejects { _ = try await preview([more, "{}"]) }
     try await rejects { _ = try await preview([empty, "{}"], calendars: ["primary", "other"]) }

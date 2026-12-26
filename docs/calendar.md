@@ -99,8 +99,9 @@ defaults a missing list to empty in an example without a field selection.
 It gives no way to distinguish `{}` from an incomplete response here.
 
 The Mac therefore requires HTTP 200 and an explicit `items` array on every
-page. A missing, null or malformed array, an unexpected top-level field
-such as `error`, or a null, blank or repeated page token stops the preview.
+page. The preview stops on a missing, null or malformed array, a trailing
+comma, a duplicate or unexpected top-level field such as `error`, or a
+null, blank or repeated page token.
 Even after an empty array, the Mac [follows each page token](https://developers.google.com/workspace/calendar/api/guides/pagination)
 until the token is absent. Only after every selected calendar finishes can
 the preview report zero activity for a day. If Google omits the array on
