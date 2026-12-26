@@ -3,6 +3,9 @@ package journal
 import (
 	"maps"
 	"testing"
+	"time"
+
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
 func TestEffectiveReportingAccess(t *testing.T) {
@@ -38,20 +41,20 @@ func TestWithinDayObservedChanges(t *testing.T) {
 	legacy := manual("15:00:00Z", 2)
 	legacy.Provenance = ""
 	d := TimelineDay{Ratings: []Rating{last, menu, earlier, first, event, legacy, uncertain}}
-	d.orderRatings()
+	d.orderRatings(nil)
 	if len(d.Ratings) != 7 || d.Ratings[0] != earlier || d.Ratings[1] != first || d.Ratings[2] != last ||
 		!maps.Equal(d.Changes, map[string]int{"energy": 0, "sleepiness": 3}) {
 		t.Fatal(d)
 	}
 	for _, tie := range []Rating{manual("00:50:00Z", 2), manual("01:10:00Z", 5)} {
 		d.Ratings = []Rating{first, last, tie}
-		d.orderRatings()
+		d.orderRatings(nil)
 		if len(d.Changes) != 0 || len(d.Ratings) != 3 {
 			t.Fatal("conflicting endpoints", d)
 		}
 	}
 	d.Ratings = []Rating{first, first}
-	d.orderRatings()
+	d.orderRatings(nil)
 	if len(d.Changes) != 0 || len(d.Ratings) != 2 {
 		t.Fatal("simultaneous observations must not establish change", d)
 	}
@@ -71,7 +74,7 @@ func TestWithinDayLocalMidnight(t *testing.T) {
 	} {
 		bot.ObservedAt = day + "T" + tc.at
 		d := TimelineDay{Day: day, Ratings: []Rating{bot, manual}}
-		d.orderRatings()
+		d.orderRatings(nil)
 		if !maps.Equal(d.Changes, tc.want) || d.Day != day || len(d.Ratings) != 2 || d.Ratings[0] != manual || d.Ratings[1] != bot {
 			t.Fatal("local midnight must only affect the change", d)
 		}
@@ -80,7 +83,7 @@ func TestWithinDayLocalMidnight(t *testing.T) {
 	manual.ObservedAt = day + "T20:30:00-07:00"
 	bot.ObservedAt = day + "T08:30:00+02:00"
 	d := TimelineDay{Day: day, Ratings: []Rating{manual, bot}}
-	d.orderRatings()
+	d.orderRatings(nil)
 	if len(d.Changes) != 0 {
 		t.Fatal("bot answer precedes local midnight", d)
 	}
@@ -103,10 +106,39 @@ func TestWithinDayOffsetEvidence(t *testing.T) {
 		{[]Rating{device, other}, true},
 	} {
 		d := TimelineDay{Day: day, Ratings: append([]Rating{a, b}, tc.evidence...)}
-		d.orderRatings()
+		d.orderRatings(nil)
 		if _, ok := d.Changes["energy"]; ok != tc.want {
 			t.Fatal("only use a known, consistent offset", d)
 		}
+	}
+}
+
+func TestWithinDaySleepOffsetDates(t *testing.T) {
+	const day = "2026-01-15"
+	zone := 540
+	sleep := measurements.GarminContext{
+		Kind: "sleep", Day: day,
+		StartedAt: time.Date(2026, 1, 14, 14, 0, 0, 0, time.UTC), EndedAt: time.Date(2026, 1, 14, 22, 0, 0, 0, time.UTC),
+		StartOffset: &zone, StartProvenance: "device", EndOffset: &zone, EndProvenance: "profile",
+	}
+	offsets := make(dayOffsets)
+	offsets.addSleep([]measurements.GarminContext{sleep})
+	if len(offsets[day]) != 0 || len(offsets["2026-01-14"]) != 1 {
+		t.Fatal("profile or previous date affected the wake date", offsets)
+	}
+	sleep.EndProvenance = "device"
+	offsets.addSleep([]measurements.GarminContext{sleep})
+	d := TimelineDay{Day: day, Ratings: []Rating{
+		{Source: "telegram", TelegramContext: "morning", ObservedAt: day + "T08:30:00+01:00", Mood: 3},
+		{Source: "telegram", TelegramContext: "daytime", ObservedAt: day + "T15:00:00+01:00", Mood: 3},
+	}}
+	d.orderRatings(offsets[day])
+	if delta, ok := d.Changes["mood"]; !ok || delta != 0 {
+		t.Fatal("lost genuine same-day zero", d)
+	}
+	offsets.addObservation(day, day+"T11:00:00+01:00")
+	if d.ratingOffset(offsets[day]) != nil {
+		t.Fatal("conflicting device and journal offsets were treated as consistent")
 	}
 }
 
@@ -118,7 +150,7 @@ func TestWithinDaySpringAndPrecision(t *testing.T) {
 		{Source: "doctorine", Provenance: Routine, ObservedAt: "2026-03-29T03:00:00+02:00", Mood: 4},
 		{Source: "telegram", TelegramContext: "morning", ObservedAt: before, Mood: 5},
 	}}
-	d.orderRatings()
+	d.orderRatings(nil)
 	if d.Ratings[0].ObservedAt != before || d.Ratings[2].ObservedAt != after || d.Changes["mood"] != -3 {
 		t.Fatal(d)
 	}

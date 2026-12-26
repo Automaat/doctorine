@@ -113,13 +113,18 @@ instants and agreement among any scores tied at each endpoint. An unchanged
 score gives zero. Missing endpoints, conflicting ties and single observations
 leave the key absent. No score fills a gap between observations.
 
-Telegram ratings keep their bot date and original timestamp. When the day's
-manual and device ratings supply one consistent offset, the timeline omits
-a change if the endpoints fall on different dates at that offset. For example,
-09:00 at UTC+09 and 17:00 at UTC+01 on the same recorded date span midnight
-at UTC+09. Without a consistent offset, the timeline uses the recorded date
-and makes no assumption about the owner's location. This check affects only
-`changes`. It never moves observations or alters the comparisons API.
+Telegram ratings keep their bot date and original timestamp. The timeline
+checks offsets from current manual and device ratings (including focus),
+meals and naps. With Garmin context consent, each device-recorded sleep
+endpoint also supplies an offset on its own local date. Profile times do
+not count. These additional clocks add no ratings or coverage.
+
+When the offsets agree, the timeline omits a change if its endpoints fall
+on different local dates. For example, 09:00 at UTC+09 and 17:00 at UTC+01
+on the same recorded date span midnight at UTC+09. Without a consistent
+offset, the timeline uses the recorded date and makes no assumption about
+the owner's location. This check affects only `changes`. It never moves
+observations or alters the comparisons API.
 
 Individual Telegram actions, spontaneous ratings, device entries and
 unknown historical context stay visible as observations. They count toward

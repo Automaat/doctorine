@@ -3,10 +3,11 @@ package journal
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Automaat/doctorine/backend-go/internal/measurements"
 )
 
 // RatingAccess describes effective permissions, independently of whether answers exist.
@@ -83,27 +84,50 @@ func (s *ratingSpan) observe(at time.Time, value int) {
 	}
 }
 
-// Only a consistent manual or device offset can check the bot clock against
-// local midnight. Never use the server's zone or guess a zone across a shift.
-func (d *TimelineDay) ratingOffset() *time.Location {
-	var zone *time.Location
-	var offset int
-	for _, r := range d.Ratings {
-		if (r.Source != "doctorine" && r.Source != "device") || strings.HasSuffix(r.ObservedAt, "-00:00") {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, r.ObservedAt)
-		if err != nil {
-			continue
-		}
+// dayOffsets holds only explicit UTC offsets in seconds. No clock-only
+// observation or private journal content is added to the response.
+type dayOffsets map[string][]int
+
+func (o dayOffsets) addObservation(day, observedAt string) {
+	if at, ok := instant(observedAt, ""); ok && at.Format(time.DateOnly) == day {
 		_, seconds := at.Zone()
-		if zone == nil {
-			offset, zone = seconds, time.FixedZone("", seconds)
-		} else if offset != seconds {
-			return nil
+		o[day] = append(o[day], seconds)
+	}
+}
+
+func (o dayOffsets) addSleep(clocks []measurements.GarminContext) {
+	// Each endpoint supplies evidence only on its own device-local date.
+	add := func(at time.Time, minutes *int, provenance string) {
+		if minutes == nil || provenance != "device" {
+			return
+		}
+		day := at.UTC().Add(time.Duration(*minutes) * time.Minute).Format(time.DateOnly)
+		o[day] = append(o[day], *minutes*60)
+	}
+	for _, c := range clocks {
+		if c.Kind == "sleep" {
+			add(c.StartedAt, c.StartOffset, c.StartProvenance)
+			add(c.EndedAt, c.EndOffset, c.EndProvenance)
 		}
 	}
-	return zone
+}
+
+// Only a consistent manual or device offset can check the bot clock against
+// local midnight. Never use the server's zone or guess a zone across a shift.
+func (d *TimelineDay) ratingOffset(offsets []int) *time.Location {
+	for _, r := range d.Ratings {
+		if r.Source != "doctorine" && r.Source != "device" {
+			continue
+		}
+		if at, ok := instant(r.ObservedAt, ""); ok {
+			_, seconds := at.Zone()
+			offsets = append(offsets, seconds)
+		}
+	}
+	if len(offsets) == 0 || slices.Min(offsets) != slices.Max(offsets) {
+		return nil
+	}
+	return time.FixedZone("", offsets[0])
 }
 
 func (s *ratingSpan) comparable(zone *time.Location) bool {
@@ -115,7 +139,7 @@ func (s *ratingSpan) comparable(zone *time.Location) bool {
 
 // Preserve separate answers even at identical instants. Only unambiguous,
 // strictly ordered routine endpoints support a first-to-last difference.
-func (d *TimelineDay) orderRatings() {
+func (d *TimelineDay) orderRatings(offsets []int) {
 	d.Changes = nil
 	slices.SortStableFunc(d.Ratings, func(a, b Rating) int {
 		left, _ := time.Parse(time.RFC3339, a.ObservedAt)
@@ -139,7 +163,7 @@ func (d *TimelineDay) orderRatings() {
 			sleepiness.observe(at, r.Sleepiness)
 		}
 	}
-	zone := d.ratingOffset()
+	zone := d.ratingOffset(offsets)
 	for key, s := range map[string]ratingSpan{"energy": energy, "mood": mood, "sleepiness": sleepiness} {
 		if s.comparable(zone) {
 			if d.Changes == nil {

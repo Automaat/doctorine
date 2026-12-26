@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -60,4 +61,67 @@ func TestWithinDaySnapshot(t *testing.T) {
 	read("alice", 1, true, "new", 2)
 	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"doctorine","purpose":"journal","revision":2,"granted":false}`, 200)
 	read("alice", 1, false, "", 0)
+}
+
+// All five days have the same two bot readings, at 16:30 and 01:00 the
+// next day in UTC+09. Only the source of the owner's offset varies.
+func TestWithinDayJournalAndSleepOffsets(t *testing.T) {
+	f := newSyncFixture(t)
+	f.consent(t)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"journal","revision":1,"granted":true}`, 200)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"telegram","purpose":"reporting","revision":1,"granted":true,"history":"all"}`, 200)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO journal_entries
+ (owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload,telegram_context,report_revision)
+ SELECT 1,'telegram',slot||n||'.sleepiness',1,at::timestamptz,day,false,
+ jsonb_build_object('kind','check_in','observed_at',at,'scores',jsonb_build_object('sleepiness',v)),slot,1
+ FROM generate_series(0,4) n
+ CROSS JOIN (VALUES ('morning','08:30',2),('daytime','17:00',4)) e(slot,clock,v)
+ CROSS JOIN LATERAL (SELECT date '2026-01-12'+n AS day) d
+ CROSS JOIN LATERAL (SELECT day||'T'||clock||':00+01:00' AS at) a;
+ INSERT INTO measurement_sources VALUES (1,'garmin-personal','synthetic',1);
+ INSERT INTO garmin_context(owner_id,source_id,profile,group_id,revision,day,kind,started_at,ended_at,
+ start_offset_minutes,end_offset_minutes,start_provenance,end_provenance)
+ VALUES (1,'garmin-personal','synthetic','sleep',1,'2026-01-16','sleep',
+ '2026-01-16T00:10:00+09:00','2026-01-16T07:00:00+09:00',540,540,'device','device')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(day, revision int, zone, fields string) {
+		t.Helper()
+		f.call(t, "alice", "POST", "journal", fmt.Sprintf(`{"account_id":1,"entry":{"source":"doctorine","client_id":"hidden-%d","revision":%d,"observed_at":"2026-01-%dT10:00:00%s",%s}}`, day, revision, day, zone, fields), 200)
+	}
+	const focus = `"kind":"check_in","provenance":"routine","scores":{"focus":3}`
+	write(12, 1, "+09:00", `"kind":"check_in","provenance":"routine","scores":{"energy":3}`)
+	write(13, 1, "+09:00", focus)
+	write(14, 1, "+09:00", `"kind":"meal","provenance":"spontaneous"`)
+	write(15, 1, "+09:00", `"kind":"nap","provenance":"spontaneous"`)
+	read := func() []journal.TimelineDay {
+		t.Helper()
+		raw := f.call(t, "alice", "GET", "journal/timeline?from=2026-01-12&to=2026-01-16", "", 200)
+		var report journal.Timeline
+		if json.Unmarshal([]byte(raw), &report) != nil || len(report.Days) != 5 || strings.Contains(raw, "hidden-") || strings.Contains(raw, "focus") {
+			t.Fatal("unexpected report or leaked clock evidence")
+		}
+		return report.Days
+	}
+	if read()[4].Changes["sleepiness"] != 2 {
+		t.Fatal("used sleep clock without context permission")
+	}
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"garmin-personal","purpose":"context","revision":1,"granted":true}`, 200)
+	for i, day := range read() {
+		want := 2
+		if i == 0 {
+			want++
+		}
+		if len(day.Changes) != 0 || len(day.Ratings) != want || day.Day != fmt.Sprintf("2026-01-%d", 12+i) {
+			t.Fatalf("unexpected change, date or count on %s: %v, %d", day.Day, day.Changes, len(day.Ratings))
+		}
+	}
+	write(13, 2, "+01:00", focus)
+	f.call(t, "alice", "POST", "journal", `{"account_id":1,"entry":{"source":"doctorine","client_id":"hidden-14","revision":2,"withdrawn":true}}`, 200)
+	f.call(t, "alice", "POST", "consents", `{"account_id":1,"source":"garmin-personal","purpose":"context","revision":2,"granted":false}`, 200)
+	days := read()
+	if days[1].Changes["sleepiness"] != 2 || days[2].Changes["sleepiness"] != 2 || days[4].Changes["sleepiness"] != 2 || len(days[3].Changes) != 0 {
+		t.Fatal("correction, withdrawal or revocation left stale clock evidence")
+	}
 }
