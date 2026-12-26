@@ -68,14 +68,20 @@ func (h handler) consent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		AccountID int `json:"account_id"`
 		Scope
-		Granted  *bool `json:"granted"`
-		Revision int32 `json:"revision"`
+		History  string `json:"history,omitempty"`
+		Granted  *bool  `json:"granted"`
+		Revision int32  `json:"revision"`
 	}
 	if !decode(w, r, &req) || req.AccountID != owner || req.Granted == nil || req.Revision < 1 || !slices.Contains(catalog, req.Scope) {
 		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid consent")
 		return
 	}
-	c := Consent{req.Scope, *req.Granted, req.Revision}
+	reporting := req.Scope == (Scope{"telegram", "reporting"}) && *req.Granted
+	if reporting && req.History != "all" && req.History != "new" || !reporting && req.History != "" {
+		httputil.WriteDetailError(w, http.StatusBadRequest, "Invalid reporting history")
+		return
+	}
+	c := Consent{Scope: req.Scope, Granted: *req.Granted, Revision: req.Revision, History: req.History}
 	respond(w, c, change(ctx, h.pool, owner, c))
 }
 

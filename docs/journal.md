@@ -252,7 +252,7 @@ a conflicting revision to overwrite a different edit.
 `GET /api/consents` returns an array of supported scopes. Each has `source`,
 `purpose`, `granted` and `revision`. Missing settings read as false at revision 0.
 The supported pairs are `doctorine/journal`, `doctorine/sensitive`,
-`telegram/journal`, `garmin-personal/context` for
+`telegram/journal`, `telegram/reporting`, `garmin-personal/context` for
 [Garmin clock evidence and workout categories](../backend-go/internal/garmin/README.md#optional-sleep-and-activity-clocks)
 and `garmin-personal/extended` for
 [stress, recovery and training](../backend-go/internal/garmin/README.md#optional-stress-recovery-and-training).
@@ -268,6 +268,51 @@ individually. Change one scope with `POST /api/consents`.
 Send the next revision for that pair. To revoke, set granted to false. HTTP 200
 returns the setting without account_id. An identical retry of the current
 revision succeeds. Stale grants cannot undo a revocation.
+
+**Telegram ratings in reports** starts off. It controls analysis separately
+from recording, pairing and schedules. Both journal grants must also be on
+for reports to use the answers. Turning off reporting leaves entries available
+to the owner for review, withdrawal and export.
+
+When enabling `telegram/reporting`, include `"history":"new"` for answers saved
+from now on or `"history":"all"` for existing and future answers. Omit history
+on revocation and on other scopes. Switching back to **From now on** starts
+a new revision. The bot stamps the current reporting revision at insertion
+under the same owner lock as permission changes. A retry never changes the
+stamp, even after re-enabling. The current choice is returned in `history`.
+
+#### Source evidence
+
+- The only insertion path is `appendEntry`. Session writes were limited to
+  Doctorine before Telegram support (#506). Since #508 they can also **withdraw**
+  a Telegram entry. Since #513 synced entries and their corrections require
+  the device source. A matching client ID in another source or account has
+  no effect on a Telegram answer.
+- The paired bot validates the sender, chat, current message and nonce.
+  `telegram_poll.go` stores a bare `rand.Text()` ID for one energy action
+  and can append a withdrawal. Quick event buttons also use a bare ID but
+  supply no score. `telegram_buttons.go` has recorded a single interview
+  answer under `nonce.key` since #514. Neither external clients nor the
+  schedule API supply this identifier. No writer has issued a Telegram
+  score correction. The latest revision wins before date and history filters.
+- For pre-032 data the reader recognizes the historical 26-character
+  base32 nonce and requires a matching score suffix. Only a key unique
+  to one historical interview proves its slot. Since #555 both morning
+  and daytime include sleepiness. Ambiguous or unrecognized context stays
+  on the authorized timeline only. No grouping by hour establishes identity.
+- Migration 032 records the bot's context and receipt time independently
+  of the journal timestamp. An evening reply after midnight can refer to
+  the previous day. The receipt is when the server processed the callback,
+  never a claim about the exact tap time. The timeline shows the receipt
+  with its recorded UTC offset and includes the date if it differs from
+  the journal day. Older replies without a receipt show an unknown time.
+  These fields and grant choices follow the existing owner export and cascade
+  deletion paths. No prompt or client ID is returned in report JSON.
+- Upgrade from 031 before running the new code. No backfill or activation is
+  required. Stop writers and report access before migrating down to 031.
+  Rollback drops the new metadata and reporting choices, preserving journal
+  entries and other consents. Older versions do not enforce reporting consent.
+  Keep reports unavailable until 032 and its reader are restored.
 
 To extend the contract, register a source and purpose in the Go
 `internal/journal` catalog and provide a clear display label in the journal UI.

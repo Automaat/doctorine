@@ -55,7 +55,7 @@ func followUp(days []comparisonDay, i int, q ComparisonResult) (observationWindo
 			return w, false
 		}
 		v, ok := d.values[outcome]
-		if !ok {
+		if !ok || v.period == "" {
 			continue
 		}
 		if w.period == "" {
@@ -291,7 +291,7 @@ func (q *ComparisonResult) beforeAfter(days []comparisonDay, date string) {
 			q.EligibleDays++
 			a, ok := after.values["energy"]
 			b, found := before.values["energy"]
-			if !ok || !found || after.conflict || before.conflict || a.period != b.period || after.kind != before.kind {
+			if !ok || !found || after.conflict || before.conflict || a.period == "" || a.period != b.period || after.kind != before.kind {
 				continue
 			}
 			q.ObservedDays++

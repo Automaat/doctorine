@@ -143,7 +143,7 @@ func (b batch) apply(ctx context.Context, tx pgx.Tx, hash string) error {
 	}
 	// Recheck every revision on replay. A session correction supersedes the last receipt.
 	for _, e := range b.Entries {
-		if err := appendEntry(ctx, tx, b.AccountID, device, e); err != nil {
+		if err := appendEntry(ctx, tx, b.AccountID, device, e, telegramOrigin{}); err != nil {
 			return err
 		}
 	}

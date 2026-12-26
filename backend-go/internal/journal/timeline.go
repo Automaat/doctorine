@@ -50,11 +50,15 @@ type TimelineDay struct {
 }
 
 type Rating struct {
-	Source     string `json:"source"`
-	ObservedAt string `json:"observed_at"`
-	Mood       int    `json:"mood,omitempty"`
-	Energy     int    `json:"energy,omitempty"`
-	Recovery   int    `json:"recovery,omitempty"`
+	TelegramContext string `json:"telegram_context,omitempty"`
+	ReceivedAt      string `json:"received_at,omitempty"`
+	Score           string `json:"score,omitempty"`
+	Value           int    `json:"value,omitempty"`
+	Source          string `json:"source"`
+	ObservedAt      string `json:"observed_at"`
+	Mood            int    `json:"mood,omitempty"`
+	Energy          int    `json:"energy,omitempty"`
+	Recovery        int    `json:"recovery,omitempty"`
 }
 
 func (h handler) timeline(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +99,24 @@ func ReadTimeline(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time,
 			result.addRating(e)
 		}
 	}
+	ratings, err := ReadTelegramRatings(ctx, tx, owner, from, to, TelegramTimeline)
+	if err != nil {
+		return Timeline{}, err
+	}
+	for _, r := range ratings {
+		if d := result.day(r.Day); d != nil {
+			rating := Rating{Source: "telegram", ObservedAt: r.ObservedAt, ReceivedAt: r.ReceivedAt, TelegramContext: r.Context}
+			switch r.Key {
+			case "energy":
+				rating.Energy = r.Value
+			case "mood":
+				rating.Mood = r.Value
+			default:
+				rating.Score, rating.Value = r.Key, r.Value
+			}
+			d.Ratings = append(d.Ratings, rating)
+		}
+	}
 	if adapter != nil {
 		signals, err := adapter.Signals(ctx, tx, owner, from, to)
 		if err != nil {
@@ -121,7 +143,7 @@ func ReadTimeline(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time,
 
 func timelineEntries(ctx context.Context, tx pgx.Tx, owner int, from, to time.Time) ([]Entry, error) {
 	rows, err := tx.Query(ctx, `SELECT payload FROM journal_entries j
- WHERE owner_id=$1 AND NOT withdrawn AND
+ WHERE owner_id=$1 AND source IN ('doctorine','device') AND NOT withdrawn AND
  ((local_day BETWEEN $2 AND $3 AND (payload->'scores' ?| ARRAY['energy','mood'] OR payload ? 'recovery'))
    OR (payload->>'kind'='context' AND local_day <= $4 AND
     (local_day >= $5 OR left(payload->>'ended_at',10)::date >= $5 OR

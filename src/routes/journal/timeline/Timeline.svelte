@@ -46,6 +46,17 @@
 	let busy = $state(true);
 	let failed = $state(false);
 	let latest = 0;
+	let suspended = false;
+	function suspend() {
+		suspended = true;
+		latest++;
+		report = undefined;
+	}
+	function resume() {
+		if (!suspended || document.hidden) return;
+		suspended = false;
+		void load(from);
+	}
 	const current = $derived(shiftDay(today, -6));
 	const until = $derived(shiftDay(from, 6) || '9999-12-31');
 
@@ -56,7 +67,7 @@
 	});
 	/** Reads a week. Only the newest request may change the page, so quick steps never mix weeks. */
 	async function load(day: string) {
-		if (!day) return;
+		if (!day || suspended) return;
 		const request = ++latest;
 		busy = true;
 		failed = false;
@@ -180,6 +191,9 @@
 		];
 	}
 </script>
+
+<svelte:document onvisibilitychange={() => (document.hidden ? suspend() : resume())} />
+<svelte:window onpagehide={suspend} onpageshow={resume} />
 
 {#snippet add()}
 	<Button tone="signal" onclick={() => start()}>{tr('Dodaj okres', 'Add period')}</Button>

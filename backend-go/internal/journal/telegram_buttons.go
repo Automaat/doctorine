@@ -165,5 +165,9 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 	if !entry.validate() {
 		return false, ErrConflict
 	}
-	return true, saveLocked(ctx, tx, b.owner, entry)
+	var origin telegramOrigin
+	if entry.Kind == "check_in" {
+		origin = telegramOrigin{s.progress.Kind, now.Format("2006-01-02T15:04:05.000000Z07:00")}
+	}
+	return true, saveLocked(ctx, tx, b.owner, entry, origin)
 }

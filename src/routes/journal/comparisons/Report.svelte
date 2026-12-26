@@ -436,6 +436,17 @@
 								.map((k) => `${(outcomes()[k] ?? k).toLowerCase()} ${c[k] ?? 0}`)
 								.join(', ')})`
 						},
+						...(c.telegram_interview
+							? [
+									{
+										label: tr(
+											'W tym dni z ankietą na Telegramie',
+											'Including days with a Telegram interview'
+										),
+										value: String(c.telegram_interview)
+									}
+								]
+							: []),
 						{
 							label: tr('Dni z innymi wpisami', 'Days with other entries'),
 							value: `${c.spontaneous ?? 0} (${tr('senność', 'sleepiness')} ${c.spontaneous_sleepiness ?? 0}, ${tr('nieznany rodzaj', 'unknown type')} ${c.unknown ?? 0})`
