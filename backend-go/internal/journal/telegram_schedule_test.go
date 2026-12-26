@@ -179,7 +179,7 @@ func pairedInterview(t *testing.T) (*Telegram, *fakeTelegram, *pgxpool.Pool, sch
 		t.Fatal(err)
 	}
 	b.zone = zone
-	if err := change(ctx, pool, 1, Consent{Scope{"telegram", "journal"}, true, 1}); err != nil {
+	if err := change(ctx, pool, 1, Consent{Scope: Scope{"telegram", "journal"}, Granted: true, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.action(ctx, pool, "pair"); err != nil {

@@ -304,3 +304,29 @@ it('formats each clock independently across local midnight and calendar changes'
 	expect(clockText('2026-01-01T01:00:00Z', 0, 'device')).toContain('UTC+00:00');
 	expect(clockText('2026-01-01T01:00:00Z', null, 'unknown')).toContain('time zone unknown');
 });
+
+it('keeps individual and uncertain Telegram scores distinct at the same time', () => {
+	const base = { source: 'telegram', observed_at: '2026-02-01T08:30:00+01:00' };
+	const facts = dayFacts({
+		ratings: [
+			{ ...base, energy: 3, telegram_context: 'menu' },
+			{ ...base, score: 'sleepiness', value: 1, telegram_context: 'unknown' },
+			{ ...base, energy: 4, telegram_context: 'morning' }
+		]
+	} as Day);
+	expect(facts).toEqual([
+		{
+			label: 'Energy',
+			value: '3/5 · Telegram · individual rating, 4/5 · Telegram · morning interview'
+		},
+		{ label: 'Sleepiness', value: '1/5 · Telegram · unknown context' }
+	]);
+});
+it('discards the previous snapshot when the page is restored', async () => {
+	setup();
+	await waitFor(() => expect(fact('HRV')).toBe('0/2'));
+	await fireEvent(window, new Event('pagehide'));
+	expect(screen.queryByText('HRV')).toBeNull();
+	await fireEvent(window, new Event('pageshow'));
+	await waitFor(() => expect(api.get).toHaveBeenCalledTimes(4));
+});

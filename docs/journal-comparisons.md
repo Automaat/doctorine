@@ -20,10 +20,15 @@ schedules, reminders, delivery or the other clients.
   it the catalog and plan remain visible with locked results. Journal-only
   questions work without any connector. Garmin data requires its context
   grant. Missing inputs never authorize collection.
-- With both Doctorine and Telegram journal grants, saved Telegram entries
-  contribute only their local day to `unknown` coverage. The report counts
-  each day once across sources and ignores Telegram scores and clocks.
-  Revoking the Telegram grant removes that contribution on the next read.
+- With both journal grants and [Telegram reporting](journal.md#consent),
+  verified interview answers contribute to routine ratings. Coverage counts
+  each day once across sources. `telegram_interview` counts the subset with
+  verified Telegram interviews. Menu actions, quick events and uncertain
+  interviews contribute no scores, coverage or clocks. An interview alone
+  never establishes an activity attempt. Each period uses the same fresh
+  snapshot and current history permission, including the previous period.
+  Consumers call `journal.ReadTelegramRatings` with `TelegramComparisons`
+  for each inclusive local date range and discard results after that read.
 - Select a private question separately and confirm a single read. Sensitive
   ratings also require the existing sensitive grant. Private dates and
   results stay out of query strings, notifications, Telegram, digests and
@@ -39,10 +44,8 @@ schedules, reminders, delivery or the other clients.
   available event dates.
 - The report is computed on demand in a read-only database snapshot.
   No results or selections are persisted. Existing journal export, correction,
-  withdrawal and account erasure remain authoritative. There is no migration,
-  network collection, deployment step or activation. To roll back, remove
-  the page and route together or restore the previous application version.
-  Existing source records remain intact.
+  withdrawal and account erasure remain authoritative. See [source evidence
+  and rollback](journal.md#source-evidence) for migration 032.
 
 ## API for reports and other consumers
 

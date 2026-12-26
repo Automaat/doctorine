@@ -1,7 +1,8 @@
 import { purposeName, type Grant } from '$lib/deviceSync';
 import { tr } from '$lib/i18n';
 
-export type Consent = Grant;
+export type HistoryChoice = 'new' | 'all';
+export type Consent = Grant & { history?: HistoryChoice };
 
 type Words = { name: string; why?: string };
 export type Row = Words & { consent: Consent };
@@ -37,6 +38,13 @@ function topics(): Topic[] {
 					why: tr(
 						'Dodaje jedną ocenę do wpisu, tylko w Doctorine',
 						'Adds one rating to an entry, only in Doctorine'
+					)
+				},
+				'telegram/reporting': {
+					name: tr('Oceny z Telegrama w raportach', 'Telegram ratings in reports'),
+					why: tr(
+						'Dodaje oceny i godziny odpowiedzi do osi czasu, a odpowiedzi z rozpoznanych ankiet także do porównań. Wymaga obu zgód na wpisy. Wyłączenie ukrywa te dane w raportach i nie przerywa zapisywania.',
+						'Adds ratings and times to the timeline and verified interview answers to comparisons. Both journal permissions must be on. Turning this off hides these data in reports and keeps recording unchanged.'
 					)
 				},
 				'telegram/journal': {

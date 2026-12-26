@@ -25,6 +25,7 @@ const catalog = [
 	'doctorine/journal',
 	'doctorine/sensitive',
 	'telegram/journal',
+	'telegram/reporting',
 	'garmin-personal/context',
 	'garmin-personal/extended',
 	'home-assistant/presence',
@@ -68,7 +69,11 @@ function serve(consents: Consent[]) {
 			({ source, purpose }) => source === next.source && purpose === next.purpose
 		);
 		if (!old || next.revision !== old.revision + 1) throw new Error('conflict');
-		return Object.assign(old, { granted: next.granted, revision: next.revision });
+		return Object.assign(old, {
+			granted: next.granted,
+			revision: next.revision,
+			history: next.history
+		});
 	});
 	return saved;
 }
@@ -77,7 +82,7 @@ it('names every consent the server offers and says in one line what it saves', (
 	for (const lang of ['pl', 'en']) {
 		document.documentElement.lang = lang;
 		const groups = consentGroups(catalog);
-		expect(groups.map(({ rows }) => rows.length)).toEqual([3, 2, 4, 2, 8, 5]);
+		expect(groups.map(({ rows }) => rows.length)).toEqual([4, 2, 4, 2, 8, 5]);
 		const rows = groups.flatMap((group) => group.rows);
 		const movies = rows.find((row) => row.consent.purpose === 'movies');
 		expect(movies?.why).toMatch(
@@ -100,6 +105,7 @@ it('shows the list under its anchor, in Polish by default', async () => {
 	const { container } = render(Consents, { account: 7 });
 	expect(container.querySelector('#consent')).toBeTruthy();
 	await toggle('Wpisy w dzienniku');
+	expect(screen.getByRole('combobox', { name: 'Oceny z Telegrama w raportach' })).toBeTruthy();
 	expect(screen.getAllByRole('switch')).toHaveLength(24);
 	expect(screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)).toEqual([
 		'Dziennik',
@@ -383,4 +389,39 @@ it('saves an explicit private interview schedule and can disable the persistent 
 		revision: 4,
 		schedule: { ...selected, paused: true }
 	});
+});
+
+it('grants reporting with explicit history and revokes it independently', async () => {
+	const reporting = { source: 'telegram', purpose: 'reporting', granted: false, revision: 0 };
+	serve([reporting]);
+	render(Consents, { account: 7 });
+	const choice = await screen.findByRole<HTMLSelectElement>('combobox', {
+		name: 'Telegram ratings in reports'
+	});
+	expect(choice.value).toBe('off');
+	for (const [index, value] of ['new', 'all', 'off'].entries()) {
+		await fireEvent.change(choice, { target: { value } });
+		await waitFor(() => expect(choice.disabled).toBe(false));
+		expect(api.post).toHaveBeenNthCalledWith(index + 1, path, {
+			...reporting,
+			account_id: 7,
+			revision: index + 1,
+			granted: value !== 'off',
+			...(value === 'off' ? {} : { history: value })
+		});
+		expect(choice.value).toBe(value);
+	}
+	expect(api.post).toHaveBeenCalledTimes(3);
+});
+
+it('keeps the confirmed history after a rejected reporting change', async () => {
+	serve([{ source: 'telegram', purpose: 'reporting', granted: true, history: 'new', revision: 3 }]);
+	vi.mocked(api.post).mockRejectedValueOnce(new Error('conflict'));
+	render(Consents, { account: 7 });
+	const choice = await screen.findByRole<HTMLSelectElement>('combobox', {
+		name: 'Telegram ratings in reports'
+	});
+	await fireEvent.change(choice, { target: { value: 'all' } });
+	await screen.findAllByText(unconfirmed);
+	expect(choice.value).toBe('new');
 });

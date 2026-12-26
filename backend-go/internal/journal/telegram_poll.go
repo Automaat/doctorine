@@ -250,7 +250,11 @@ func (b *Telegram) apply(ctx context.Context, tx pgx.Tx, s *telegramState, data 
 	default:
 		return false, nil
 	}
-	if err := saveLocked(ctx, tx, b.owner, entry); err != nil {
+	var origin telegramOrigin
+	if !entry.Withdrawn {
+		origin = telegramOrigin{"menu", entry.ObservedAt}
+	}
+	if err := saveLocked(ctx, tx, b.owner, entry, origin); err != nil {
 		return false, err
 	}
 	return true, nil

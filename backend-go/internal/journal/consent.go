@@ -23,6 +23,7 @@ var catalog = []Scope{
 	{"doctorine", "journal"},
 	{"doctorine", "sensitive"},
 	{"telegram", "journal"},
+	{"telegram", "reporting"},
 	{"garmin-personal", "context"},
 	{"garmin-personal", "extended"},
 	{"home-assistant", "presence"},
@@ -48,8 +49,9 @@ var catalog = []Scope{
 
 type Consent struct {
 	Scope
-	Granted  bool  `json:"granted"`
-	Revision int32 `json:"revision"`
+	Granted  bool   `json:"granted"`
+	Revision int32  `json:"revision"`
+	History  string `json:"history,omitempty"`
 }
 
 // RequireConsent holds the grant against concurrent revocation until tx ends.
@@ -73,7 +75,7 @@ func consentRevision(ctx context.Context, tx pgx.Tx, owner int, scope Scope) (in
 }
 
 func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, error) {
-	rows, err := pool.Query(ctx, `SELECT source,purpose,granted,revision FROM source_consents WHERE owner_id=$1`, owner)
+	rows, err := pool.Query(ctx, `SELECT source,purpose,granted,revision,coalesce(report_history,'') FROM source_consents WHERE owner_id=$1`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +83,7 @@ func consents(ctx context.Context, pool *pgxpool.Pool, owner int) ([]Consent, er
 	saved := make(map[Scope]Consent)
 	for rows.Next() {
 		var c Consent
-		if err := rows.Scan(&c.Source, &c.Purpose, &c.Granted, &c.Revision); err != nil {
+		if err := rows.Scan(&c.Source, &c.Purpose, &c.Granted, &c.Revision, &c.History); err != nil {
 			return nil, err
 		}
 		saved[c.Scope] = c
@@ -118,21 +120,21 @@ func change(ctx context.Context, pool *pgxpool.Pool, owner int, c Consent) error
 			return err
 		}
 		var old Consent
-		err := tx.QueryRow(ctx, `SELECT granted,revision FROM source_consents
- WHERE owner_id=$1 AND source=$2 AND purpose=$3 FOR UPDATE`, owner, c.Source, c.Purpose).Scan(&old.Granted, &old.Revision)
+		err := tx.QueryRow(ctx, `SELECT granted,revision,coalesce(report_history,'') FROM source_consents
+ WHERE owner_id=$1 AND source=$2 AND purpose=$3 FOR UPDATE`, owner, c.Source, c.Purpose).Scan(&old.Granted, &old.Revision, &old.History)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if old.Revision == c.Revision && old.Granted == c.Granted {
+		if old.Revision == c.Revision && old.Granted == c.Granted && old.History == c.History {
 			return nil
 		}
 		if c.Revision != old.Revision+1 {
 			return ErrConflict
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO source_consents(owner_id,source,purpose,granted,revision)
- VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner_id,source,purpose)
- DO UPDATE SET granted=EXCLUDED.granted,revision=EXCLUDED.revision,updated_at=now()`,
-			owner, c.Source, c.Purpose, c.Granted, c.Revision)
+		_, err = tx.Exec(ctx, `INSERT INTO source_consents(owner_id,source,purpose,granted,revision,report_history)
+ VALUES($1,$2,$3,$4,$5,nullif($6,'')) ON CONFLICT(owner_id,source,purpose)
+ DO UPDATE SET granted=EXCLUDED.granted,revision=EXCLUDED.revision,report_history=EXCLUDED.report_history,updated_at=now()`,
+			owner, c.Source, c.Purpose, c.Granted, c.Revision, c.History)
 		if err == nil && c.Source == "telegram" && c.Purpose == "journal" && !c.Granted {
 			return disconnectTelegram(ctx, tx, owner)
 		}

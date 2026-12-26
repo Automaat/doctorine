@@ -261,7 +261,7 @@ func TestTelegramRevokeDuringEdit(t *testing.T) {
 	f.queue = append(f.queue, f.callback(2, s.prompt+":2"))
 	f.onCall = func(method string) {
 		if method == "editMessageText" {
-			if err := change(ctx, pool, 1, Consent{Scope{"telegram", "journal"}, false, 2}); err != nil {
+			if err := change(ctx, pool, 1, Consent{Scope: Scope{"telegram", "journal"}, Granted: false, Revision: 2}); err != nil {
 				t.Fatal(err)
 			}
 		}

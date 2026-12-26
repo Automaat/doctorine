@@ -12,7 +12,7 @@
 	} from '@smykla-skalski/sui';
 	import { api } from '$lib/apiClient';
 	import { tr } from '$lib/i18n';
-	import { consentGroups, keyOf, type Consent } from './consents';
+	import { consentGroups, keyOf, type Consent, type HistoryChoice } from './consents';
 	import Telegram from './Telegram.svelte';
 
 	let { account }: { account: number } = $props();
@@ -49,22 +49,24 @@
 		}
 	}
 
-	function change(consent: Consent) {
+	function change(consent: Consent, history?: HistoryChoice | 'off') {
 		const key = keyOf(consent);
 		if (key in asked) return;
-		asked[key] = !consent.granted;
+		asked[key] = history ? history !== 'off' : !consent.granted;
 		unconfirmed = unconfirmed.filter((other) => other !== key);
-		line = line.then(() => save(key));
+		line = line.then(() => save(key, history === 'off' ? undefined : history));
 	}
 
-	async function save(key: string) {
+	async function save(key: string, history?: HistoryChoice) {
 		const granted = asked[key];
 		const consent = consents?.find((current) => keyOf(current) === key);
-		let confirmed = consent?.granted === granted;
+		let confirmed = consent?.granted === granted && consent?.history === history;
 		if (consent && !confirmed) {
 			try {
 				await api.post('/api/consents', {
-					...consent,
+					source: consent.source,
+					purpose: consent.purpose,
+					...(history ? { history } : {}),
 					account_id: account,
 					granted,
 					revision: consent.revision + 1
@@ -82,8 +84,8 @@
 
 <p id="consent" class="intro">
 	{tr(
-		'Włącz tylko to, co chcesz zapisywać. Po wyłączeniu nowe dane przestają się zapisywać, a dotychczasowe zostają. Urządzenia łączysz osobno w',
-		'Turn on only what you want to save. Turning a consent off stops new data and keeps what is already saved. You connect devices separately in'
+		'Wybierz, co zapisywać i co pokazywać w raportach. Wyłączenie zapisu zachowuje dotychczasowe dane. Urządzenia łączysz osobno w',
+		'Choose what to save and what to show in reports. Turning off recording keeps existing data. You connect devices separately in'
 	)}
 	<Link href="/settings/connections">{tr('połączeniach', 'connections')}</Link>.
 </p>
@@ -102,13 +104,34 @@
 							error={unconfirmed.includes(key) ? problem : null}
 						>
 							{#snippet control({ id, describedby })}
-								<Switch
-									bare
-									{id}
-									aria-describedby={describedby}
-									pending={key in asked}
-									bind:checked={() => asked[key] ?? consent.granted, () => change(consent)}
-								/>
+								{#if key === 'telegram/reporting'}
+									<select
+										class="native-field"
+										{id}
+										aria-describedby={describedby}
+										disabled={key in asked}
+										value={consent.granted ? consent.history : 'off'}
+										onchange={(event) => {
+											const node = event.currentTarget;
+											const choice = node.value;
+											node.value = consent.history ?? 'off';
+											if (choice === 'new' || choice === 'all' || choice === 'off')
+												change(consent, choice);
+										}}
+									>
+										<option value="off">{tr('Wyłączone', 'Off')}</option>
+										<option value="new">{tr('Tylko od teraz', 'From now on')}</option>
+										<option value="all">{tr('Także wcześniejsze', 'Include past ratings')}</option>
+									</select>
+								{:else}
+									<Switch
+										bare
+										{id}
+										aria-describedby={describedby}
+										pending={key in asked}
+										bind:checked={() => asked[key] ?? consent.granted, () => change(consent)}
+									/>
+								{/if}
 							{/snippet}
 						</SettingRow>
 					{/each}

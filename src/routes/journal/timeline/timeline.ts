@@ -1,7 +1,7 @@
 import { formatDate } from '$lib/format';
 import { tr } from '$lib/i18n';
 import { measureText, metricName } from '$lib/metrics';
-import type { Entry } from '../journal';
+import { scales, type Entry } from '../journal';
 
 export interface Period extends Entry {
 	context: string;
@@ -38,7 +38,17 @@ export interface Day {
 	clock_status: string;
 	clocks: Clock[] | null;
 	ratings:
-		| { source: string; observed_at: string; mood?: number; energy?: number; recovery?: number }[]
+		| {
+				source: string;
+				observed_at: string;
+				telegram_context?: string;
+				received_at?: string;
+				score?: string;
+				value?: number;
+				mood?: number;
+				energy?: number;
+				recovery?: number;
+		  }[]
 		| null;
 	readings: Reading[] | null;
 	signals:
@@ -79,6 +89,13 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 	for (const rating of (day.ratings ?? []).toSorted((a, b) =>
 		a.observed_at.localeCompare(b.observed_at)
 	)) {
+		if (rating.source === 'telegram') {
+			const context = telegramContext(rating.telegram_context);
+			const key = rating.score ?? (rating.energy !== undefined ? 'energy' : 'mood');
+			const value = rating.value ?? rating.energy ?? rating.mood;
+			if (value !== undefined) add(scales()[key] ?? key, `${value}/5 · Telegram · ${context}`);
+			continue;
+		}
 		if (rating.energy) add(tr('Energia', 'Energy'), `${rating.energy}/5`);
 		if (rating.mood) add(tr('Nastrój', 'Mood'), `${rating.mood}/5`);
 		if (rating.recovery) add(tr('Regeneracja', 'Recovery'), `${rating.recovery}/5`);
@@ -88,6 +105,21 @@ export function dayFacts(day: Day): { label: string; value: string }[] {
 	for (const reading of (day.readings ?? []).toSorted((a, b) => rank(a.metric) - rank(b.metric)))
 		add(readingName(reading), measureText(reading.value, reading.unit));
 	return [...facts].map(([label, values]) => ({ label, value: values.join(', ') }));
+}
+
+function telegramContext(kind?: string) {
+	switch (kind) {
+		case 'morning':
+			return tr('ankieta poranna', 'morning interview');
+		case 'daytime':
+			return tr('ankieta dzienna', 'daytime interview');
+		case 'evening':
+			return tr('ankieta wieczorna', 'evening interview');
+		case 'menu':
+			return tr('pojedyncza ocena', 'individual rating');
+		default:
+			return tr('nieznany kontekst', 'unknown context');
+	}
 }
 
 export function readingName(reading: Reading) {

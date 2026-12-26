@@ -66,8 +66,11 @@ journal entries overlapping the range or supplying a recovery marker) and
   can overlap. Compare the observed series and self-reported recovery.
   No score, trend or health conclusion is inferred.
 - `ratings` contains the journal source, original timestamp and available
-  mood, energy or event recovery scores. The timeline omits private notes
-  and other scores. Coverage counts dates with at least one observation for
+  mood, energy or event recovery scores. With [Telegram reporting](journal.md#consent),
+  the timeline also shows authorized Telegram ratings. Each has a
+  `telegram_context` of `morning`, `daytime`, `evening`, `menu` or `unknown`
+  and a `received_at` timestamp when captured. Additional scales use `score`
+  and `value`. The timeline omits private notes. Coverage counts dates with at least one observation for
   each category. A missing value stays unknown.
 - `clocks` preserves [both Garmin endpoints](../backend-go/internal/measurements/README.md#garmin-context),
   including exact minutes, independent provenance, source, profile, group,
