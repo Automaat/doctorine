@@ -453,7 +453,7 @@
 						},
 						{
 							label: tr('Próba zaczęcia czynności', 'Trying to start an activity'),
-							value: `${tr('zaczęta', 'started')} ${c.attempted ?? 0}, ${tr('bez próby', 'not tried')} ${c.no_attempt ?? 0}, ${tr('bez okazji', 'no chance')} ${c.no_opportunity ?? 0}, ${tr('bez odpowiedzi', 'no answer')} ${c.attempt_missing ?? 0}`
+							value: `${tr('zaczęta', 'started')} ${c.attempted ?? 0}, ${tr('próba bez rozpoczęcia', 'tried but did not start')} ${c.tried_not_started ?? 0}, ${tr('bez próby', 'not tried')} ${c.no_attempt ?? 0}, ${tr('bez okazji', 'no chance')} ${c.no_opportunity ?? 0}, ${tr('bez odpowiedzi', 'no answer')} ${c.attempt_missing ?? 0}`
 						},
 						{
 							label: tr('Dni z pomiarem', 'Days with a measurement'),

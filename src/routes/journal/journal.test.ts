@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { toast } from '@smykla-skalski/sui';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '$lib/apiClient';
-import { journalGroups, localTime, minutes, propose, type Entry } from './journal';
+import { amountText, journalGroups, localTime, minutes, propose, type Entry } from './journal';
 import Journal from './Journal.svelte';
 import { stubDialogs } from '$lib/testDialogs';
 import { acts, choose, rate, rated } from './testing';
@@ -41,7 +41,7 @@ async function setup(enabled = true, events: Entry[] = []) {
 	if (enabled) await skipCheckIn();
 }
 const button = (name: string) => screen.getByRole('button', { name });
-const phraseField = 'One event, in Polish';
+const phraseField = 'One event';
 async function describe(text: string) {
 	await fireEvent.input(await screen.findByLabelText(phraseField), { target: { value: text } });
 	await fireEvent.click(button('Next'));
@@ -316,6 +316,92 @@ it('fails closed on ambiguous, invalid or unsupported text', () => {
 	});
 	expect(minutes(propose('Drzemka 23:45 30 min', '2026-07-14') as Entry)).toBe(30);
 });
+it('reads caffeine times and units without assuming a dose', () => {
+	const day = '2026-10-25';
+	expect(propose('Coffee at 02:30 +02:00', day)).toEqual({
+		kind: 'caffeine',
+		observed_at: day + 'T02:30:00+02:00'
+	});
+	expect(propose('Kofeina o 02:30+01:00 0 mg', day)).toEqual({
+		kind: 'caffeine',
+		observed_at: day + 'T02:30:00+01:00',
+		amount: 0,
+		unit: 'mg'
+	});
+	expect(propose('Kawa o 10:15 42,5 mg', day)).toMatchObject({ amount: 42.5, unit: 'mg' });
+	expect(propose('Caffeine at 9:15 240 ml', day)).toMatchObject({ amount: 240, unit: 'ml' });
+	for (const suffix of [
+		'0 ml',
+		'-2 mg',
+		'100001 mg',
+		'1 cup',
+		'60',
+		'60 mg and coffee',
+		'+14:01',
+		'-00:00'
+	]) {
+		expect(propose('Coffee at 08:00 ' + suffix, day)).toBeNull();
+	}
+});
+
+it('rejects ambiguous time ranges and thousands separators in a caffeine preview', () => {
+	const day = '2026-07-14';
+	for (const phrase of [
+		'Kawa 10:00-11:00',
+		'Coffee at 10:00 1,000 ml',
+		'Coffee at 10:00 1,000 mg',
+		'Kawa o 10:00 1.000 mg'
+	]) {
+		expect(propose(phrase, day)).toBeNull();
+	}
+	expect(propose('Coffee at 10:00 -04:00 1000 ml', day)).toEqual({
+		kind: 'caffeine',
+		observed_at: day + 'T10:00:00-04:00',
+		amount: 1000,
+		unit: 'ml'
+	});
+});
+
+it('labels caffeine dose separately from volume and unknown dose', () => {
+	const entry: Entry = {
+		source: 'doctorine',
+		client_id: 'cup',
+		revision: 1,
+		kind: 'caffeine',
+		observed_at: '2026-06-02T09:00:00Z'
+	};
+	expect(amountText(entry)).toBe('Caffeine dose unknown');
+	expect(amountText({ ...entry, amount: 0, unit: 'mg' })).toBe('0 mg');
+	expect(amountText({ ...entry, amount: 0.001, unit: 'mg' })).toBe('0.001 mg');
+	expect(amountText({ ...entry, amount: 250, unit: 'ml' })).toBe('250 ml · Caffeine dose unknown');
+	document.documentElement.lang = 'pl';
+	expect(amountText({ ...entry, amount: 42.5, unit: 'mg' })).toBe('42,5 mg');
+	expect(amountText(entry)).toBe('Dawka kofeiny nieznana');
+});
+
+it('previews an English caffeine entry and saves an explicit zero only on confirmation', async () => {
+	await setup();
+	await describe('Coffee at 10:00 +05:45 0 mg');
+	expect((screen.getByLabelText('Caffeine dose (optional)') as HTMLInputElement).value).toBe('0');
+	expect(api.post).not.toHaveBeenCalled();
+	vi.mocked(api.post).mockResolvedValueOnce({ day: '2026-07-14' });
+	await fireEvent.click(button('Save entry'));
+	await announced();
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			source: 'doctorine',
+			client_id: expect.any(String),
+			revision: 1,
+			kind: 'caffeine',
+			provenance: 'spontaneous',
+			observed_at: expect.stringMatching(/T10:00:00\+05:45$/),
+			amount: 0,
+			unit: 'mg'
+		}
+	});
+});
+
 it('previews locally and discards without writing', async () => {
 	await setup();
 	await describe('Energia 3 o 10:20');
@@ -621,7 +707,10 @@ it('separates dates, clock hours, repeated hours, sources and daily check-ins', 
 		{ ...manual, client_id: 'voluntary', provenance: 'spontaneous' },
 		{ ...manual, client_id: 'routine', provenance: 'routine' },
 		{ ...manual, client_id: 'routine2', provenance: 'routine' },
-		{ ...manual, client_id: 'attempt', activity_attempt: 'attempted' }
+		{ ...manual, client_id: 'attempt', activity_attempt: 'attempted' },
+		{ ...manual, client_id: 'answer-no', yawned: false },
+		{ ...manual, client_id: 'answer-yes', uneasy: true },
+		{ ...manual, client_id: 'boredom', bored: false }
 	];
 	expect(journalGroups(entries).size).toBe(entries.length);
 });

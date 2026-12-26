@@ -23,31 +23,37 @@ type (
 )
 
 const (
-	Routine       Provenance      = "routine"
-	Spontaneous   Provenance      = "spontaneous"
-	Attempted     ActivityAttempt = "attempted"
-	NoAttempt     ActivityAttempt = "no_attempt"
-	NoOpportunity ActivityAttempt = "no_opportunity"
+	Routine         Provenance      = "routine"
+	Spontaneous     Provenance      = "spontaneous"
+	Attempted       ActivityAttempt = "attempted"
+	TriedNotStarted ActivityAttempt = "tried_not_started"
+	NoAttempt       ActivityAttempt = "no_attempt"
+	NoOpportunity   ActivityAttempt = "no_opportunity"
 )
 
 type Observation struct {
-	Morning         *Morning        `json:"morning,omitempty"`
-	Evening         *Evening        `json:"evening,omitempty"`
-	Kind            string          `json:"kind,omitempty"`
-	Provenance      Provenance      `json:"provenance,omitempty"`
-	ActivityAttempt ActivityAttempt `json:"activity_attempt,omitempty"`
-	ObservedAt      string          `json:"observed_at,omitempty"`
-	EndedAt         string          `json:"ended_at,omitempty"`
-	Timezone        string          `json:"timezone,omitempty"`
-	Day             string          `json:"day,omitempty"`
-	Scores          map[string]int  `json:"scores,omitempty"`
-	Activity        string          `json:"activity,omitempty"`
-	Intensity       *int            `json:"intensity,omitempty"`
-	Recovery        *int            `json:"recovery,omitempty"`
-	Amount          *float64        `json:"amount,omitempty"`
-	Unit            string          `json:"unit,omitempty"`
-	Context         string          `json:"context,omitempty"`
-	Confirmed       bool            `json:"confirmed,omitempty"`
+	Morning              *Morning        `json:"morning,omitempty"`
+	Evening              *Evening        `json:"evening,omitempty"`
+	Kind                 string          `json:"kind,omitempty"`
+	Provenance           Provenance      `json:"provenance,omitempty"`
+	ActivityAttempt      ActivityAttempt `json:"activity_attempt,omitempty"`
+	AfterStartDifficulty *int            `json:"after_start_difficulty,omitempty"`
+	Yawned               *bool           `json:"yawned,omitempty"`
+	Bored                *bool           `json:"bored,omitempty"`
+	Uneasy               *bool           `json:"uneasy,omitempty"`
+	SingleTopic          *bool           `json:"single_topic,omitempty"`
+	ObservedAt           string          `json:"observed_at,omitempty"`
+	EndedAt              string          `json:"ended_at,omitempty"`
+	Timezone             string          `json:"timezone,omitempty"`
+	Day                  string          `json:"day,omitempty"`
+	Scores               map[string]int  `json:"scores,omitempty"`
+	Activity             string          `json:"activity,omitempty"`
+	Intensity            *int            `json:"intensity,omitempty"`
+	Recovery             *int            `json:"recovery,omitempty"`
+	Amount               *float64        `json:"amount,omitempty"`
+	Unit                 string          `json:"unit,omitempty"`
+	Context              string          `json:"context,omitempty"`
+	Confirmed            bool            `json:"confirmed,omitempty"`
 }
 
 var (
@@ -84,7 +90,7 @@ func validScale(n *int) bool { return n == nil || *n >= 1 && *n <= 5 }
 
 func (o *Observation) validCheckIn() bool {
 	switch o.ActivityAttempt {
-	case "", Attempted, NoAttempt, NoOpportunity:
+	case "", Attempted, TriedNotStarted, NoAttempt, NoOpportunity:
 	default:
 		return false
 	}
@@ -92,6 +98,9 @@ func (o *Observation) validCheckIn() bool {
 	_, pleasure := o.Scores["pleasure"]
 	_, desire := o.Scores["desire_to_act"]
 	legacy := o.ActivityAttempt == "" && o.Provenance == "" && !desire
+	if o.AfterStartDifficulty != nil && (o.ActivityAttempt != Attempted || !validScale(o.AfterStartDifficulty)) {
+		return false
+	}
 	if pleasure && o.ActivityAttempt != Attempted && !legacy {
 		return false
 	}
@@ -106,11 +115,33 @@ func (o *Observation) validCheckIn() bool {
 			return false
 		}
 	}
-	return (len(o.Scores) > 0 || o.ActivityAttempt != "" || o.Morning != nil) && o.Activity == "" && o.Intensity == nil &&
+	return (o.hasCheckInAnswer() || o.Morning != nil) && o.Activity == "" && o.Intensity == nil &&
 		o.Recovery == nil && o.Amount == nil && o.EndedAt == ""
 }
 
+func (o *Observation) hasCheckInAnswer() bool {
+	return len(o.Scores) > 0 || o.ActivityAttempt != "" || o.Yawned != nil || o.Bored != nil || o.Uneasy != nil
+}
+
+// CaffeineDoseMG distinguishes a reported dose (including zero) from drink volume.
+func (o *Observation) CaffeineDoseMG() (float64, bool) {
+	if o.Kind != "caffeine" || o.Unit != "mg" || o.Amount == nil {
+		return 0, false
+	}
+	return *o.Amount, true
+}
+
 func (o *Observation) validValues(source string) bool {
+	ownerCheckIn := source == "doctorine" && o.Kind == "check_in"
+	if !ownerCheckIn && (o.AfterStartDifficulty != nil || o.Yawned != nil || o.Uneasy != nil) {
+		return false
+	}
+	if o.Bored != nil && !ownerCheckIn && (source != "doctorine" || o.Kind != "yawning") {
+		return false
+	}
+	if o.SingleTopic != nil && (source != "doctorine" || o.Kind != "absorption") {
+		return false
+	}
 	if o.Morning != nil && (source != "doctorine" || o.Kind != "check_in" || o.Evening != nil || !o.Morning.valid()) {
 		return false
 	}
@@ -151,7 +182,10 @@ func (o *Observation) validValues(source string) bool {
 		strings.TrimSpace(o.Activity) != o.Activity || strings.IndexFunc(o.Activity, unicode.IsControl) >= 0 {
 		return false
 	}
-	if o.Amount == nil && o.Unit != "" || o.Amount != nil && (*o.Amount <= 0 || *o.Amount > 100000) {
+	if o.Amount == nil && o.Unit != "" || o.Amount != nil && (*o.Amount < 0 || *o.Amount > 100000) {
+		return false
+	}
+	if o.Amount != nil && *o.Amount == 0 && (source != "doctorine" || o.Kind != "caffeine" || o.Unit != "mg") {
 		return false
 	}
 	if o.Kind == "check_in" {

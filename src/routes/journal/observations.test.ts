@@ -118,14 +118,16 @@ it('names a bad offset next to its field and keeps the answers', async () => {
 	expect(api.post).not.toHaveBeenCalled();
 });
 
-it.each(['no_attempt', 'no_opportunity'])(
+it.each(['no_attempt', 'no_opportunity', 'tried_not_started'])(
 	'records %s alone and clears stale enjoyment',
 	async (value) => {
 		edit({ provenance: 'routine' }, true);
 		expect(scale(enjoyment)).toBeNull();
 		await choose(question, 'attempted');
 		await rate(enjoyment, 4);
+		await rate('Difficulty continuing the same activity', 1);
 		await choose(question, value);
+		expect(scale('Difficulty continuing the same activity')).toBeNull();
 		expect(scale(enjoyment)).toBeNull();
 		expect(api.post).not.toHaveBeenCalled();
 		await click('Save');
@@ -140,6 +142,182 @@ it.each(['no_attempt', 'no_opportunity'])(
 		});
 	}
 );
+
+it('pairs difficulty before and after the same actual start', async () => {
+	edit({ provenance: 'routine' }, true);
+	await rate('Difficulty getting started', 5);
+	await choose(question, 'attempted');
+	await rate('Difficulty continuing the same activity', 2);
+	await click('Save');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			...seed,
+			revision: 1,
+			provenance: 'routine',
+			activity_attempt: 'attempted',
+			scores: { initiation_difficulty: 5 },
+			after_start_difficulty: 2
+		}
+	});
+});
+
+it('saves explicit negatives without requiring a rating or filling skipped answers', async () => {
+	edit({ provenance: 'routine' }, true);
+	await choose('Are you yawning now?', 'false');
+	await choose('Do you feel uneasy now?', 'true');
+	await click('Save');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, revision: 1, provenance: 'routine', yawned: false, uneasy: true }
+	});
+});
+
+it('preserves the original timestamp and explicit boredom on a yawning correction', async () => {
+	const initial: Entry = {
+		...seed,
+		kind: 'yawning',
+		revision: 1,
+		provenance: 'spontaneous',
+		bored: false
+	};
+	edit(initial);
+	await rate('Sleepiness', 4);
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...initial, revision: 2, scores: { sleepiness: 4 } }
+	});
+});
+
+it('records single-topic absorption only when the owner confirms it', async () => {
+	edit({ kind: 'absorption' });
+	await choose('Did a single topic absorb you?', 'true');
+	await fireEvent.input(screen.getByLabelText('Duration in minutes'), { target: { value: '30' } });
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			...seed,
+			revision: 1,
+			kind: 'absorption',
+			provenance: 'spontaneous',
+			single_topic: true,
+			ended_at: '2026-02-01T23:00:00.123456-03:00'
+		}
+	});
+});
+
+it('keeps drink volume separate from an explicit zero dose on correction', async () => {
+	edit({ kind: 'caffeine', revision: 1, amount: 200, unit: 'ml' });
+	expect((screen.getByLabelText('Drink volume (optional)') as HTMLInputElement).value).toBe('200');
+	await choose('Unit', 'mg');
+	const dose = screen.getByLabelText('Caffeine dose (optional)') as HTMLInputElement;
+	expect(dose.value).toBe('');
+	await fireEvent.input(dose, { target: { value: '0' } });
+	expect(dose.checkValidity()).toBe(true);
+	await click('Save entry');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: { ...seed, revision: 2, kind: 'caffeine', amount: 0, unit: 'mg' }
+	});
+});
+
+it.each([true, false])(
+	'offers the local offset on a saved caffeine date change, use local %s',
+	async (useLocal) => {
+		const clock = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (
+			this: Date
+		) {
+			return this.getDate() === 24 ? -120 : -60;
+		});
+		try {
+			edit({ kind: 'caffeine', revision: 1, observed_at: '2026-10-24T10:00:00+02:00' });
+			const date = screen.getByLabelText('Date and time');
+			await fireEvent.input(date, { target: { value: '2026-10-26T10:00' } });
+			await fireEvent.change(date);
+			const zone = screen.getByLabelText('UTC offset') as HTMLInputElement;
+			expect(zone.closest('details')?.open).toBe(true);
+			expect(zone.value).toBe('+02:00');
+			expect(screen.getByText(/UTC\+02:00 is selected/)).toBeTruthy();
+			if (useLocal) await click('Use UTC+01:00');
+			await click('Save entry');
+			expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+				account_id: 7,
+				entry: {
+					...seed,
+					kind: 'caffeine',
+					revision: 2,
+					observed_at: '2026-10-26T10:00:00' + (useLocal ? '+01:00' : '+02:00')
+				}
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	}
+);
+
+it.each([
+	['01', '+01:00', '07', '+02:00', undefined],
+	['07', '+02:00', '01', '+01:00', undefined],
+	['01', '+01:00', '07', '+02:00', '+02:00'],
+	['01', '+01:00', '07', '+02:00', '+05:45']
+] as const)(
+	'undoes a caffeine date change from month %s (%s) to %s (%s), manual offset %s',
+	async (month, saved, otherMonth, suggested, manual) => {
+		const clock = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (
+			this: Date
+		) {
+			return this.getMonth() === 6 ? -120 : -60;
+		});
+		try {
+			const original = `2025-${month}-19T10:00`;
+			const stamp = original + ':23.123456';
+			edit({ kind: 'caffeine', revision: 1, observed_at: stamp + saved });
+			const date = screen.getByLabelText('Date and time');
+			const zone = screen.getByLabelText('UTC offset') as HTMLInputElement;
+			await fireEvent.input(date, { target: { value: `2025-${otherMonth}-19T10:00` } });
+			await fireEvent.change(date);
+			await click('Use UTC' + suggested);
+			expect(zone.value).toBe(suggested);
+			if (manual) {
+				await fireEvent.input(zone, { target: { value: '' } });
+				await fireEvent.input(zone, { target: { value: manual } });
+			}
+			await fireEvent.input(date, { target: { value: original } });
+			await fireEvent.change(date);
+			expect(zone.value).toBe(manual ?? saved);
+			await click('Save entry');
+			expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+				account_id: 7,
+				entry: { ...seed, kind: 'caffeine', revision: 2, observed_at: stamp + (manual ?? saved) }
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	}
+);
+
+it('removes the unit with a cleared dose and keeps seconds on an offset correction', async () => {
+	document.documentElement.lang = 'pl';
+	edit({ kind: 'caffeine', revision: 1, amount: 80, unit: 'mg' });
+	await fireEvent.input(screen.getByLabelText('Dawka kofeiny (opcjonalnie)'), {
+		target: { value: '' }
+	});
+	await fireEvent.input(screen.getByLabelText('Przesunięcie względem UTC'), {
+		target: { value: '+05:45' }
+	});
+	await click('Zapisz wpis');
+	expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/journal', {
+		account_id: 7,
+		entry: {
+			...seed,
+			revision: 2,
+			kind: 'caffeine',
+			observed_at: '2026-02-01T22:30:00.123456+05:45'
+		}
+	});
+});
 
 it('preserves independent ratings, offset and precision through an explicit correction', async () => {
 	const initial: Entry = {

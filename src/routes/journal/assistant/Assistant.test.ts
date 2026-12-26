@@ -182,6 +182,8 @@ it('keeps spontaneous and inapplicable observations separate and confirms one ed
 				mood: 2,
 				spontaneous: 25,
 				spontaneous_sleepiness: 19,
+				attempted: 1,
+				tried_not_started: 3,
 				no_attempt: 2,
 				no_opportunity: 1
 			};
@@ -190,6 +192,7 @@ it('keeps spontaneous and inapplicable observations separate and confirms one ed
 	await click(optIn);
 	await click(ask);
 	await screen.findByRole('radiogroup', { name: 'Sleepiness' });
+	expect([fact('Activity started'), fact('Tried but did not start')]).toEqual(['1', '3']);
 	expect([fact('Not tried'), fact('No chance'), fact('Days with other entries')]).toEqual([
 		'2',
 		'1',

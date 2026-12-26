@@ -194,7 +194,7 @@
 		if (!proposal) {
 			phraseError = tr(
 				'Wpisz jedno zdarzenie z dokładną godziną, na przykład „Drzemka o 14:30 przez 20 minut”',
-				'Write one event with its exact time in Polish, such as “Drzemka o 14:30 przez 20 minut”'
+				'Write one event with its exact time, such as “Coffee at 10:00 80 mg”'
 			);
 			return;
 		}
@@ -425,13 +425,13 @@
 						<Disclosure summary={tr('Zapisz jednym zdaniem', 'Write it as a sentence')}>
 							<form class="phrase" onsubmit={preview}>
 								<label class="field-label"
-									><span>{tr('Jedno zdarzenie', 'One event, in Polish')}</span>
+									><span>{tr('Jedno zdarzenie', 'One event')}</span>
 									<TextInput
 										bind:value={text}
 										maxlength={240}
 										autocomplete="off"
 										spellcheck={false}
-										placeholder="Drzemka o 14:30 przez 20 minut"
+										placeholder={tr('Kawa o 10:00 80 mg', 'Coffee at 10:00 80 mg')}
 										oninput={() => (phraseError = '')}
 									/>
 								</label>
@@ -441,7 +441,7 @@
 							<p class="mt-2 text-sm text-secondary">
 								{tr(
 									'Na przykład „Energia 4 o 08:15” albo „Kawa o 10:00 80 mg”. Tekst zostaje na tym urządzeniu, a przed zapisem zobaczysz gotowy wpis.',
-									'This box reads Polish only, such as “Energia 4 o 08:15” or “Kawa o 10:00 80 mg”. The text stays on this device and you review the entry before saving.'
+									'Try “Coffee at 10:00 80 mg”. Use Polish for other events, such as “Energia 4 o 08:15”. The text stays on this device and you review the entry before saving.'
 								)}
 							</p>
 						</Disclosure>

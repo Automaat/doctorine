@@ -52,7 +52,7 @@ function fixture(failFirst = false, more: Partial<Comparison>[] = [], initial = 
 				JSON.stringify({
 					from: request.from,
 					to: request.to,
-					coverage: { no_attempt: 1, no_opportunity: 2 },
+					coverage: { attempted: 4, tried_not_started: 3, no_attempt: 1, no_opportunity: 2 },
 					plan: ['energy'],
 					offset_days: [],
 					context_days: [],
@@ -90,7 +90,9 @@ it('opens all questions without private access, and pauses the plan independentl
 	expect(screen.getByText('0 of 4 pairs')).toBeTruthy();
 	expect(screen.getByText('Private, Prywatna data')).toBeTruthy();
 	expect(screen.queryByText('Need consent')).toBeNull();
-	expect(screen.getByText(/not tried 1, no chance 2/)).toBeTruthy();
+	expect(
+		screen.getByText(/started 4, tried but did not start 3, not tried 1, no chance 2/)
+	).toBeTruthy();
 	expect(calls[0]).toMatchObject({ account_id: 11, question: 'all' });
 	expect(calls[0].private).toBeUndefined();
 	await fireEvent.click(button('Pause the plan'));

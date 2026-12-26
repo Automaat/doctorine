@@ -133,7 +133,7 @@ func (d *comparisonDay) addEntries(entries []Entry, coverage map[string]int) {
 			}
 		}
 	}
-	if seen["routine"] && !seen["attempted"] && !seen["no_attempt"] && !seen["no_opportunity"] {
+	if seen["routine"] && !seen["attempted"] && !seen["tried_not_started"] && !seen["no_attempt"] && !seen["no_opportunity"] {
 		seen["attempt_missing"] = true
 	}
 	if seen["telegram_interview"] {

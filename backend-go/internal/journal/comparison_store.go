@@ -76,7 +76,7 @@ func (data *comparisonData) readDays(ctx context.Context, tx pgx.Tx, owner int, 
 	}
 	grouped := map[string][]Entry{}
 	for _, e := range entries {
-		if e.Kind == "check_in" && len(e.Scores) == 0 && e.ActivityAttempt == "" {
+		if e.Kind == "check_in" && !e.hasCheckInAnswer() {
 			continue
 		}
 		if e.Kind == "context" {

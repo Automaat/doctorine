@@ -9,7 +9,7 @@ endpoints in words. Higher means more of the named attribute, or a better
 mood or day. A 5 for difficulty means starting was very difficult.
 
 Choose **Add entry → Body signals → Yawning** to record a moment on the selected
-day. Save it alone or rate sleepiness from 1 to 5. This is a spontaneous
+day. Save it alone or add boredom and sleepiness (1–5). This is a spontaneous
 `yawning` entry with an optional `scores.sleepiness`. An omitted rating
 stays unknown. The event never supplies a daily rating.
 
@@ -44,14 +44,29 @@ Sensitive ratings still require their separate grant.
   act), `initiation_difficulty` (difficulty getting started), `focus` and
   `overload`. Existing scales retain their meanings.
 - `activity_attempt` on a check-in can stand alone without any scores.
-  A check-in needs at least one score or an explicit attempt answer.
+  A check-in needs at least one explicit answer.
 
-| `activity_attempt` | Interpretation                    | `scores.pleasure`                             |
-| ------------------ | --------------------------------- | --------------------------------------------- |
-| `attempted`        | Activity started                  | Optional enjoyment after starting, 1–5        |
-| `no_attempt`       | Opportunity available, no attempt | Must be absent                                |
-| `no_opportunity`   | No opportunity                    | Must be absent                                |
-| Omitted            | Unknown                           | Only the earlier general rating is compatible |
+| `activity_attempt`  | Interpretation                    | `scores.pleasure`                             |
+| ------------------- | --------------------------------- | --------------------------------------------- |
+| `attempted`         | Activity started                  | Optional enjoyment after starting, 1–5        |
+| `tried_not_started` | Tried but did not start           | Must be absent                                |
+| `no_attempt`        | Opportunity available, no attempt | Must be absent                                |
+| `no_opportunity`    | No opportunity                    | Must be absent                                |
+| Omitted             | Unknown                           | Only the earlier general rating is compatible |
+
+The existing **Activity started** answer uses `attempted`. Only this answer
+allows `after_start_difficulty` (1–5, from no difficulty to very difficult).
+Compare it with `scores.initiation_difficulty` from the same check-in only.
+Neither enjoyment nor a separate later check-in establishes that pair.
+
+On a check-in, `yawned`, `bored` and `uneasy` describe the moment of the
+observation. Each is an independent optional boolean. False means an
+explicit negative. An omitted answer stays unknown. A `yawning` entry
+already records the event and can include `bored` and `scores.sleepiness`.
+An `absorption` interval accepts `single_topic` to distinguish intense
+absorption in one topic from absorption across several topics. Neither
+focus nor duration supplies this answer. Evening emotions and signals
+remain day-level reports. Morning anxiety refers to waking only.
 
 An unmarked legacy check-in without provenance, attempt or `desire_to_act`
 can carry general pleasure. Never count that score as confirmed enjoyment.

@@ -13,6 +13,7 @@
 	import { formatDate, relativeDay } from '$lib/format';
 	import { tr } from '$lib/i18n';
 	import FormModal from '$lib/ui/FormModal.svelte';
+	import ObservationAnswer from './ObservationAnswer.svelte';
 	import CheckIn from './CheckIn.svelte';
 	import {
 		endAfterMinutes,
@@ -24,6 +25,8 @@
 		personalKinds,
 		unitLabel,
 		units,
+		validOffset,
+		type CheckContext,
 		type Morning,
 		type Entry
 	} from './journal';
@@ -60,6 +63,18 @@
 	);
 	let morning = $state<Morning>({ ...seed.morning });
 	let attempt = $state(seed.activity_attempt);
+	let context = $state<CheckContext>(
+		seed.kind === 'check_in'
+			? {
+					yawned: seed.yawned,
+					bored: seed.bored,
+					uneasy: seed.uneasy,
+					after_start_difficulty: seed.after_start_difficulty
+				}
+			: {}
+	);
+	let bored = $state(seed.kind === 'yawning' ? seed.bored : undefined);
+	let singleTopic = $state(seed.single_topic);
 	const instant = $derived(kind === 'sleepiness' || kind === 'yawning');
 	let yawningScore = $state(seed.kind === 'yawning' ? seed.scores?.sleepiness : undefined);
 	const interval = $derived(kind === 'rest' || kind === 'absorption');
@@ -83,14 +98,36 @@
 	});
 
 	/** Follows the reader's own clock when the date moves, unless the offset came from elsewhere. */
-	let own = localOffset(seedClock) === seedOffset ? seedOffset : undefined;
+	let own =
+		!(seed.revision && seed.kind === 'caffeine') && localOffset(seedClock) === seedOffset
+			? seedOffset
+			: undefined;
+	let usedLocalOffset = false;
+	const correctionOffset = $derived(
+		seed.revision && kind === 'caffeine' && local !== seedClock ? localOffset(local) : undefined
+	);
+	function useLocalOffset() {
+		if (!correctionOffset) return;
+		offset = correctionOffset;
+		usedLocalOffset = true;
+	}
+
 	function followClock() {
+		if (usedLocalOffset && local === seedClock) {
+			offset = seedOffset;
+			usedLocalOffset = false;
+		}
+		if (correctionOffset && correctionOffset !== offset) zoneOpen = true;
 		if (offset === own) offset = own = localOffset(local) ?? offset;
 	}
 
 	function changeKind(next: string) {
 		if (kind === 'sleepiness' || next === 'sleepiness') intensity = undefined;
-		if (kind === 'yawning') yawningScore = undefined;
+		if (kind === 'yawning') {
+			yawningScore = undefined;
+			bored = undefined;
+		}
+		if (kind === 'absorption') singleTopic = undefined;
 		kind = next;
 		unit = units[kind]?.[0];
 		amount = undefined;
@@ -98,8 +135,10 @@
 
 	function collect(): Entry {
 		const sameStart = local === seedClock && offset === seedOffset;
-		const observed_at = sameStart ? seed.observed_at : local + ':00' + offset;
-		if (!/^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset) || !Number.isFinite(Date.parse(observed_at))) {
+		const localStamp =
+			local === seedClock ? seed.observed_at.replace(/(?:Z|[+-]\d\d:\d\d)$/, '') : local + ':00';
+		const observed_at = sameStart ? seed.observed_at : localStamp + offset;
+		if (!validOffset(offset) || !Number.isFinite(Date.parse(observed_at))) {
 			zoneOpen = true;
 			throw new Error(
 				tr(
@@ -125,7 +164,9 @@
 				(pair): pair is [string, number] => pair[1] !== undefined
 			);
 			if (Object.values(morning).some((v) => v !== undefined)) entry.morning = { ...morning };
-			if (!chosen.length && !attempt && !entry.morning)
+			const answers = Object.entries(context).filter(([, value]) => value !== undefined);
+			Object.assign(entry, Object.fromEntries(answers));
+			if (!chosen.length && !attempt && !entry.morning && !answers.length)
 				throw new Error(
 					compact
 						? tr('Wybierz choć jedną ocenę albo pomiń', 'Choose at least one rating or skip')
@@ -141,6 +182,7 @@
 					)
 				);
 		} else if (kind === 'yawning') {
+			if (bored !== undefined) entry.bored = bored;
 			if (yawningScore !== undefined) entry.scores = { sleepiness: yawningScore };
 		} else if (instant) {
 			entry.intensity = intensity;
@@ -157,7 +199,8 @@
 			if (activity.trim()) entry.activity = activity.trim();
 			if (intensity) entry.intensity = intensity;
 			if (recovery) entry.recovery = recovery;
-			if (units[kind] && amount) {
+			if (kind === 'absorption' && singleTopic !== undefined) entry.single_topic = singleTopic;
+			if (units[kind] && amount !== undefined && amount !== null) {
 				entry.amount = amount;
 				entry.unit = unit;
 			}
@@ -214,10 +257,11 @@
 	<Field
 		label={tr('Przesunięcie względem UTC', 'UTC offset')}
 		hint={tr(
-			'Zmień tylko wtedy, gdy wpis dotyczy innej strefy czasowej',
-			'Change it only for an entry from another time zone'
+			'Sprawdź przesunięcie dla daty i miejsca zdarzenia',
+			'Check the offset for the date and place of the event'
 		)}
 		bind:value={offset}
+		oninput={() => (usedLocalOffset = false)}
 		placeholder="+01:00"
 		autocomplete="off"
 	/>
@@ -232,7 +276,7 @@
 		)}
 	>
 		<form class="check" onsubmit={confirm}>
-			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning>
+			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning bind:context>
 				<Disclosure
 					summary={tr('Data i godzina', 'Date and time')}
 					hint={`${relativeDay(local, localTime(new Date()))}, ${local.slice(11)}`}
@@ -269,7 +313,7 @@
 			/>
 		</label>
 		{#if kind === 'check_in'}
-			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning />
+			<CheckIn {seed} {sensitive} bind:scores bind:attempt bind:morning bind:context />
 		{:else if kind === 'yawning'}
 			<p class="text-sm text-secondary">
 				{tr(
@@ -278,6 +322,7 @@
 				)}
 			</p>
 			<Rating field="sleepiness" bind:value={yawningScore} />
+			<ObservationAnswer field="bored" bind:value={bored} />
 		{:else if instant}
 			<Rating field="sleepiness" required bind:value={intensity} />
 		{:else}
@@ -288,15 +333,22 @@
 						'By saving, you confirm that this activity absorbed you completely. Focus alone is not enough.'
 					)}
 				</p>
+				<ObservationAnswer field="single_topic" bind:value={singleTopic} />
 			{/if}
 			{#if units[kind]}
 				<div class="pair">
 					<label class="field-label"
-						><span>{tr('Ilość (opcjonalnie)', 'Amount (optional)')}</span>
+						><span
+							>{kind === 'caffeine'
+								? unit === 'mg'
+									? tr('Dawka kofeiny (opcjonalnie)', 'Caffeine dose (optional)')
+									: tr('Objętość napoju (opcjonalnie)', 'Drink volume (optional)')
+								: tr('Ilość (opcjonalnie)', 'Amount (optional)')}</span
+						>
 						<input
 							type="number"
 							inputmode="decimal"
-							min="0.001"
+							min={kind === 'caffeine' && unit === 'mg' && seed.source === 'doctorine' ? 0 : 0.001}
 							max="100000"
 							step="any"
 							class="native-field"
@@ -306,11 +358,23 @@
 					<label class="field-label"
 						><span>{tr('Jednostka', 'Unit')}</span>
 						<Select
-							bind:value={unit}
+							value={unit}
+							onchange={(event) => {
+								if (kind === 'caffeine') amount = undefined;
+								unit = event.currentTarget.value;
+							}}
 							options={units[kind].map((value) => ({ value, label: unitLabel(value) }))}
 						/>
 					</label>
 				</div>
+				{#if kind === 'caffeine'}
+					<p class="text-sm text-secondary">
+						{tr(
+							'Jeśli nie znasz dawki, zostaw pole puste. Objętość w ml nie określa dawki w mg.',
+							'Leave the dose blank if unknown. Drink volume in ml does not tell us the dose in mg.'
+						)}
+					</p>
+				{/if}
 			{/if}
 			{#if seed.source !== 'device'}
 				<label class="field-label"
@@ -338,6 +402,19 @@
 			</label>
 		{/if}
 		{@render clock()}
+		{#if correctionOffset && correctionOffset !== offset}
+			<div class="grid justify-items-start gap-2">
+				<p role="status">
+					{tr(
+						`Wybrano UTC${offset}. Czy użyć lokalnego przesunięcia dla tej godziny?`,
+						`UTC${offset} is selected. Use the local offset for this time?`
+					)}
+				</p>
+				<Button type="button" onclick={useLocalOffset}>
+					{tr(`Użyj UTC${correctionOffset}`, `Use UTC${correctionOffset}`)}
+				</Button>
+			</div>
+		{/if}
 		<div>
 			{#if kind !== 'check_in' && !instant}
 				<Disclosure
