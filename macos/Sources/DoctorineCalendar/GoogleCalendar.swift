@@ -148,10 +148,10 @@ struct GoogleCalendar {
           of: "+", with: "%2B")
         var request = URLRequest(url: url.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        let page = try JSONDecoder().decode(EventsPage.self, from: await send(request))
+        let page = try EventsPage.decode(await send(request))
         try totals.add(page)
         guard let next = page.nextPageToken else { break }
-        guard !next.isEmpty, seen.insert(next).inserted else { throw CalendarFailure.incomplete }
+        guard seen.insert(next).inserted else { throw CalendarFailure.incomplete }
         url.queryItems = params + [URLQueryItem(name: "pageToken", value: next)]
       }
     }

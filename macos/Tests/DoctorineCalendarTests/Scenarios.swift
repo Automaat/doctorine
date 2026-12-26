@@ -50,14 +50,14 @@ private func preview(
     try check(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
     try check(params.contains(URLQueryItem(name: "singleEvents", value: "true")))
     try check(params.contains(URLQueryItem(name: "showDeleted", value: "false")))
-    let fields = params.first { $0.name == "fields" }!.value!
-    for excluded in ["summary", "attendees", "description", "location", "hangoutLink"] {
-      try check(!fields.contains(excluded))
-    }
+    let fields =
+      "nextPageToken,items(status,iCalUID,originalStartTime(date,dateTime),start(date,dateTime),end(date,dateTime),endTimeUnspecified,transparency,eventType)"
+    try check(
+      params.filter { $0.name == "fields" } == [URLQueryItem(name: "fields", value: fields)])
     guard !remaining.isEmpty else { throw CalendarFailure.unavailable }
     let response = Data(remaining.removeFirst().utf8)
     pageToken =
-      (try JSONSerialization.jsonObject(with: response) as? [String: Any])?["nextPageToken"]
+      (try? JSONSerialization.jsonObject(with: response) as? [String: Any])?["nextPageToken"]
       as? String
     if pageToken == nil { ids.removeFirst() }
     return response
@@ -238,6 +238,47 @@ enum Scenarios {
         try check(rows.map(\.values) == expected.map { ["meetings": 0, "busy_seconds": $0] })
       }
     }
+  }
+
+  static func emptyPages() async throws {
+    let empty = #"{"items":[]}"#
+    let more = #"{"items":[],"nextPageToken":"two"}"#
+    let rows = try await preview([empty])
+    try check(rows.map(\.day) == ["2026-03-08", "2026-03-09"])
+    try check(rows.allSatisfy { $0.values == ["meetings": 0, "busy_seconds": 0] })
+    let paged = try await preview([more, #"{"items":[\#(one)]}"#])
+    try check(
+      paged.map(\.values) == [
+        ["meetings": 1, "busy_seconds": 3600], ["meetings": 0, "busy_seconds": 3600],
+      ])
+
+    for body in [
+      "{}", #"{"nextPageToken":"two"}"#, #"{"error":{"code":403}}"#,
+      #"{"error":{"code":403},"items":[]}"#, #"{"kind":"calendar#calendarList","items":[]}"#,
+      #"{"items":null}"#, #"{"items":{}}"#, #"{"items":[null]}"#,
+      #"{"items":[],"nextPageToken":null}"#, #"{"items":[],"nextPageToken":42}"#,
+      #"{"items":[],"nextPageToken":""}"#, #"{"items":[],"nextPageToken":" "}"#,
+      #"{"items":[],"nextPageToken":"one","nextPageToken":"two"}"#,
+    ] {
+      try await rejects { _ = try EventsPage.decode(Data(body.utf8)) }
+    }
+    let populated = #"{"items":[\#(one)],"nextPageToken":"two"}"#
+    for malformed in [
+      #"{"items":[],}"#, "{\"items\":[], \n\t}",
+      #"{"items":[{"status":"cancelled"}, ]}"#,
+      #"{"items":[{"status":"cancelled",}]}"#,
+      #"{"items":[],"items":[\#(one)]}"#,
+      #"{"items":[\#(one)],"it\u0065ms":[]}"#,
+    ] {
+      try await rejects { _ = try await preview([malformed]) }
+      try await rejects { _ = try await preview([populated, malformed]) }
+    }
+    let escaped = #"{"nextPageToken":"a\"b\\c:,}[]","items":[]}"#
+    let continued = try await preview([escaped, #"{"items":[\#(one)]}"#])
+    try check(continued == paged)
+    try await rejects { _ = try await preview([more, more, empty]) }
+    try await rejects { _ = try await preview([more, "{}"]) }
+    try await rejects { _ = try await preview([empty, "{}"], calendars: ["primary", "other"]) }
   }
 
   static func snapshots() async throws {

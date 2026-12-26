@@ -50,6 +50,45 @@ struct EventsPage: Decodable {
   let nextPageToken: String?
   let items: [Event]
 
+  static func decode(_ data: Data) throws -> Self {
+    let page = try JSONDecoder().decode(Self.self, from: data)
+    if let token = page.nextPageToken, token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+      throw CalendarFailure.incomplete
+    }
+    // Foundation accepts trailing commas and collapses duplicate keys before Decodable sees them.
+    let expectedFields = page.nextPageToken == nil ? 1 : 2
+    guard try fieldCount(in: data) == expectedFields else { throw CalendarFailure.incomplete }
+    return page
+  }
+
+  private static func fieldCount(in data: Data) throws -> Int {
+    guard let json = String(data: data, encoding: .utf8), !json.utf8.contains(0) else {
+      throw CalendarFailure.incomplete
+    }
+    var characters = json.unicodeScalars.makeIterator()
+    var depth = 0
+    var fields = 0
+    var afterComma = false
+    while let character = characters.next() {
+      switch character {
+      case " ", "\t", "\r", "\n": continue
+      case "\"":
+        while let literal = characters.next(), literal != "\"" {
+          if literal == "\\" { _ = characters.next() }
+        }
+      case "{", "[": depth += 1
+      case "}", "]":
+        guard !afterComma else { throw CalendarFailure.incomplete }
+        depth -= 1
+      case ":" where depth == 1: fields += 1
+      default: break
+      }
+      afterComma = character == ","
+    }
+    return fields
+  }
+
   struct Event: Decodable {
     let status: String
     let iCalUID: String?
