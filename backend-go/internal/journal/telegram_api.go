@@ -225,7 +225,11 @@ func (b *Telegram) send(ctx context.Context, plan deliveryPlan, prompt string) (
 			return 0, ErrConflict
 		}
 		text = "Czas na wieczorne podsumowanie w Doctorine."
-		rows = [][]map[string]string{{{"text": "Podsumuj dzień", "url": b.summaryOrigin + "/journal/evening/" + plan.day}}}
+		links := [][]map[string]string{{{"text": "Podsumuj dzień", "url": b.summaryOrigin + "/journal/evening/" + plan.day}}}
+		if plan.weekly {
+			links = append(links, []map[string]string{{"text": "Otwórz tydzień", "url": b.summaryOrigin + "/weekly/summary"}})
+		}
+		rows = links
 	} else if len(buttons) == 0 {
 		return 0, ErrConflict
 	}

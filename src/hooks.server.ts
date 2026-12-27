@@ -1,4 +1,4 @@
-import { rememberEvening, takeEvening } from '$lib/server/evening';
+import { rememberReminder, takeReminder } from '$lib/server/evening';
 import { error, redirect, type Handle, type HandleFetch } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
 import { env as privateEnv } from '$env/dynamic/private';
@@ -92,8 +92,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (user) {
 		if (pathname === '/' && event.request.method === 'GET') {
-			const evening = takeEvening(event.cookies);
-			if (evening) redirect(303, evening);
+			const reminder = takeReminder(event.cookies);
+			if (reminder) redirect(303, reminder);
 		}
 		const response = await render();
 		response.headers.set('cache-control', 'private, no-store');
@@ -136,7 +136,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 				: 'We can’t check your session right now. Refresh the page in a moment.'
 		);
 	}
-	if (event.request.method === 'GET') rememberEvening(event.cookies, pathname);
+	if (event.request.method === 'GET') rememberReminder(event.cookies, pathname);
 	redirect(303, '/login');
 };
 

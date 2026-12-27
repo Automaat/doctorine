@@ -2,7 +2,17 @@
 
 Sign in and open **Week**. Go to the week you want, then choose the
 **Period** and **Show summary** under **Journal summary**. Opening the page
-alone does not request the digest. The initial view includes
+alone does not request the digest. The first section selects up to three observations by the number of
+matched pairs, one per question. Ties follow catalog order, then metric
+order. A measured zero qualifies just like any other difference. A
+missing estimate or standard error does not. Choose **Inspect evidence**
+to open the corresponding comparison in this same snapshot. For a
+multi-outcome question, each metric has its own readiness and counts.
+An earlier result appears only for the same question, contrast, outcome,
+lag and compatible metric ID, unit and time window. A ready result in one
+period never fills gaps in the other.
+
+The full view includes
 every unlocked public question, including unavailable sources. Locked
 questions show only a general link to journal permissions. To inspect an
 individual question, expand its row and follow **Open comparison**. The
@@ -52,6 +62,38 @@ removes its contribution from both, including Telegram day counts. An
 already displayed digest is a snapshot. Close and reopen it to see changes
 made elsewhere. If either period is missing, the digest asks you to retry.
 
+## Optional Sunday shortcut
+
+The Week page works with messaging disabled. For a paired journal bot
+with an existing evening time and HTTPS evening link, open **Settings →
+Privacy → Scheduled questions**, select **Add a weekly button on Sunday
+evenings** and save. This setting starts off. It adds a second generic
+button to the existing Sunday message in the configured time zone.
+The existing quiet hours, pause, five-minute slot, backoff and claim
+before sending still apply. No new job, delivery attempt or prompt is
+scheduled. Without an HTTPS origin the existing interview stays unchanged.
+
+The destination is exactly `/weekly/summary` on the configured journal
+origin. Sign in, then choose **Show summary**. The browser sends the
+same paired request to `POST /api/journal/telegram/weekly`. In one
+read-only snapshot the server checks the session owner, configured bot
+binding, active paired schedule, weekly opt-in and both journal grants.
+The normal reporting and history permissions still control which answers
+are visible. New-only history never falls back to older answers. The
+shortcut neither grants access nor opts anyone into reporting. Another
+account, a paused or disconnected schedule, or revoked access cannot
+use it. Quiet hours restrict delivery, not manual reading.
+
+The paired owner's `GET /api/journal/telegram` exposes `evening_link`,
+`revision` and `schedule`. An omitted `schedule.weekly_link` is off.
+Save the full schedule with `action: "schedule"`, the signed-in
+`account_id`, current `revision` and the desired boolean. Keep all other
+settings, including the daytime window and morning options. Saving
+increments the revision and retires an outstanding interview. On conflict
+refresh the status and review the schedule before saving again. Clearing
+the evening time or saving without an HTTPS origin clears the option.
+Disconnecting resets the schedule. Export and account deletion cover it.
+
 ## Delivery and rollback
 
 The digest stores no report, creates no backlog and sends no messages. Retrying
@@ -61,7 +103,8 @@ to mute the Sunday recap, snooze or disable delivery. Viewing the digest
 never enables a source or changes a schedule.
 
 Existing journal export, withdrawal and account erasure still govern
-the underlying records. To roll back, remove the weekly digest component
-and its import from the weekly page or restore the previous frontend
-before restoring the previous backend.
-No database migration or reminder change is required.
+the underlying records. To remove the shortcut, clear the checkbox and save before reverting
+the frontend and backend together. Previously delivered buttons carry no
+access and the restored version has no shortcut route. Existing schedule
+JSON needs no schema change or rollback. The separate reminder settings
+are unchanged.

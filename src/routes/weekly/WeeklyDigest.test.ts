@@ -162,11 +162,11 @@ it('opens all public families on demand in readiness and catalog order, independ
 	).toBeTruthy();
 	expect(
 		screen.getByText(
-			/^difference 0 ms ± 0.25 · days with an outcome 42 of 90 · independent pairs 5/
+			/^difference 0 ms ± 0.25 · usable outcome windows 42 of 90 · independent pairs 5/
 		)
 	).toBeTruthy();
 	expect(
-		screen.getByText(/Before · difference −2 ms .*days with an outcome 31 of 90/)
+		screen.getByText(/Before · difference −2 ms .*usable outcome windows 31 of 90/)
 	).toBeTruthy();
 	expect(screen.getByText(/^clock changes: 29 Mar 2026/)).toBeTruthy();
 	expect(screen.getByText(/^Before · clock changes: 2 Nov 2025 .*disturbance 2/)).toBeTruthy();
@@ -354,7 +354,7 @@ it('keeps new outcomes separate across periods with different ready metrics', as
 	await click('Show summary');
 	await screen.findByText('Yawning and caffeine');
 	await click('Yawning and caffeine');
-	const energy = screen.getByText(/Energy within 4 hours/).parentElement;
+	const energy = screen.getByText(/Energy within 4 hours/, { selector: 'h4' }).parentElement;
 	expect(energy?.textContent).toContain('standard error');
 	expect(energy?.textContent).toContain('Before · Too little data');
 	const uneasy = screen.getByText(/Unease within 4 hours/).parentElement;
@@ -364,4 +364,68 @@ it('keeps new outcomes separate across periods with different ready metrics', as
 		'90 pp'
 	);
 	expect(screen.queryByText(/independent pairs 0/)).toBeNull();
+});
+
+it('selects by pair count, keeps zero and opens the exact evidence without another read', async () => {
+	const scroll = vi.fn();
+
+	const { requests } = fixture((req) =>
+		response(req, [
+			{ ...ready, id: 'large', title: 'Large', difference: 99, independent_pairs: 4 },
+			{ ...ready, id: 'unknown', title: 'Unknown', uncertainty: undefined, independent_pairs: 400 },
+			{ ...ready, id: 'second', title: 'Second', independent_pairs: 6 },
+			{ ...ready, id: 'third', title: 'Third', independent_pairs: 5 },
+			{ ...ready, id: 'first', title: 'First', independent_pairs: 7 }
+		])
+	);
+	await click('Show summary');
+	const list = await screen.findByRole('region', { name: 'Observations from this period' });
+	expect([...list.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+		'Inspect evidence · First',
+		'Inspect evidence · Second',
+		'Inspect evidence · Third'
+	]);
+	expect(list.textContent).toContain('difference 0 ms ± 0.25');
+	const details = document.getElementById('evidence-first') as HTMLDetailsElement;
+	details.scrollIntoView = scroll;
+	await click('Inspect evidence · First');
+	expect(details.open).toBe(true);
+	expect(document.activeElement).toBe(details.querySelector('summary'));
+	expect(scroll).toHaveBeenCalledOnce();
+	expect(requests).toHaveLength(1);
+});
+
+it('keeps shortcut reads on the guarded endpoint after access is revoked', async () => {
+	const fetch = vi
+		.fn()
+		.mockImplementationOnce((_url, init) => response(JSON.parse(init.body), [ready]))
+		.mockResolvedValueOnce(Response.json({ detail: 'Consent required' }, { status: 403 }));
+	vi.stubGlobal('fetch', fetch);
+	render(WeeklyDigest, { props: { ...props, shortcut: true } });
+	expect(fetch).not.toHaveBeenCalled();
+	await click('Show summary');
+	await screen.findByText('Observations from this period');
+	await click('Hide summary');
+	await click('Show summary');
+	expect((await screen.findByRole('alert')).textContent).toMatch(/Access denied/);
+	expect(screen.queryByText('Observations from this period')).toBeNull();
+	expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+		'/api/journal/telegram/weekly',
+		'/api/journal/telegram/weekly'
+	]);
+});
+
+it('distinguishes unclassified days from groups without usable outcomes', async () => {
+	const engagement = { ...sparse, id: 'engagement', title: 'Absorption', outcome: 'energy' };
+	const { container } = fixture((req) =>
+		response(req, [engagement, { ...sparse, reference_days: 3 }], 91)
+	);
+	await click('Show summary');
+	await screen.findByText('Too little data');
+	const message = 'No usable outcome in either group.';
+	const unclassified = screen.getByText('Absorption').closest('details');
+	expect(unclassified?.textContent).not.toContain('No outcome recorded');
+	expect(unclassified?.textContent).not.toContain(message);
+	expect(screen.getByText('Trening').closest('details')?.textContent).toContain(message);
+	expect(container.textContent).toContain('days with a routine rating 91');
 });

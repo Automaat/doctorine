@@ -48,6 +48,7 @@
 		after_wake: undefined as boolean | undefined,
 		daytime: 0,
 		evening: '',
+		weekly_link: undefined as boolean | undefined,
 		quiet_start: '22:00',
 		quiet_end: '07:00',
 		paused: false
@@ -360,7 +361,7 @@
 								{current?.evening_link
 									? tr(
 											'Przycisk „Podsumuj dzień” otwiera dziennik w Doctorine. Możesz wrócić później.',
-											'A single button opens the evening summary in Doctorine. You can return later.'
+											'A button opens the evening summary in Doctorine. You can return later.'
 										)
 									: tr(
 											'Trudność z rozpoczęciem, przyjemność, przeciążenie, cały dzień',
@@ -369,6 +370,21 @@
 							</p>
 						</div>
 					</div>
+					{#if current.evening_link && settings.evening}
+						<Checkbox
+							class="-ms-2"
+							checked={settings.weekly_link ?? false}
+							onchange={(event) => (settings.weekly_link = event.currentTarget.checked)}
+							label={tr(
+								'Dodaj przycisk tygodnia w niedzielę wieczorem',
+								'Add a weekly button on Sunday evenings'
+							)}
+							description={tr(
+								'W tej samej wiadomości, bez wyników. Podsumowanie otworzysz po zalogowaniu na to konto. Wyłączenie wieczornej wiadomości usuwa też przycisk.',
+								'In the same message, without results. Sign in to this account to view the summary. Turning off the evening message also removes the button.'
+							)}
+						/>
+					{/if}
 					{#if settings.daytime === 1}
 						<Checkbox
 							class="-ms-2"

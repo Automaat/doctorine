@@ -58,6 +58,7 @@ func (b *Telegram) view(s telegramState) any {
 }
 
 type schedule struct {
+	WeeklyLink bool          `json:"weekly_link,omitempty"`
 	ManualWake bool          `json:"manual_wake,omitempty"`
 	AfterWake  bool          `json:"after_wake,omitempty"`
 	Morning    string        `json:"morning"`
@@ -173,6 +174,9 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 			} else if p.Window == (daytimeWindow{}) {
 				p.Window = s.schedule.Window
 			}
+			if p.Evening == "" || b.summaryOrigin == "" {
+				p.WeeklyLink = false
+			}
 			if p.Morning == "" {
 				p.AfterWake = false
 				p.ManualWake = false
@@ -195,6 +199,7 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 type deliveryPlan struct {
 	kind, slot, day string
 	snoozed         bool
+	weekly          bool
 }
 
 func (p deliveryPlan) automatic() bool {
@@ -289,7 +294,10 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 			if kind == "evening" && b.summaryOrigin != "" {
 				kind = "summary"
 			}
-			return deliveryPlan{kind: kind, slot: slot.name, day: day}
+			return deliveryPlan{
+				kind: kind, slot: slot.name, day: day,
+				weekly: kind == "summary" && p.WeeklyLink && local.Weekday() == time.Sunday,
+			}
 		}
 	}
 	return deliveryPlan{}

@@ -316,3 +316,34 @@ it('explains a conflicting wake request in Polish without automatic retries', as
 	expect(screen.getByText(/Odśwież połączenie, aby sprawdzić stan ankiety/)).toBeTruthy();
 	expect(api.post).toHaveBeenCalledTimes(1);
 });
+
+it('adds only the optional weekly link to an existing evening schedule', async () => {
+	const saved = {
+		...schedule,
+		evening: '20:30',
+		manual_wake: true,
+		after_wake: true,
+		daytime_window: windowTimes
+	};
+	vi.spyOn(api, 'get').mockResolvedValue({ ...paired, evening_link: true, schedule: saved });
+	const post = vi.spyOn(api, 'post').mockResolvedValue({
+		...paired,
+		revision: 4,
+		evening_link: true,
+		schedule: { ...saved, weekly_link: true }
+	});
+	render(Telegram, { account: 7, disabled: false, refresh: vi.fn() });
+	await fireEvent.click(await screen.findByText(/^Scheduled questions, /));
+	const toggle = screen.getByLabelText<HTMLInputElement>(/Add a weekly button/);
+	expect(toggle.checked).toBe(false);
+	await fireEvent.click(toggle);
+	expect(post).not.toHaveBeenCalled();
+	await click('Save schedule');
+	expect(post.mock.calls[0]?.[1]).toEqual({
+		account_id: 7,
+		action: 'schedule',
+		revision: 3,
+		schedule: { ...saved, weekly_link: true }
+	});
+	expect(toggle.checked).toBe(true);
+});

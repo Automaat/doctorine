@@ -303,6 +303,7 @@ func checkTelegramReportingMigration(t *testing.T, conn *pgx.Conn, m *migrate.Mi
 		}
 	}
 	move(31)
+	exec(`UPDATE journal_telegram SET schedule='{"evening":"20:30"}',progress='{"sent":{"evening":"2026-12-27"}}' WHERE owner_id=10`)
 	exec(`INSERT INTO source_consents(owner_id,source,purpose,granted,revision) VALUES(10,'telegram','journal',true,1);
  INSERT INTO journal_entries(owner_id,source,client_id,revision,observed_at,local_day,withdrawn,payload)
  VALUES(10,'telegram','legacy',1,now(),current_date,false,'{"scores":{"energy":1}}')`)
@@ -312,6 +313,8 @@ func checkTelegramReportingMigration(t *testing.T, conn *pgx.Conn, m *migrate.Mi
 		if err := conn.QueryRow(ctx, `SELECT
   (SELECT count(*)=1 FROM source_consents WHERE source='telegram' AND purpose='journal' AND granted)
   AND NOT EXISTS(SELECT FROM source_consents WHERE purpose='reporting')
+  AND (SELECT schedule='{"evening":"20:30"}' AND progress='{"sent":{"evening":"2026-12-27"}}'
+  FROM journal_telegram WHERE owner_id=10)
   AND (SELECT telegram_context IS NULL AND telegram_received_at IS NULL AND report_revision IS NULL
   AND payload->'scores'->>'energy'='1' FROM journal_entries WHERE client_id='legacy')`).Scan(&ok); err != nil || !ok {
 			t.Fatal("upgrade changed history or enabled reporting", err)

@@ -215,10 +215,11 @@ export function publicComparisonPeriods(
 	account_id: number,
 	from: string,
 	to: string,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	shortcut = false
 ) {
 	return api.post<ComparisonReport & { previous: ComparisonReport }>(
-		'/api/journal/comparisons',
+		shortcut ? '/api/journal/telegram/weekly' : '/api/journal/comparisons',
 		{ account_id, from, to, question: 'all', include_previous: true },
 		{ signal }
 	);
