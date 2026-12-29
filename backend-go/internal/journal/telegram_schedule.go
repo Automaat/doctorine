@@ -58,16 +58,17 @@ func (b *Telegram) view(s telegramState) any {
 }
 
 type schedule struct {
-	WeeklyLink bool          `json:"weekly_link,omitempty"`
-	ManualWake bool          `json:"manual_wake,omitempty"`
-	AfterWake  bool          `json:"after_wake,omitempty"`
-	Morning    string        `json:"morning"`
-	Daytime    int           `json:"daytime"`
-	Window     daytimeWindow `json:"daytime_window,omitzero"`
-	Evening    string        `json:"evening"`
-	QuietStart string        `json:"quiet_start"`
-	QuietEnd   string        `json:"quiet_end"`
-	Paused     bool          `json:"paused"`
+	WeeklyLink      bool          `json:"weekly_link,omitempty"`
+	ManualWake      bool          `json:"manual_wake,omitempty"`
+	AfterWake       bool          `json:"after_wake,omitempty"`
+	Morning         string        `json:"morning"`
+	Daytime         int           `json:"daytime"`
+	DaytimeReminder bool          `json:"daytime_reminder,omitempty"`
+	Window          daytimeWindow `json:"daytime_window,omitzero"`
+	Evening         string        `json:"evening"`
+	QuietStart      string        `json:"quiet_start"`
+	QuietEnd        string        `json:"quiet_end"`
+	Paused          bool          `json:"paused"`
 }
 
 type daytimeWindow struct {
@@ -138,17 +139,18 @@ type shortcut struct {
 }
 
 type progress struct {
-	Edits     []telegramEdit    `json:"edits,omitempty"`
-	Sent      map[string]string `json:"sent,omitempty"`
-	SingleDay string            `json:"single_day,omitempty"`
-	Kind      string            `json:"kind,omitempty"`
-	Answered  int               `json:"answered,omitempty"`
-	Snoozed   bool              `json:"snoozed,omitempty"`
-	WakeAt    time.Time         `json:"wake_at,omitzero"`
-	ResumeAt  time.Time         `json:"resume_at,omitzero"`
-	EveningAt time.Time         `json:"evening_at,omitzero"`
-	Shortcut  shortcut          `json:"shortcut,omitzero"`
-	OpenUntil time.Time         `json:"open_until,omitzero"`
+	Edits      []telegramEdit    `json:"edits,omitempty"`
+	Sent       map[string]string `json:"sent,omitempty"`
+	SingleDay  string            `json:"single_day,omitempty"`
+	Kind       string            `json:"kind,omitempty"`
+	Answered   int               `json:"answered,omitempty"`
+	Snoozed    bool              `json:"snoozed,omitempty"`
+	WakeAt     time.Time         `json:"wake_at,omitzero"`
+	ResumeAt   time.Time         `json:"resume_at,omitzero"`
+	ReminderAt time.Time         `json:"reminder_at,omitzero"`
+	EveningAt  time.Time         `json:"evening_at,omitzero"`
+	Shortcut   shortcut          `json:"shortcut,omitzero"`
+	OpenUntil  time.Time         `json:"open_until,omitzero"`
 }
 
 func (s *telegramState) listening(now time.Time) bool {
@@ -181,7 +183,11 @@ func (b *Telegram) configure(ctx context.Context, pool *pgxpool.Pool, revision i
 				p.AfterWake = false
 				p.ManualWake = false
 			}
+			if p.Daytime != 1 {
+				p.DaytimeReminder = false
+			}
 			s.schedule = p
+			s.progress.ReminderAt = time.Time{}
 			s.progress.WakeAt = time.Time{}
 			s.progress.ResumeAt = time.Time{}
 		}
@@ -262,6 +268,15 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 	}
 	day := local.Format(time.DateOnly)
 	minute := local.Hour()*60 + local.Minute()
+	if p.DaytimeReminder && p.Daytime == 1 && s.progress.Kind == "daytime" &&
+		s.progress.Sent["day0"] == day && s.progress.Sent["dayReminder"] < day &&
+		s.progress.Answered == 0 && !s.progress.Snoozed &&
+		s.progress.ResumeAt.IsZero() && minute < 17*60+30 {
+		at := s.progress.ReminderAt.In(b.zone)
+		if !at.IsZero() && at.Format(time.DateOnly) == day && !now.Before(at) && now.Sub(at) < promptLifetime && !p.quiet(at) {
+			return deliveryPlan{kind: "daytime", slot: "dayReminder", day: day}
+		}
+	}
 	// Derive local minutes from owner and day so replicas and restarts agree.
 	seed := sha256.Sum256(fmt.Appendf(nil, "%d/%s", b.owner, day))
 	type window struct {
@@ -305,6 +320,7 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 
 // Claim before send. A crash or uncertain provider response must not send a duplicate.
 func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
+	s.progress.ReminderAt = time.Time{}
 	if plan.slot != "" {
 		if s.progress.Sent == nil {
 			s.progress.Sent = make(map[string]string)
@@ -351,6 +367,9 @@ func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64, now
 	s.progress.Kind = plan.kind
 	s.progress.Answered = 0
 	s.progress.Snoozed = plan.snoozed
+	if plan.slot == "day0" && s.schedule.Daytime == 1 && s.schedule.DaytimeReminder {
+		s.progress.ReminderAt = now.Add(time.Hour)
+	}
 	if plan.kind == "quick" {
 		s.progress.Shortcut = shortcut{nonce, id}
 		s.revision++

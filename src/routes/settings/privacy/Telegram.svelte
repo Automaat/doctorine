@@ -47,6 +47,7 @@
 		manual_wake: undefined as boolean | undefined,
 		after_wake: undefined as boolean | undefined,
 		daytime: 0,
+		daytime_reminder: undefined as boolean | undefined,
 		evening: '',
 		weekly_link: undefined as boolean | undefined,
 		quiet_start: '22:00',
@@ -388,6 +389,19 @@
 					{#if settings.daytime === 1}
 						<Checkbox
 							class="-ms-2"
+							checked={settings.daytime_reminder ?? false}
+							onchange={(event) => (settings.daytime_reminder = event.currentTarget.checked)}
+							label={tr(
+								'Przypomnij raz po godzinie, jeśli nie odpowiem',
+								'Remind me once after an hour if I don’t respond'
+							)}
+							description={tr(
+								'Przypomnienie może przyjść po wybranych godzinach, ale zawsze przed 17:30 i poza ciszą nocną. Odpowiedź, pominięcie lub odłożenie ankiety je anuluje.',
+								'The reminder can arrive outside your window, always before 17:30 and outside quiet hours. Answering, skipping or snoozing cancels it.'
+							)}
+						/>
+						<Checkbox
+							class="-ms-2"
 							bind:checked={custom}
 							label={tr(
 								'Własne godziny zamiast 11:00–14:00',
@@ -500,8 +514,8 @@
 					<Disclosure inline summary={tr('Co się dzieje po zapisie', 'What saving changes')}>
 						<p class="text-sm text-secondary">
 							{tr(
-								'Zapis anuluje prośbę o wcześniejszą ankietę i pytania czekające na odpowiedź. Dzisiejsza pora w ciągu dnia losuje się od nowa tylko wtedy, gdy pytanie jeszcze nie wyszło. Pominięte pytania nie wracają. W czasie ciszy bot milczy, ale możesz wysłać menu stąd.',
-								'Saving cancels a pending early request and questions waiting for an answer. Today’s daytime minute is drawn again only if no question went out yet. Missed questions do not come back. The bot stays silent in quiet hours, but you can still send a menu from here.'
+								'Zapis anuluje prośbę o wcześniejszą ankietę, pytania czekające na odpowiedź i zaplanowane przypomnienie. Dzisiejsza pora w ciągu dnia losuje się od nowa tylko wtedy, gdy pytanie jeszcze nie wyszło. W czasie ciszy bot milczy, ale możesz wysłać menu stąd.',
+								'Saving cancels a pending early request, questions waiting for an answer and any scheduled reminder. Today’s daytime minute is drawn again only if no question went out yet. The bot stays silent in quiet hours, but you can still send a menu from here.'
 							)}
 						</p>
 					</Disclosure>

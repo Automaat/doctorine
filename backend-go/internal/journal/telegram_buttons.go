@@ -62,7 +62,11 @@ func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
 		}
 		return text + detailsHint, rows
 	}
-	return interviewKeyboard(kind, prefix, 0, !plan.snoozed, "")
+	text, rows := interviewKeyboard(kind, prefix, 0, !plan.snoozed, "")
+	if plan.slot == "dayReminder" {
+		text = "Przypomnienie. " + text
+	}
+	return text, rows
 }
 
 func interviewKeyboard(kind, prefix string, answered int, later bool, result string) (string, [][]button) {

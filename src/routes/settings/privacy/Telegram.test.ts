@@ -42,6 +42,24 @@ async function edit() {
 	return view;
 }
 
+it('opts into a single reminder only on save and shows the saved choice', async () => {
+	await edit();
+	const reminder = () => screen.getByLabelText<HTMLInputElement>(/Remind me once/);
+	expect(reminder().checked).toBe(false);
+	await fireEvent.click(reminder());
+	expect(api.post).not.toHaveBeenCalled();
+	const saved = { ...draft, daytime_reminder: true };
+	vi.mocked(api.post).mockResolvedValueOnce({ ...paired, revision: 4, schedule: saved });
+	await click('Save schedule');
+	expect(api.post).toHaveBeenCalledWith(path, {
+		account_id: 7,
+		action: 'schedule',
+		revision: 3,
+		schedule: saved
+	});
+	expect(reminder().checked).toBe(true);
+});
+
 it('validates a blank custom range and keeps the draft until saved at the current revision', async () => {
 	await edit();
 	expect(custom().checked).toBe(false);
