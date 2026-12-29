@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # renovate: datasource=go depName=go.uber.org/nilaway
-NILAWAY_VERSION="v0.0.0-20261228185734-f5f3f0eff7a5"
+NILAWAY_VERSION="v0.0.0-20261229021302-541f9f7fa021"
 
 if [[ $# -lt 1 ]]; then
 	echo "Usage: $0 <module-dir> [include-pkgs]" >&2
