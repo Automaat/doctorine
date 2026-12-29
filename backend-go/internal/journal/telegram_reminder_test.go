@@ -65,7 +65,7 @@ func TestDaytimeReminderWindow(t *testing.T) {
 }
 
 func TestDaytimeReminderAfterRestart(t *testing.T) {
-	for _, action := range []string{"miss", "answer", "skip", "later", "save", "off"} {
+	for _, action := range []string{"miss", "signal", "answer", "skip", "later", "save", "off"} {
 		t.Run(action, func(t *testing.T) {
 			ctx := t.Context()
 			b, f, pool, p := pairedInterview(t)
@@ -83,7 +83,7 @@ func TestDaytimeReminderAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.poll(b, pool)
-			if f.sends != 2 || len(f.buttons) != 4 {
+			if f.sends != 2 || len(f.buttons) != 11 {
 				t.Fatal("missing initial interview")
 			}
 			first := f.buttons[0][0].Data
@@ -93,13 +93,16 @@ func TestDaytimeReminderAfterRestart(t *testing.T) {
 				if _, err := b.configure(ctx, pool, s.revision, p, false); err != nil {
 					t.Fatal(err)
 				}
-			case "answer", "skip", "later":
+			case "signal", "answer", "skip", "later":
 				data := first
+				if action == "signal" {
+					data = f.buttons[6][0].Data
+				}
 				if action == "skip" {
-					data = f.buttons[3][0].Data
+					data = f.buttons[10][0].Data
 				}
 				if action == "later" {
-					data = f.buttons[3][1].Data
+					data = f.buttons[10][1].Data
 				}
 				f.queue = []string{f.callback(2, data)}
 				f.poll(b, pool)

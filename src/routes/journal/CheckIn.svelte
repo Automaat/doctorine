@@ -43,6 +43,7 @@
 		Object.keys(scales()).filter(
 			(field) =>
 				!core.includes(field) &&
+				!['directed_focus', 'switch_difficulty', 'sensory_overload'].includes(field) &&
 				!(owner && ['morning_rest', 'getting_up', 'morning_drive'].includes(field)) &&
 				field !== 'pleasure' &&
 				(field !== 'libido' || (owner && sensitive)) &&

@@ -13,6 +13,10 @@ type question struct {
 	key, label string
 }
 
+// The saved kind identifies the exact button layout, including outstanding
+// callbacks, snoozes and queued edits created before the upgrade.
+const daytimeV2 = "daytime_v2"
+
 var interviews = map[string][]question{
 	"morning": {
 		{"morning_rest", "Jak bardzo czujesz się wyspany?"},
@@ -23,6 +27,14 @@ var interviews = map[string][]question{
 		{"morning_drive", "Jak bardzo chce Ci się zacząć dzień?"},
 	},
 	"daytime": {{"sleepiness", "Senność"}, {"interest", "Zainteresowanie"}, {"focus", "Skupienie"}},
+	daytimeV2: {
+		{"sleepiness", "😴 Jak bardzo chce Ci się spać?"},
+		{"energy", "🔋 Ile masz energii?"},
+		{"directed_focus", "🎯 Jak łatwo skupiasz się na tym, co chcesz robić?"},
+		{"initiation_difficulty", "🚀 Jak trudno Ci zabrać się za to, co chcesz zrobić?"},
+		{"switch_difficulty", "🔄 Jak trudno byłoby Ci teraz zmienić zajęcie?"},
+		{"sensory_overload", "🔊 Jak bardzo przytłaczają Cię bodźce?"},
+	},
 	"evening": {{"initiation_difficulty", "Trudność z rozpoczęciem działania"}, {"pleasure", "Przyjemność"}, {"overload", "Przeciążenie"}, {"day_rating", "Ocena dnia"}},
 }
 
@@ -62,14 +74,14 @@ func keyboard(plan deliveryPlan, nonce string) (string, [][]button) {
 		}
 		return text + detailsHint, rows
 	}
-	text, rows := interviewKeyboard(kind, prefix, 0, !plan.snoozed, "")
+	text, rows := interviewKeyboard(kind, prefix, 0, !plan.snoozed, "", nil)
 	if plan.slot == "dayReminder" {
 		text = "Przypomnienie. " + text
 	}
 	return text, rows
 }
 
-func interviewKeyboard(kind, prefix string, answered int, later bool, result string) (string, [][]button) {
+func interviewKeyboard(kind, prefix string, answered int, later bool, result string, signals []string) (string, [][]button) {
 	questions := interviews[kind]
 	if len(questions) == 0 {
 		return "", nil
@@ -77,6 +89,9 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 	text := "Oceń wybrane pozycje w ciągu " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania ankiety. 1 – bardzo nisko, 5 – bardzo wysoko."
 	if kind == "morning" {
 		text = "Dzień dobry! Zanim sprawdzisz pomiary, oceń swój poranek. 1 – wcale, 5 – bardzo. Wystarczy jedna odpowiedź. Masz " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania."
+	}
+	if kind == daytimeV2 {
+		text = "Jak jest teraz? 1 – wcale, 5 – bardzo.\nWystarczy jedno kliknięcie. Zapis od razu, czas na odpowiedź: " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut."
 	}
 	var legend strings.Builder
 	rows := [][]button{}
@@ -93,12 +108,27 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 		return result + legend.String(), rows
 	}
 	controls := []button{{"Pomiń", prefix + "skip"}}
-	if later && answered == 0 {
+	if kind == daytimeV2 {
+		rows = append(rows, signalRows(prefix, signals)...)
+		if answered != 0 || len(signals) != 0 {
+			controls = []button{{"Gotowe", prefix + "done"}}
+		}
+		if len(signals) < len(daySignals) {
+			legend.WriteString("\n\nMożesz też zaznaczyć same sygnały.")
+		}
+		if len(signals) > 0 {
+			legend.WriteString("\n✅ Zapisane sygnały: " + strconv.Itoa(len(signals)))
+		}
+	}
+	if later && answered == 0 && len(signals) == 0 {
 		controls = append(controls, button{"Za 15 min", prefix + "later"})
 	}
 	rows = append(rows, controls)
 	if kind == "morning" {
 		return text + legend.String() + "\nWięcej w Doctorine → Dziennik → Dodaj wpis → Poranek.", rows
+	}
+	if kind == daytimeV2 {
+		return text + legend.String(), rows
 	}
 	return text + legend.String() + detailsHint, rows
 }
@@ -111,6 +141,15 @@ func (p schedule) canSnooze(now time.Time) bool {
 func (s *telegramState) openRequest(data string) bool {
 	shortcut := s.progress.Shortcut
 	return s.Status == "paired" && shortcut.Nonce != "" && data == shortcut.Nonce+":open"
+}
+
+func (p *progress) hasAnswer() bool {
+	return p.Answered != 0 || p.SignalCount != 0
+}
+
+func (p *progress) completeInterview() bool {
+	n := len(interviews[p.Kind])
+	return n > 0 && p.Answered == (1<<n)-1 && (p.Kind != daytimeV2 || p.SignalCount == len(daySignals))
 }
 
 func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState, action string) (bool, error) {
@@ -138,12 +177,26 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 		if len(questions) == 0 {
 			return false, nil
 		}
+		if s.progress.Kind == daytimeV2 {
+			switch {
+			case action == "done":
+				if !s.progress.hasAnswer() {
+					return false, nil
+				}
+				s.prompt = ""
+				return true, nil
+			case action == "skip" && s.progress.hasAnswer():
+				return false, nil
+			case len(action) == 2 && action[0] == 's':
+				return b.recordSignal(ctx, tx, s, action, entry)
+			}
+		}
 		switch action {
 		case "skip":
 			s.prompt = ""
 			return true, nil
 		case "later":
-			if s.progress.Snoozed || s.progress.Answered != 0 || !s.schedule.canSnooze(now) || observed.Day() != now.Day() {
+			if s.progress.Snoozed || s.progress.hasAnswer() || !s.schedule.canSnooze(now) || observed.Day() != now.Day() {
 				return false, nil
 			}
 			s.progress.ResumeAt = now.Add(15 * time.Minute)
@@ -158,7 +211,7 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 			return false, nil
 		}
 		s.progress.Answered |= 1 << i
-		if s.progress.Answered == (1<<len(questions))-1 {
+		if s.progress.completeInterview() {
 			s.prompt = ""
 		}
 		key := questions[i].key
@@ -171,7 +224,11 @@ func (b *Telegram) applyButtons(ctx context.Context, tx pgx.Tx, s *telegramState
 	}
 	var origin telegramOrigin
 	if entry.Kind == "check_in" {
-		origin = telegramOrigin{s.progress.Kind, now.Format("2006-01-02T15:04:05.000000Z07:00")}
+		kind := s.progress.Kind
+		if kind == daytimeV2 {
+			kind = "daytime"
+		}
+		origin = telegramOrigin{kind, now.Format("2006-01-02T15:04:05.000000Z07:00")}
 	}
 	return true, saveLocked(ctx, tx, b.owner, entry, origin)
 }

@@ -25,6 +25,7 @@ func TestTelegramResponseDeadlines(t *testing.T) {
 	}{
 		{"morning", "A3", 30},
 		{"daytime", "B2", 30},
+		{daytimeV2, "s1", 30},
 		{"evening", "D5", 30},
 		{"pair", "pair", 5},
 		{"menu", "undo", 5},
@@ -147,7 +148,7 @@ func TestTelegramWindows(t *testing.T) {
 			for minute := 11 * 60; minute < 18*60; minute++ {
 				now := time.Date(2026, time.January, day, 0, minute, 0, 0, zone)
 				plan := b.due(s, now)
-				if plan.kind == "daytime" {
+				if plan.kind == daytimeV2 {
 					if b.due(s, now) != plan {
 						t.Fatal("unstable slot")
 					}
