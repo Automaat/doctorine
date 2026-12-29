@@ -172,6 +172,15 @@ occurrence of a repeated minute counts. The five-minute delivery opportunity
 ends early at the exclusive end. **Za 15 min** can still postpone an
 interview beyond the range at your request.
 
+With **One**, you can opt into a single reminder one hour after Telegram
+accepts the daytime interview (`daytime_reminder: true`, off by default).
+It can arrive outside the original window, but only on the same local day,
+outside quiet hours and before 17:30. The bot has five minutes to send it.
+It opens a fresh 30-minute interview. Any answer, **Pomiń**, **Za 15 min**,
+a replacement menu or a schedule save cancels the reminder. An uncertain
+send never schedules another attempt. Saving **Off** or **Two** clears
+the option.
+
 Saving takes effect on the next poll without a restart. Before any daytime
 attempt, editing the range or quiet hours recalculates today's minute from
 the whole eligible range. An expired opportunity stays missed, with no

@@ -109,6 +109,7 @@ func (b *Telegram) poll(ctx context.Context, pool *pgxpool.Pool) error {
 				return err
 			}
 			if accepted {
+				s.progress.ReminderAt = time.Time{}
 				if !open {
 					s.handled(action)
 				}
