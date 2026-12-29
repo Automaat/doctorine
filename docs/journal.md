@@ -131,11 +131,21 @@ Check the displayed bot time zone. Leave unwanted times blank, set the
 daytime count to Off, One or Two and choose **Save schedule**. Only this
 account can change delivery. A silent prompt still appears in Telegram.
 
-| Local time                                                                    | Optional 1–5 ratings                                               |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Morning before 11:00                                                          | Rest, energy, mood, getting up, sleepiness, drive to start the day |
-| One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, interest, focus                                        |
-| Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day       |
+| Local time                                                                    | Optional 1–5 ratings                                                  |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Morning before 11:00                                                          | Rest, energy, mood, getting up, sleepiness, drive to start the day    |
+| One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, energy, directed focus, starting, switching, sensory load |
+| Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day          |
+
+Daytime asks about the present moment. High scores mean more sleepiness,
+more energy, easier focus on the intended task, greater difficulty starting
+or switching, and more sensory overload respectively. Any single tap saves
+immediately. Eight optional buttons record separate events in the journal
+without assigning a score. Telegram sees these taps. Unselected signals
+stay unknown. Use **Gotowe** to close the keyboard after any answer.
+A signal alone also cancels the one-hour reminder. The question layout
+of an outstanding interview stays fixed through a restart or snooze.
+Earlier interest and focus ratings retain their original meaning.
 
 When the server has a public HTTPS origin, the evening slot sends only
 **Podsumuj dzień**. The button points to `/journal/evening/YYYY-MM-DD`

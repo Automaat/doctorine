@@ -15,6 +15,12 @@ export function scales(): Record<string, string> {
 		desire_to_act: tr('Chęć działania', 'Drive to act'),
 		initiation_difficulty: tr('Trudność z rozpoczęciem', 'Difficulty getting started'),
 		pleasure: tr('Przyjemność', 'Enjoyment'),
+		directed_focus: tr(
+			'Łatwość skupienia na wybranym zajęciu',
+			'Ease of focusing on the intended task'
+		),
+		switch_difficulty: tr('Trudność ze zmianą zajęcia', 'Difficulty switching tasks'),
+		sensory_overload: tr('Przeciążenie bodźcami', 'Sensory overload'),
 		focus: tr('Skupienie', 'Focus'),
 		overload: tr('Przeciążenie', 'Overload'),
 		day_rating: tr('Ocena dnia', 'The day overall'),
@@ -41,6 +47,9 @@ export function anchors(): Record<string, [string, string]> {
 			tr('brak przyjemności', 'no enjoyment'),
 			tr('bardzo duża przyjemność', 'a lot of enjoyment')
 		],
+		directed_focus: [tr('bardzo trudno', 'very hard'), tr('bardzo łatwo', 'very easy')],
+		switch_difficulty: [tr('bez trudności', 'no difficulty'), tr('bardzo trudno', 'very hard')],
+		sensory_overload: [tr('wcale', 'not at all'), tr('bardzo mocno', 'very much')],
 		focus: [tr('brak skupienia', 'no focus'), tr('pełne skupienie', 'full focus')],
 		overload: [tr('brak przeciążenia', 'no overload'), tr('bardzo duże', 'very high')],
 		day_rating: [
@@ -207,6 +216,25 @@ export interface Entry extends CheckContext {
 	unit?: string;
 }
 
+function signalNames(): Record<string, string> {
+	return {
+		signal_absorbed: tr(
+			'Wciągnąłem się i trudno mi przestać',
+			'I’m absorbed and it’s hard to stop'
+		),
+		signal_stuck: tr(
+			'Chcę coś zrobić, ale nie mogę zacząć',
+			'I want to do something but can’t get started'
+		),
+		signal_racing: tr('Mam za dużo myśli naraz', 'Too many thoughts at once'),
+		signal_scattered: tr('Skaczę między zadaniami', 'I keep switching between tasks'),
+		signal_quiet: tr('Potrzebuję ciszy i odcięcia się', 'I need quiet and time away'),
+		signal_unclear: tr('Trudno mi określić, co czuję', 'I can’t tell how I feel'),
+		signal_yawning: tr('Intensywnie ziewam', 'I’m yawning a lot'),
+		signal_drained: tr('Jestem wyczerpany psychicznie', 'I’m mentally exhausted')
+	};
+}
+
 /** Names an entry. The routine check-in has its own name, so later ones stay distinct. */
 export function entryTitle(entry: Entry): string {
 	if (entry.morning) return tr('Poranek', 'Morning');
@@ -214,7 +242,7 @@ export function entryTitle(entry: Entry): string {
 	if (entry.kind === 'context') return contexts()[entry.context ?? ''] ?? '';
 	if (entry.kind === 'check_in' && entry.provenance === 'routine')
 		return tr('Codzienna ocena', 'Daily check-in');
-	return kinds()[entry.kind] ?? entry.kind;
+	return kinds()[entry.kind] ?? signalNames()[entry.kind] ?? entry.kind;
 }
 
 export function amountText(entry: Entry): string {

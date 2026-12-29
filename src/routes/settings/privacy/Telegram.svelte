@@ -345,7 +345,10 @@
 								></label
 							>
 							<p id="{uid}-daytime" class="text-sm text-secondary">
-								{tr('Senność, zainteresowanie, skupienie', 'Sleepiness, interest, focus')}
+								{tr(
+									'Senność, energia, skupienie na wybranym zajęciu, trudność z rozpoczęciem i zmianą zajęcia oraz przeciążenie bodźcami. Możesz też zaznaczyć sam sygnał. Telegram widzi Twoje kliknięcia.',
+									'Sleepiness, energy, focus on your intended task, difficulty starting and switching tasks, and sensory overload. You can also tap just one signal. Telegram sees your taps.'
+								)}
 							</p>
 						</div>
 						<div class="field">

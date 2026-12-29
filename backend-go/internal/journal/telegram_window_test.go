@@ -32,7 +32,7 @@ func TestTelegramCustomMinutes(t *testing.T) {
 			now := day.Add(time.Duration(i) * time.Minute)
 			plan := bot.due(s, now)
 			want := i >= tc.want && i < tc.want+5 && i < clockMinute(tc.end)
-			if (plan.kind == "daytime") != want {
+			if (plan.kind == daytimeV2) != want {
 				t.Fatalf("owner %d at %v got %+v, want due %t", tc.owner, now, plan, want)
 			}
 		}
@@ -87,13 +87,13 @@ func TestTelegramCustomClockChanges(t *testing.T) {
 	}
 	s := telegramState{Status: "paired", schedule: customSchedule("13:59", "14:01")}
 	b := Telegram{zone: zone, owner: 1}
-	if b.due(s, at).kind != "daytime" {
+	if b.due(s, at).kind != daytimeV2 {
 		t.Fatal("nonexistent minute displaced the only valid minute")
 	}
 	s.schedule = customSchedule("13:00", "13:01")
 	first := at.Add(23 * time.Hour)
 	plan := b.due(s, first)
-	if plan.kind != "daytime" || b.due(s, first.Add(time.Hour)).kind != "" {
+	if plan.kind != daytimeV2 || b.due(s, first.Add(time.Hour)).kind != "" {
 		t.Fatal("repeated minute revived an expired opportunity")
 	}
 	s.claim(plan, first)
@@ -130,7 +130,7 @@ func TestTelegramCustomDelivery(t *testing.T) {
 			_, contended = errors.AsType[*rateLimitError](replica.poll(ctx, pool))
 		}
 	}
-	if err := restart.poll(ctx, pool); err != nil || !contended || f.sends != 2 || other.calls != 0 || !strings.Contains(f.promptText, "Senność") {
+	if err := restart.poll(ctx, pool); err != nil || !contended || f.sends != 2 || other.calls != 0 || !strings.Contains(f.promptText, "chce Ci się spać") {
 		t.Fatal("competing daytime send", err)
 	}
 	f.onCall = nil

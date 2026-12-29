@@ -12,12 +12,13 @@ import (
 
 // Only delivery metadata. Never persist callback data, answers or provider text.
 type telegramEdit struct {
-	MessageID int64     `json:"message_id"`
-	Kind      string    `json:"kind,omitempty"`
-	Answered  int       `json:"answered,omitempty"`
-	Result    string    `json:"result"`
-	Attempts  int       `json:"attempts,omitempty"`
-	Retry     time.Time `json:"retry,omitzero"`
+	MessageID   int64     `json:"message_id"`
+	Kind        string    `json:"kind,omitempty"`
+	Answered    int       `json:"answered,omitempty"`
+	SignalCount int       `json:"signal_count,omitempty"`
+	Result      string    `json:"result"`
+	Attempts    int       `json:"attempts,omitempty"`
+	Retry       time.Time `json:"retry,omitzero"`
 }
 
 func (e telegramEdit) matches(other telegramEdit) bool {
@@ -38,7 +39,7 @@ func (p *progress) enqueue(e telegramEdit) {
 
 func (s *telegramState) queueResult(result string) {
 	s.progress.enqueue(telegramEdit{
-		MessageID: s.messageID, Kind: s.progress.Kind, Answered: s.progress.Answered, Result: result,
+		MessageID: s.messageID, Kind: s.progress.Kind, Answered: s.progress.Answered, SignalCount: s.progress.SignalCount, Result: result,
 	})
 }
 
@@ -67,7 +68,7 @@ func (s *telegramState) retirePrompt() {
 		return
 	}
 	s.prompt = ""
-	if s.rated {
+	if s.rated || s.progress.Kind == daytimeV2 && s.progress.hasAnswer() {
 		s.queueResult("saved")
 	} else {
 		s.queueResult("expired")
@@ -93,7 +94,7 @@ func (s *telegramState) retireShortcut() {
 	s.progress.enqueue(telegramEdit{MessageID: id, Result: "remove"})
 }
 
-func (e telegramEdit) render(s telegramState, now time.Time) (string, [][]button) {
+func (e telegramEdit) render(s telegramState, now time.Time, signals []string) (string, [][]button) {
 	rows := [][]button{}
 	text := ""
 	switch e.Result {
@@ -117,8 +118,11 @@ func (e telegramEdit) render(s telegramState, now time.Time) (string, [][]button
 			text = "Wygasło"
 		}
 	}
-	if e.Answered != 0 && len(interviews[e.Kind]) != 0 {
-		return interviewKeyboard(e.Kind, s.prompt+":", e.Answered, false, text)
+	if e.Kind == daytimeV2 && text != "" {
+		return text, rows
+	}
+	if (e.Answered != 0 || e.SignalCount != 0) && len(interviews[e.Kind]) != 0 {
+		return interviewKeyboard(e.Kind, s.prompt+":", e.Answered, false, text, signals)
 	}
 	if link := s.progress.Shortcut; e.Kind == "quick" && link.MessageID == e.MessageID && link.Nonce != "" && !s.schedule.Paused {
 		rows = append(rows, []button{{"Otwórz menu", link.Nonce + ":open"}})
@@ -142,8 +146,8 @@ func (p *progress) nextEdit(now time.Time) telegramEdit {
 	return telegramEdit{}
 }
 
-func (b *Telegram) edit(ctx context.Context, e telegramEdit, s telegramState) error {
-	text, rows := e.render(s, b.now())
+func (b *Telegram) edit(ctx context.Context, e telegramEdit, s telegramState, signals []string) error {
+	text, rows := e.render(s, b.now(), signals)
 	params := map[string]any{"chat_id": b.chat, "message_id": e.MessageID, "reply_markup": map[string]any{"inline_keyboard": rows}}
 	method := "editMessageReplyMarkup"
 	if text != "" {
@@ -165,6 +169,7 @@ func (b *Telegram) edit(ctx context.Context, e telegramEdit, s telegramState) er
 func (b *Telegram) deliverEdit(ctx context.Context, pool *pgxpool.Pool) error {
 	var e telegramEdit
 	var snapshot telegramState
+	var signals []string
 	err := b.authorized(ctx, pool, func(tx pgx.Tx, s telegramState) error {
 		now := b.now()
 		if !s.editDue(now) || s.ack != "" {
@@ -176,6 +181,11 @@ func (b *Telegram) deliverEdit(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		e = s.progress.nextEdit(now)
 		snapshot = s
+		if e.Kind == daytimeV2 && e.Result == "partial" && e.MessageID == s.messageID && !expired {
+			var err error
+			signals, err = b.selectedSignals(ctx, tx, s)
+			return err
+		}
 		if expired {
 			return b.persist(ctx, tx, s)
 		}
@@ -184,7 +194,7 @@ func (b *Telegram) deliverEdit(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil || e.MessageID == 0 {
 		return err
 	}
-	delivery := b.edit(ctx, e, snapshot)
+	delivery := b.edit(ctx, e, snapshot, signals)
 	limit, limited := errors.AsType[*rateLimitError](delivery)
 	if limited {
 		if err := b.backoff(ctx, pool, limit); err != nil {

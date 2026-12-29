@@ -88,7 +88,7 @@ func instant(value, zone string) (time.Time, bool) {
 
 func validScale(n *int) bool { return n == nil || *n >= 1 && *n <= 5 }
 
-func (o *Observation) validCheckIn() bool {
+func (o *Observation) validCheckIn(source string) bool {
 	switch o.ActivityAttempt {
 	case "", Attempted, TriedNotStarted, NoAttempt, NoOpportunity:
 	default:
@@ -106,6 +106,10 @@ func (o *Observation) validCheckIn() bool {
 	}
 	for key, v := range o.Scores {
 		switch key {
+		case "directed_focus", "switch_difficulty", "sensory_overload":
+			if source != "telegram" || !validScale(&v) {
+				return false
+			}
 		case "getting_up", "morning_drive", "morning_rest", "energy", "mood", "sleepiness", "interest", "desire_to_act", "focus",
 			"initiation_difficulty", "pleasure", "overload", "day_rating", "libido":
 			if !validScale(&v) {
@@ -189,7 +193,7 @@ func (o *Observation) validValues(source string) bool {
 		return false
 	}
 	if o.Kind == "check_in" {
-		return o.validCheckIn()
+		return o.validCheckIn(source)
 	}
 	if o.Kind == "yawning" {
 		sleepiness := o.Scores["sleepiness"]
@@ -199,6 +203,13 @@ func (o *Observation) validValues(source string) bool {
 	}
 	if len(o.Scores) > 0 || o.ActivityAttempt != "" {
 		return false
+	}
+	if source == "telegram" {
+		for _, signal := range daySignals {
+			if o.Kind == signal.key {
+				return o.EndedAt == "" && o.Activity == "" && o.Intensity == nil && o.Recovery == nil && o.Amount == nil
+			}
+		}
 	}
 	switch o.Kind {
 	case "sleepiness":

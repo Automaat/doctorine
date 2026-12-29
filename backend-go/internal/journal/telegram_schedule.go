@@ -139,18 +139,19 @@ type shortcut struct {
 }
 
 type progress struct {
-	Edits      []telegramEdit    `json:"edits,omitempty"`
-	Sent       map[string]string `json:"sent,omitempty"`
-	SingleDay  string            `json:"single_day,omitempty"`
-	Kind       string            `json:"kind,omitempty"`
-	Answered   int               `json:"answered,omitempty"`
-	Snoozed    bool              `json:"snoozed,omitempty"`
-	WakeAt     time.Time         `json:"wake_at,omitzero"`
-	ResumeAt   time.Time         `json:"resume_at,omitzero"`
-	ReminderAt time.Time         `json:"reminder_at,omitzero"`
-	EveningAt  time.Time         `json:"evening_at,omitzero"`
-	Shortcut   shortcut          `json:"shortcut,omitzero"`
-	OpenUntil  time.Time         `json:"open_until,omitzero"`
+	Edits       []telegramEdit    `json:"edits,omitempty"`
+	Sent        map[string]string `json:"sent,omitempty"`
+	SingleDay   string            `json:"single_day,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	Answered    int               `json:"answered,omitempty"`
+	SignalCount int               `json:"signal_count,omitempty"`
+	Snoozed     bool              `json:"snoozed,omitempty"`
+	WakeAt      time.Time         `json:"wake_at,omitzero"`
+	ResumeAt    time.Time         `json:"resume_at,omitzero"`
+	ReminderAt  time.Time         `json:"reminder_at,omitzero"`
+	EveningAt   time.Time         `json:"evening_at,omitzero"`
+	Shortcut    shortcut          `json:"shortcut,omitzero"`
+	OpenUntil   time.Time         `json:"open_until,omitzero"`
 }
 
 func (s *telegramState) listening(now time.Time) bool {
@@ -268,13 +269,13 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 	}
 	day := local.Format(time.DateOnly)
 	minute := local.Hour()*60 + local.Minute()
-	if p.DaytimeReminder && p.Daytime == 1 && s.progress.Kind == "daytime" &&
+	if p.DaytimeReminder && p.Daytime == 1 && (s.progress.Kind == "daytime" || s.progress.Kind == daytimeV2) &&
 		s.progress.Sent["day0"] == day && s.progress.Sent["dayReminder"] < day &&
-		s.progress.Answered == 0 && !s.progress.Snoozed &&
+		!s.progress.hasAnswer() && !s.progress.Snoozed &&
 		s.progress.ResumeAt.IsZero() && minute < 17*60+30 {
 		at := s.progress.ReminderAt.In(b.zone)
 		if !at.IsZero() && at.Format(time.DateOnly) == day && !now.Before(at) && now.Sub(at) < promptLifetime && !p.quiet(at) {
-			return deliveryPlan{kind: "daytime", slot: "dayReminder", day: day}
+			return deliveryPlan{kind: daytimeV2, slot: "dayReminder", day: day}
 		}
 	}
 	// Derive local minutes from owner and day so replicas and restarts agree.
@@ -289,12 +290,12 @@ func (b *Telegram) due(s telegramState, now time.Time) deliveryPlan {
 	}
 	if p.Window.Start != "" {
 		if s.progress.Sent["day0"] < day && s.progress.Sent["day1"] < day && p.customDue(local, binary.BigEndian.Uint64(seed[:])) {
-			return deliveryPlan{kind: "daytime", slot: "day0", day: day}
+			return deliveryPlan{kind: daytimeV2, slot: "day0", day: day}
 		}
 	} else if s.progress.SingleDay < day {
 		for i := range p.Daytime {
 			slots = append(slots, window{
-				fmt.Sprintf("day%d", i), "daytime", 11*60 + i*210 + int(seed[i])*180/256,
+				fmt.Sprintf("day%d", i), daytimeV2, 11*60 + i*210 + int(seed[i])*180/256,
 			})
 		}
 	}
@@ -329,7 +330,7 @@ func (s *telegramState) claim(plan deliveryPlan, now time.Time) {
 		if plan.slot == "morning" {
 			s.progress.WakeAt = time.Time{}
 		}
-		if plan.kind == "daytime" && s.schedule.Window.Start != "" {
+		if plan.kind == daytimeV2 && s.schedule.Window.Start != "" {
 			s.progress.SingleDay = plan.day
 		}
 	}
@@ -366,6 +367,7 @@ func (s *telegramState) delivered(plan deliveryPlan, nonce string, id int64, now
 	s.progress.ResumeAt = time.Time{}
 	s.progress.Kind = plan.kind
 	s.progress.Answered = 0
+	s.progress.SignalCount = 0
 	s.progress.Snoozed = plan.snoozed
 	if plan.slot == "day0" && s.schedule.Daytime == 1 && s.schedule.DaytimeReminder {
 		s.progress.ReminderAt = now.Add(time.Hour)

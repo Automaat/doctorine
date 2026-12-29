@@ -667,6 +667,24 @@ const answer: Entry = {
 	scores: { energy: 2 }
 };
 
+it('keeps new daytime scores distinct from past focus and one-tap events', async () => {
+	await setup(true, [
+		{ ...answer, client_id: 'e', kind: 'signal_yawning', scores: undefined },
+		{ ...answer, client_id: 'd', scores: { sensory_overload: 4 } },
+		{ ...answer, client_id: 'c', scores: { switch_difficulty: 3 } },
+		{ ...answer, client_id: 'b', scores: { directed_focus: 5 } },
+		{ ...answer, scores: { focus: 2 } }
+	]);
+	expect(await screen.findByRole('heading', { name: 'I’m yawning a lot' })).toBeTruthy();
+	for (const label of [
+		'Focus',
+		'Ease of focusing on the intended task',
+		'Difficulty switching tasks',
+		'Sensory overload'
+	])
+		expect(screen.getByText(label)).toBeTruthy();
+});
+
 it('shares an hourly heading without merging answers, actions or history', async () => {
 	await setup(true, [
 		{ ...answer, client_id: 'c', observed_at: '2026-03-20T08:59:27+01:00', scores: { energy: 5 } },
