@@ -47,6 +47,33 @@ func TestDaytimeButtonVersions(t *testing.T) {
 	}
 }
 
+func TestDaytimeScaleDirections(t *testing.T) {
+	scales := []string{
+		"A · 😴 Jak bardzo chce Ci się spać?\n1 brak · 5 bardzo duża senność",
+		"B · 🔋 Ile masz energii?\n1 brak · 5 bardzo dużo energii",
+		"C · 🎯 Jak łatwo skupiasz się na tym, co chcesz robić?\n1 bardzo trudno · 5 bardzo łatwo",
+		"D · 🚀 Jak trudno Ci zacząć zadanie?\n1 bez trudu · 5 bardzo trudno",
+		"E · 🔄 Jak trudno byłoby Ci teraz zmienić zajęcie?\n1 bez trudu · 5 bardzo trudno",
+		"F · 🔊 Jak mocno przytłaczają Cię bodźce?\n1 wcale · 5 bardzo mocno",
+	}
+	for _, plan := range []deliveryPlan{
+		{kind: daytimeV2}, {kind: daytimeV2, slot: "dayReminder"}, {kind: daytimeV2, snoozed: true},
+	} {
+		text, _ := keyboard(plan, "nonce")
+		if !strings.Contains(text, "3 to środek skali") || !strings.Contains(text, strings.Join(scales, "\n")) {
+			t.Fatal("missing daytime scale guidance", text)
+		}
+	}
+	text, rows := interviewKeyboard(daytimeV2, "nonce:", 1<<2, false, "", nil)
+	if len(rows) < 3 || len(rows[2]) != 5 {
+		t.Fatal("missing row for D", rows)
+	}
+	if !strings.Contains(text, "C · 🎯 Jak łatwo skupiasz się na tym, co chcesz robić? ✅") || strings.Contains(text, scales[2]) ||
+		!strings.Contains(text, scales[3]) || rows[2][0].Data != "nonce:D1" || rows[2][4].Data != "nonce:D5" {
+		t.Fatal("answering C must keep D's direction and button mapping", text, rows)
+	}
+}
+
 func TestDaytimeSignalSequence(t *testing.T) {
 	ctx := t.Context()
 	b, f, pool, p := pairedInterview(t)

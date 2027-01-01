@@ -31,11 +31,20 @@ var interviews = map[string][]question{
 		{"sleepiness", "😴 Jak bardzo chce Ci się spać?"},
 		{"energy", "🔋 Ile masz energii?"},
 		{"directed_focus", "🎯 Jak łatwo skupiasz się na tym, co chcesz robić?"},
-		{"initiation_difficulty", "🚀 Jak trudno Ci zabrać się za to, co chcesz zrobić?"},
+		{"initiation_difficulty", "🚀 Jak trudno Ci zacząć zadanie?"},
 		{"switch_difficulty", "🔄 Jak trudno byłoby Ci teraz zmienić zajęcie?"},
-		{"sensory_overload", "🔊 Jak bardzo przytłaczają Cię bodźce?"},
+		{"sensory_overload", "🔊 Jak mocno przytłaczają Cię bodźce?"},
 	},
 	"evening": {{"initiation_difficulty", "Trudność z rozpoczęciem działania"}, {"pleasure", "Przyjemność"}, {"overload", "Przeciążenie"}, {"day_rating", "Ocena dnia"}},
+}
+
+var daytimeScales = map[string]string{
+	"sleepiness":            "1 brak · 5 bardzo duża senność",
+	"energy":                "1 brak · 5 bardzo dużo energii",
+	"directed_focus":        "1 bardzo trudno · 5 bardzo łatwo",
+	"initiation_difficulty": "1 bez trudu · 5 bardzo trudno",
+	"switch_difficulty":     "1 bez trudu · 5 bardzo trudno",
+	"sensory_overload":      "1 wcale · 5 bardzo mocno",
 }
 
 var quickEvents = []question{{"nap", "Drzemka"}, {"meal", "Posiłek"}, {"hobby", "Hobby"}, {"focus", "Skupienie"}}
@@ -91,7 +100,7 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 		text = "Dzień dobry! Zanim sprawdzisz pomiary, oceń swój poranek. 1 – wcale, 5 – bardzo. Wystarczy jedna odpowiedź. Masz " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania."
 	}
 	if kind == daytimeV2 {
-		text = "Jak jest teraz? 1 – wcale, 5 – bardzo.\nWystarczy jedno kliknięcie. Zapis od razu, czas na odpowiedź: " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut."
+		text = "Jak jest teraz? 3 to środek skali.\nOceń tylko to, co chcesz. Zapis od razu. Masz " + strconv.Itoa(int(interviewLifetime/time.Minute)) + " minut od wysłania.\n"
 	}
 	var legend strings.Builder
 	rows := [][]button{}
@@ -101,6 +110,9 @@ func interviewKeyboard(kind, prefix string, answered int, later bool, result str
 		if answered&(1<<i) != 0 {
 			legend.WriteString(" ✅")
 		} else if result == "" {
+			if kind == daytimeV2 {
+				legend.WriteString("\n" + daytimeScales[q.key])
+			}
 			rows = append(rows, scoreRow(prefix+letter, letter+" "))
 		}
 	}

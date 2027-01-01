@@ -394,7 +394,7 @@ it('grounds a zero difference in dated pairs, labels exploratory results and lea
 	expect(fact('Independent pairs')).toBe('4 (needs 4)');
 	const start = formatDate(requests[0].from, 'day');
 	expect(fact('Time zone changes')).toBe(start);
-	expect(screen.getByText(new RegExp(start + ' →'))).toBeTruthy();
+	expect(screen.getByText((text) => text.startsWith(`${start} →`))).toBeTruthy();
 	await click('Suggest a habit');
 	expect(await screen.findByText(/Read for 15 minutes/)).toBeTruthy();
 	expect(document.body.textContent).not.toMatch(/SECRET|Walk for/);

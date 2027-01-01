@@ -137,10 +137,19 @@ account can change delivery. A silent prompt still appears in Telegram.
 | One variable time from 11:00 to 13:59, optionally another from 14:30 to 17:29 | Sleepiness, energy, directed focus, starting, switching, sensory load |
 | Evening from 18:00                                                            | Difficulty getting started, enjoyment, overload, overall day          |
 
-Daytime asks about the present moment. High scores mean more sleepiness,
-more energy, easier focus on the intended task, greater difficulty starting
-or switching, and more sensory overload respectively. Any single tap saves
-immediately. Eight optional buttons record separate events in the journal
+Daytime asks about the present moment. Each unanswered item shows what
+1 and 5 mean. Use 3 for the midpoint and skip any item you cannot rate.
+
+| Item                              | 1             | 5               |
+| --------------------------------- | ------------- | --------------- |
+| A · Sleepiness                    | Not sleepy    | Very sleepy     |
+| B · Energy                        | No energy     | A lot of energy |
+| C · Focusing on the intended task | Very hard     | Very easy       |
+| D · Getting started               | No difficulty | Very hard       |
+| E · Switching tasks               | No difficulty | Very hard       |
+| F · Sensory overload              | None          | Very strong     |
+
+Each answer saves immediately. Eight optional buttons record separate events in the journal
 without assigning a score. Telegram sees these taps. Unselected signals
 stay unknown. Use **Gotowe** to close the keyboard after any answer.
 A signal alone also cancels the one-hour reminder. The question layout
